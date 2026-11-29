@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-11-29
+* **Update**: [Shared code](shared-connection.md#used-by): Pulsus uses `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on; the row names every module `feedback` imports, since a fix in any of them must reach Pulsus.
 * **Update**: `agents/core.md` "After the task": agents merge a pull request once the required checks are green and a second agent reviewed it (`gh pr merge --squash --delete-branch`, no bypass); release pull requests stay with the owner; questions to the owner go to the issue or pull request with the label `needs-owner`. [Decision](decisions/agents-merge.md), asked by the owner, who acts as the customer of the agent "firm" on Agent Canvas.
 
 ## 2026-11-22
