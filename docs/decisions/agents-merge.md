@@ -32,10 +32,9 @@ agent cannot skip a required check.
   reviews it (logic, tests, running the code, screenshots for UI) and
   merges it. On Agent Canvas the "firm" automations do this
   (homelab documentation, `services/openhands.md`).
-- Dependency updates from bots are merged without review once all checks
-  are green.
-- Release pull requests stay with the owner, because publishing is the
-  customer's decision.
+- Release pull requests (branch `release/v<version>`, title "Release
+  <version>") stay with the owner, because publishing is the customer's
+  decision.
 - Questions for the owner go to the issue or pull request, with the label
   `needs-owner`.
 

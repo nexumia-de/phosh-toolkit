@@ -131,7 +131,7 @@ Standing instruction unless a repository says otherwise.
    never `--admin` or another ruleset bypass. Whoever wrote a pull
    request does not merge it; another agent reviews and merges it
    ([decision](../docs/decisions/agents-merge.md)). Release pull requests
-   stay with the owner.
+   (branch `release/…`, title "Release …") stay with the owner.
 5. The owner is the customer: questions go to the issue or pull request
    as one precise question with a recommendation and the label
    `needs-owner`; report what blocks a pull request there, with links.
