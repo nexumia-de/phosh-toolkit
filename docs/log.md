@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-11-29
+* **Update**: `agents/core.md` "After the task": agents merge a pull request once the required checks are green and a second agent reviewed it (`gh pr merge --squash --delete-branch`, no bypass); release pull requests stay with the owner; questions to the owner go to the issue or pull request with the label `needs-owner`. [Decision](decisions/agents-merge.md), asked by the owner, who acts as the customer of the agent "firm" on Agent Canvas.
+
 ## 2026-11-22
 * **Fix**: [Report a problem](feedback.md): "Create a Token" now opens GitHub's form for a classic token with `public_repo`. A fine-grained token can only write to repositories of its resource owner, so users outside the app's organisation could not have sent an issue with one (found while building the same in tabularium, nexumia-de/tabularium#7).
 * **Creation**: [Report a problem from the app](feedback.md) and [decision](decisions/in-app-issue-reports.md), asked by the owner for all apps except QuestArc: `phosh_toolkit.feedback` adds `app.report-problem` with a dialog (kind, title, text) that creates the issue through the REST API with the user's own fine-grained token from the keyring, or opens the repository's `bug.yml`/`feature.yml` form filled in; `issue_url()` for the About dialog. Rules in `agents/gtk-app.md` and `agents/core.md`. 15 tests with a fake GitHub API and the real dialog; checked by screenshot at 360×720 and 1000×700 (actions in a bottom bar). LocalGameGalaxy already has the token way in its own code.
