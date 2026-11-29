@@ -126,6 +126,12 @@ Standing instruction unless a repository says otherwise.
 3. A failure not caused by the pull request (red on the default branch
    too, blocked host, missing secret): say so in a pull request comment
    and tell the owner what is needed.
-4. Report to the owner when all pull requests are green, or what blocks
-   them, with links.
-5. Do not merge; merging stays with the owner.
+4. Merge a pull request when every required check is green and a
+   review found nothing blocking: `gh pr merge --squash --delete-branch`,
+   never `--admin` or another ruleset bypass. Whoever wrote a pull
+   request does not merge it; another agent reviews and merges it
+   ([decision](../docs/decisions/agents-merge.md)). Release pull requests
+   stay with the owner.
+5. The owner is the customer: questions go to the issue or pull request
+   as one precise question with a recommendation and the label
+   `needs-owner`; report what blocks a pull request there, with links.
