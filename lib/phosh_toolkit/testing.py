@@ -82,7 +82,7 @@ def _export_p12(d, attempts=20):
     export in 256 (random salt and IV) that wrong key decrypts to valid
     padding, GnuTLS answers "ASN1 parser: Error in TAG" instead of
     "Decryption has failed", and GLib refuses the file for good, although
-    the password is right (docs/shared-connection.md, "Tests")."""
+    the password is right (docs/shared-connection.md, "Mutual TLS")."""
     for _ in range(attempts):
         _openssl("pkcs12", "-export", "-inkey", "client.key", "-in", "client.pem",
                  "-out", "client.p12", "-passout", f"pass:{P12_PASSWORD}", cwd=d)
