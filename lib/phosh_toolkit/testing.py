@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 P12_PASSWORD = "secret"
 
@@ -72,9 +72,27 @@ def make_pki(directory, client_name="Robin's phone"):
                  "-extfile", ext, "-out", f"{name}.pem", cwd=d)
     (d / "client-combined.pem").write_bytes(
         (d / "client.pem").read_bytes() + (d / "client.key").read_bytes())
-    _openssl("pkcs12", "-export", "-inkey", "client.key", "-in", "client.pem",
-             "-out", "client.p12", "-passout", f"pass:{P12_PASSWORD}", cwd=d)
+    _export_p12(d)
     return d
+
+
+def _export_p12(d, attempts=20):
+    """client.p12, exported again until GLib reads it. glib-networking
+    first parses a PKCS #12 file with an empty password; for about one
+    export in 256 (random salt and IV) that wrong key decrypts to valid
+    padding, GnuTLS answers "ASN1 parser: Error in TAG" instead of
+    "Decryption has failed", and GLib refuses the file for good, although
+    the password is right (docs/shared-connection.md, "Tests")."""
+    for _ in range(attempts):
+        _openssl("pkcs12", "-export", "-inkey", "client.key", "-in", "client.pem",
+                 "-out", "client.p12", "-passout", f"pass:{P12_PASSWORD}", cwd=d)
+        try:
+            Gio.TlsCertificate.new_from_pkcs12((d / "client.p12").read_bytes(),
+                                               P12_PASSWORD)
+            return
+        except GLib.Error as e:
+            error = e.message
+    raise RuntimeError(f"GLib reads none of {attempts} exports of client.p12: {error}")
 
 
 def server_context(pki):
