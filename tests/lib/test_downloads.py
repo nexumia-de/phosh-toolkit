@@ -12,7 +12,7 @@ from phosh_toolkit.download_fetch import SIZE, SPACE, part_path
 from phosh_toolkit.download_queue import (DONE, FAILED, PAUSED, QUEUED,
                                           RUNNING, Queue)
 from phosh_toolkit.downloads import TARGET, Downloader, Job
-from phosh_toolkit.http import AUTH, SERVER, Client, HttpError
+from phosh_toolkit.http import AUTH, NETWORK, SERVER, Client, HttpError
 
 DATA = bytes(range(256)) * 1024    # 256 KiB
 OTHER = DATA[::-1]
@@ -355,3 +355,56 @@ def test_stop_ends_the_threads(downloader, files):
     downloader.stop()
     assert not any(t.is_alive() for t in threads)
     assert downloader.get("a").state == QUEUED
+
+
+def test_a_worker_that_outlived_stop_ends_after_the_next_start(
+        files, tmp_path, events):
+    # Client.open() cannot be cancelled before the headers arrive, so a
+    # worker can still be in it when stop() gives up waiting.
+    gate = threading.Event()
+    d = make(files, tmp_path, events)
+    opened = d.open_request
+
+    def slow(job, headers):
+        gate.wait(20)
+        return opened(job, headers)
+    d.open_request = slow
+    d.add(Job("a", "a"))
+    try:
+        run(d)
+        wait_for(lambda: events.of("a", RUNNING))
+        old = list(d._threads)
+        d.stop(timeout=0.05)
+        assert old[0].is_alive()
+        d.start()
+        gate.set()
+        wait_for(lambda: events.done("a"))
+        wait_for(lambda: not old[0].is_alive(), timeout=5)
+        assert (tmp_path / "offline" / "a").read_bytes() == DATA
+    finally:
+        gate.set()
+        d.stop()
+
+
+def test_a_pause_stays_when_the_request_then_fails(files, tmp_path, events):
+    # Paused while the request was still open: its failure must not
+    # queue the job again behind the user's back.
+    gate = threading.Event()
+    d = make(files, tmp_path, events)
+
+    def failing(job, headers):
+        gate.wait(20)
+        raise HttpError(NETWORK, "Connection lost")
+    d.open_request = failing
+    d.add(Job("a", "a"))
+    try:
+        run(d)
+        wait_for(lambda: events.of("a", RUNNING))
+        assert d.pause("a")
+        gate.set()
+        wait_for(lambda: not d._running)
+        job = d.get("a")
+        assert (job.state, job.attempts, job.error) == (PAUSED, 0, "")
+    finally:
+        gate.set()
+        d.stop()

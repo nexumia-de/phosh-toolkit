@@ -219,3 +219,22 @@ def test_default_is_wifi_only_and_metered_reads_the_monitor():
             return True
     assert network.metered(Monitor()) is True
     assert network.metered() in (True, False)
+
+
+def test_a_failed_save_keeps_the_queue_in_memory(tmp_path):
+    # A full disk: the directory cannot be made, as a stand-in.
+    (tmp_path / "file").write_text("x")
+    q = Queue(tmp_path / "file" / "queue.json")
+    assert q.add(Job("a", "a"))
+    assert q.start("a").state == RUNNING
+    assert q.fail("a", "network", "x").state == QUEUED
+
+
+def test_a_queue_file_of_the_wrong_shape_loads_what_it_can(tmp_path):
+    path = tmp_path / "queue.json"
+    path.write_text(json.dumps({"version": 1, "jobs": 5}))
+    assert len(Queue(path)) == 0
+    path.write_text(json.dumps({"version": 1, "jobs": [
+        7, {"id": ["x"], "target": "a"}, {"id": "b", "target": 3},
+        {"id": "c", "target": "c"}]}))
+    assert [job.id for job in Queue(path).jobs()] == ["c"]

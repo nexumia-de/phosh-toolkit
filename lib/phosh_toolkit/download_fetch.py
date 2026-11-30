@@ -81,17 +81,29 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
             raise DownloadError(SIZE, f"The server sends {total} bytes, "
                                 f"expected {size}")
         _check_room(room, None if total is None else total - offset)
-        _write_state(state_path, _validator(response), total)
+        validator = _validator(response)
+        if not offset:
+            # Starting again: the old part goes before the new validator
+            # is saved, so that a crash in between cannot pair them.
+            part.unlink(missing_ok=True)
+        elif not validator:
+            validator = state.get("validator") or ""   # a bare 206
+        _write_state(state_path, validator, total)
         done = _copy(stream, part, offset, total, cancellable, progress, room)
     finally:
         try:
             stream.close(None)
         except GLib.Error:
             pass
-    if total is not None and done != total:
+    # A body without a length is checked against the caller's.
+    expected = total if total is not None else size
+    if expected is not None and done > expected:
+        raise DownloadError(SIZE, f"The server sent {done} bytes, "
+                            f"expected {expected}")
+    if expected is not None and done != expected:
         if not resumable:
             discard(target)
-        raise DownloadError(INCOMPLETE, f"Got {done} of {total} bytes")
+        raise DownloadError(INCOMPLETE, f"Got {done} of {expected} bytes")
     return _finish(part, state_path, target)
 
 
@@ -169,7 +181,9 @@ def _copy(stream, part, offset, total, cancellable, progress, room):
     """Append the body to `part` from `offset`; the bytes it then has."""
     done = offset
     # 0600: private data, like the other files the package writes.
-    fd = os.open(part, os.O_WRONLY | os.O_CREAT, 0o600)
+    # O_NOFOLLOW: a symbolic link in place of the part is not written
+    # through (it could point outside the downloads directory).
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "r+b") as f:
         f.truncate(offset)
         f.seek(offset)
@@ -184,9 +198,9 @@ def _copy(stream, part, offset, total, cancellable, progress, room):
                     raise classify(e) from None
                 if not data:
                     break
-                if total is None:
-                    # No length to check in advance (live conversion).
-                    _check_room(room, len(data))
+                # Also with a known length: another download or another
+                # app may have taken the room since the first check.
+                _check_room(room, len(data))
                 f.write(data)
                 done += len(data)
                 if progress is not None:
@@ -200,8 +214,10 @@ def _copy(stream, part, offset, total, cancellable, progress, room):
 
 def _write_state(path, validator, total):
     tmp = Path(f"{path}.tmp")
-    tmp.write_text(json.dumps({"validator": validator, "total": total}),
-                   encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"validator": validator, "total": total}, f)
+        f.flush()
+        os.fsync(f.fileno())
     tmp.replace(path)
 
 

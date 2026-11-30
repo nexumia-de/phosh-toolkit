@@ -2,10 +2,13 @@
 survives a restart (phosh-toolkit docs/downloads.md). Pure bookkeeping:
 no network, no threads, the clock is passed in. No GTK."""
 import json
+import logging
 import os
 import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+
+log = logging.getLogger("phosh_toolkit.downloads")
 
 QUEUED = "queued"
 RUNNING = "running"
@@ -73,9 +76,12 @@ class Queue:
             except OSError:
                 pass
             return
-        for entry in entries:
+        for entry in entries if isinstance(entries, list) else []:
             try:
                 job = Job(**{k: entry[k] for k in _SAVED if k in entry})
+                if not isinstance(job.id, str) or \
+                        not isinstance(job.target, str):
+                    continue
             except (TypeError, KeyError):
                 continue
             if job.state == RUNNING:    # the app was closed meanwhile
@@ -83,16 +89,24 @@ class Queue:
             self._jobs[job.id] = job
 
     def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        """Write the file; False if that failed (a full disk). The
+        queue then goes on in memory and is saved with its next change:
+        a failed save must not end a worker."""
         jobs = [{k: v for k, v in asdict(job).items() if k in _SAVED}
                 for job in self._jobs.values()]
         tmp = self.path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"version": VERSION, "jobs": jobs}, f, indent=1)
-            f.flush()
-            os.fsync(f.fileno())
-        tmp.replace(self.path)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"version": VERSION, "jobs": jobs}, f, indent=1)
+                f.flush()
+                os.fsync(f.fileno())
+            tmp.replace(self.path)
+        except OSError as e:
+            log.warning("download queue not saved: %s", e.strerror)
+            return False
+        return True
 
     def __len__(self):
         return len(self._jobs)

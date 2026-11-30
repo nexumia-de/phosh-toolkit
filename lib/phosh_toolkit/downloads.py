@@ -66,6 +66,7 @@ class Downloader:
         self._allowed = False
         self._blocked = None
         self._stopped = True
+        self._run = 0            # counts start(): which workers are current
         self._running = {}       # job id -> Gio.Cancellable
         self._cancelled = set()  # running jobs whose data is to go
         self._threads = []
@@ -102,9 +103,10 @@ class Downloader:
             if not self._stopped:
                 return
             self._stopped = False
+            self._run += 1
             self._threads = [
-                threading.Thread(target=self._work, daemon=True,
-                                 name=f"download-{n}")
+                threading.Thread(target=self._work, args=(self._run,),
+                                 daemon=True, name=f"download-{n}")
                 for n in range(self.workers)]
         for thread in self._threads:
             thread.start()
@@ -225,15 +227,18 @@ class Downloader:
         # Another worker may hold the only due job.
         return None if wait is None else max(wait, 0.05)
 
-    def _work(self):
+    def _work(self, run):
         while True:
             with self._wake:
-                job = self._take()
-                while job is None:
-                    if self._stopped:
+                while True:
+                    # A worker that outlived stop() (stuck in a request)
+                    # ends here, also after the next start().
+                    if self._stopped or run != self._run:
                         return
-                    self._wake.wait(self._pause_length())
                     job = self._take()
+                    if job is not None:
+                        break
+                    self._wake.wait(self._pause_length())
                 cancellable = self._running[job.id]
             self._tell(job)
             try:
@@ -302,9 +307,12 @@ class Downloader:
             current = self.queue.get(job.id)
             if current is None:
                 return []
+            if current.state == PAUSED:
+                # Paused while it ran: however the request ended (it
+                # cannot be cancelled before the headers), it stays so.
+                return [replace(current)]
             if isinstance(result, DownloadError) and result.kind == CANCELLED:
-                if current.state != PAUSED:
-                    self.queue.requeue(job.id)   # network condition, stop
+                self.queue.requeue(job.id)   # network condition, stop
                 return [replace(current)]
             if isinstance(result, HttpError) and result.kind in BLOCKING:
                 self._blocked = result

@@ -1,11 +1,14 @@
 """download_fetch.fetch() through the real http.Client against a file
 server that breaks connections, ignores ranges and changes files."""
+import json
 import threading
+from pathlib import Path
 
 import pytest
 from gi.repository import Gio
 
 from download_server import DownloadServer
+from phosh_toolkit import download_fetch
 from phosh_toolkit.download_fetch import (CANCELLED, INCOMPLETE, SIZE, SPACE,
                                           DownloadError, discard, fetch,
                                           part_path)
@@ -188,6 +191,26 @@ def test_no_length_is_complete_at_the_end_of_the_body(files, tmp_path):
     assert target.read_bytes() == DATA
 
 
+def test_no_length_is_checked_against_the_expected_size(files, tmp_path):
+    # A body that ends with the connection can be cut short unnoticed.
+    files.chunked = True
+    files.break_after = [HALF]
+    target = tmp_path / "a.flac"
+    with pytest.raises(DownloadError) as e:
+        fetch(opener(files), target, size=len(DATA))
+    assert e.value.kind == INCOMPLETE
+    assert not target.exists()
+    assert part_path(target).stat().st_size == HALF
+    assert fetch(opener(files), target, size=len(DATA)) == len(DATA)
+    assert files.headers()["range"] == f"bytes={HALF}-"
+    assert target.read_bytes() == DATA
+    other = tmp_path / "b.flac"
+    with pytest.raises(DownloadError) as e:
+        fetch(opener(files), other, size=HALF)
+    assert e.value.kind == SIZE
+    assert not other.exists()
+
+
 def test_errors_of_the_server(files, tmp_path):
     target = tmp_path / "a.flac"
     files.token = "Bearer good"
@@ -226,3 +249,61 @@ def test_two_downloads_at_once_do_not_share_a_connection_state(files,
         t.join(20)
     assert (tmp_path / "a").read_bytes() == DATA
     assert (tmp_path / "b").read_bytes() == DATA[::-1]
+
+
+def test_a_link_in_place_of_the_part_is_not_written_through(files, tmp_path):
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"mine")
+    target = tmp_path / "d" / "a.flac"
+    target.parent.mkdir()
+    part_path(target).symlink_to(outside)
+    assert fetch(opener(files), target) == len(DATA)
+    assert outside.read_bytes() == b"mine"
+    assert target.read_bytes() == DATA and not target.is_symlink()
+    # Also not when the link looks like a part to continue.
+    other = tmp_path / "d" / "b.flac"
+    outside.write_bytes(DATA[:HALF])
+    part_path(other).symlink_to(outside)
+    Path(f"{part_path(other)}.json").write_text(
+        json.dumps({"validator": files.etag, "total": len(DATA)}))
+    with pytest.raises(OSError):
+        fetch(opener(files), other)
+    assert outside.read_bytes() == DATA[:HALF]
+    assert not other.exists()
+
+
+def test_a_known_length_stops_when_the_room_ends_meanwhile(files, tmp_path):
+    # Another download or app took the room after the first check.
+    target = tmp_path / "a.flac"
+    asked = []
+
+    def room():
+        asked.append(1)
+        return len(DATA) if len(asked) == 1 else 0
+    with pytest.raises(DownloadError) as e:
+        fetch(opener(files), target, room=room)
+    assert e.value.kind == SPACE
+    assert not target.exists()
+
+
+def test_a_restart_removes_the_part_before_the_new_validator(
+        files, tmp_path, monkeypatch):
+    # A crash between the two must not pair old bytes with the new
+    # validator: the next attempt would continue the wrong file.
+    target = tmp_path / "a.flac"
+    files.break_after = [HALF]
+    with pytest.raises(HttpError):
+        fetch(opener(files), target)
+    assert part_path(target).stat().st_size == HALF
+    files.etag = '"v2"'
+    seen = []
+    write = download_fetch._write_state
+
+    def crash(path, validator, total):
+        write(path, validator, total)
+        seen.append((validator, part_path(target).exists()))
+        raise RuntimeError("crash")
+    monkeypatch.setattr(download_fetch, "_write_state", crash)
+    with pytest.raises(RuntimeError):
+        fetch(opener(files), target)
+    assert seen == [('"v2"', False)]

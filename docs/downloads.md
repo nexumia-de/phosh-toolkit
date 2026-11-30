@@ -97,7 +97,11 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
 - Written to `<target>.part` (mode 600), flushed and synced, then
   renamed over the target and the directory synced: a target that
   exists is complete. `<target>.part.json` remembers the validator
-  (strong `ETag`, else `Last-Modified`) and the length.
+  (strong `ETag`, else `Last-Modified`) and the length. When a
+  download starts again, the old part is removed before the new
+  validator is saved, so a crash in between cannot pair old bytes with
+  it. The part is opened with `O_NOFOLLOW`: a symbolic link in its
+  place is not written through.
 - **Resume**: with a part and a validator the request carries
   `Range: bytes=<have>-` and `If-Range: <validator>`, so a file that
   changed on the server comes whole (`200`) instead of as a rest that
@@ -109,11 +113,13 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
   other.
 - **Checks**: the length the server announces against `size`
   (`DownloadError` kind `size`), the bytes received against that length
-  (`incomplete`). A body without a length (live conversion) is complete
-  at its end; a broken one fails in libsoup.
+  (`incomplete`). A body without a length is checked against `size`
+  when the app gave one: a body that ends with the connection can be
+  cut short without an error. Without `size` either (live conversion)
+  it is complete at its end.
 - **Room**: `room()` is asked before the first byte when the length is
-  known, and before every chunk when it is not (`space`, with the
-  bytes missing).
+  known, and before every chunk (`space`, with the bytes missing):
+  another download or another app may take the room meanwhile.
 - **Cancel**: a `Gio.Cancellable`, checked between chunks (64 KiB). The
   request itself (`Client.open()` until the headers are there) cannot
   be cancelled and ends after the session's 30 s at the latest.
@@ -128,7 +134,9 @@ the user), `failed` (until Retry). A job that was running when the app
 closed is queued again on load; progress is not saved, the part file
 is the truth. A broken file is kept as `queue.bad` and the queue starts
 empty: the app queues again what its index misses, and a file that is
-already complete needs no request.
+already complete needs no request. A save that fails (a full disk) is
+logged and the queue goes on in memory; it is written with its next
+change.
 
 A failure that may pass (network, `5xx`, `408`, `429`, a broken or
 mismatching body) waits `backoff()`: 30 s, doubled each time, at most
@@ -148,15 +156,22 @@ stopped from outside (network condition, `stop()`) does not count.
   part holds against `download_storage.room()`: the user's `limit`
   minus the bytes used, and never into the last `RESERVE` (500 MB) of
   the disk. The bytes used are counted once per file, so with two
-  workers the limit can be passed by less than one file.
+  workers the limit can be passed by less than one file; the reserve
+  is checked against the disk before every chunk and holds.
 - **Targets** are resolved below `root` and refused if they leave it
   (`..`, absolute, a symbolic link on the way), in `add()` and again
   before the download. `download_storage.file_name(key, suffix)` gives
   a name from the SHA-256 of a server id, as the image cache does.
+  Not checked: two jobs must not share a target, and `queue.json`,
+  `*.part` and `*.part.json` are the engine's names; targets made with
+  `file_name()` in a sub-directory keep both.
 - `cancel(id)` removes the job and its part (also a file that became
   complete while it was being cancelled); `cancel_all()`; `pause(id)`
-  keeps the part; `resume(id)` or `resume()` queues paused and failed
-  jobs again at once.
+  keeps the part, also when the request that was open then fails;
+  `resume(id)` or `resume()` queues paused and failed jobs again at
+  once.
+- `stop()` waits 5 s for the workers; one still inside a request ends
+  when that returns, also if `start()` was called meanwhile.
 
 # Not in it
 
@@ -171,7 +186,7 @@ stopped from outside (network condition, `stop()`) does not count.
 
 # Verified (2026-11-30, cloud container, Ubuntu 24.04, Python 3.12, libsoup 3.4.4)
 
-- 58 tests in `tests/lib/test_download_fetch.py`,
+- 66 tests in `tests/lib/test_download_fetch.py`,
   `test_download_queue.py`, `test_downloads.py`: the real
   `http.Client` against `tests/lib/download_server.py`, which breaks
   connections half way, ignores ranges, changes a file between
