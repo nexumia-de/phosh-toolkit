@@ -408,3 +408,30 @@ def test_a_pause_stays_when_the_request_then_fails(files, tmp_path, events):
     finally:
         gate.set()
         d.stop()
+
+
+def test_the_room_check_ignores_a_removed_part(files, tmp_path, events):
+    # The last attempt counted its bytes in `done`, then its part was
+    # removed (wrong length): they are no longer on disk.
+    downloader = make(files, tmp_path, events, limit=len(DATA) + 10_000)
+    downloader.add(Job("a", "a", size=len(DATA)))
+    downloader.queue.get("a").done = len(DATA)
+    run(downloader)
+    try:
+        wait_for(lambda: events.done("a") or events.of("a", FAILED))
+        assert events.done("a")
+    finally:
+        downloader.stop()
+
+
+def test_a_file_that_is_there_loses_old_part_files(downloader, events,
+                                                   files):
+    downloader.root.mkdir(parents=True)
+    (downloader.root / "a").write_bytes(DATA)
+    part_path(downloader.root / "a").write_bytes(DATA[:10])
+    (downloader.root / "a.part.json").write_text("{}")
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: events.done("a"))
+    assert sorted(p.name for p in downloader.root.iterdir()) == \
+        ["a", "queue.json"]

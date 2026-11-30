@@ -5,14 +5,15 @@ import threading
 from pathlib import Path
 
 import pytest
-from gi.repository import Gio
+from gi.repository import Gio, GLib
 
 from download_server import DownloadServer
 from phosh_toolkit import download_fetch
 from phosh_toolkit.download_fetch import (CANCELLED, INCOMPLETE, SIZE, SPACE,
                                           DownloadError, discard, fetch,
                                           part_path)
-from phosh_toolkit.http import AUTH, NETWORK, SERVER, Client, HttpError
+from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, NETWORK,
+                                PROXY_LOGIN, SERVER, Client, HttpError)
 
 DATA = bytes(range(256)) * 2048    # 512 KiB
 HALF = len(DATA) // 2
@@ -307,3 +308,75 @@ def test_a_restart_removes_the_part_before_the_new_validator(
     with pytest.raises(RuntimeError):
         fetch(opener(files), target)
     assert seen == [('"v2"', False)]
+
+
+def answer(status, headers, body=b""):
+    """An open_request that answers once without a server."""
+    def open_request(_headers):
+        return status, headers, Gio.MemoryInputStream.new_from_bytes(
+            GLib.Bytes.new(body))
+    return open_request
+
+
+class Broken:
+    """A body that ends in a GLib error after its first chunk."""
+
+    def __init__(self, error):
+        self.error, self.sent = error, False
+
+    def read_bytes(self, count, cancellable):
+        if self.sent:
+            raise self.error
+        self.sent = True
+        return GLib.Bytes.new(DATA[:count])
+
+    def close(self, cancellable):
+        pass
+
+
+def test_a_tls_error_in_the_body_is_a_broken_connection(tmp_path):
+    # GnuTLS reports a connection that ends without close_notify in the
+    # TLS domain; it must be retried, not stop the queue as a TLS error.
+    error = GLib.Error.new_literal(Gio.tls_error_quark(),
+                                   "TLS connection closed unexpectedly",
+                                   Gio.TlsError.EOF)
+    target = tmp_path / "a.flac"
+    with pytest.raises(HttpError) as e:
+        fetch(lambda headers: (200, {"Content-Length": str(len(DATA))},
+                               Broken(error)), target)
+    assert e.value.kind == NETWORK
+    assert part_path(target).stat().st_size > 0
+
+
+def test_a_login_page_is_not_saved_as_the_file(tmp_path):
+    target = tmp_path / "a.flac"
+    with pytest.raises(HttpError) as e:
+        fetch(answer(200, {"Content-Type": "text/html; charset=utf-8"},
+                     b"<html>Sign in</html>"), target)
+    assert e.value.kind == PROXY_LOGIN
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_certificate_page_and_a_basic_challenge_are_recognised(tmp_path):
+    target = tmp_path / "a.flac"
+    with pytest.raises(HttpError) as e:
+        fetch(answer(400, {}, b"<h1>No required SSL certificate was sent"
+                     b"</h1>"), target)
+    assert (e.value.kind, e.value.status) == (CERTIFICATE_REQUIRED, 400)
+    with pytest.raises(HttpError) as e:
+        fetch(answer(401, {"WWW-Authenticate": 'Basic realm="pangolin"'}),
+              target)
+    assert e.value.kind == AUTH and e.value.wants_basic
+    with pytest.raises(HttpError) as e:
+        fetch(answer(403, {}, b"Forbidden"), target)
+    assert (e.value.kind, e.value.status) == (SERVER, 403)
+
+
+def test_the_state_file_is_private(files, tmp_path):
+    target = tmp_path / "a.flac"
+    broken(files, target)
+    state = Path(f"{target}.part.json")
+    assert state.stat().st_mode & 0o777 == 0o600
+    Path(f"{state}.tmp").write_text("{}")
+    discard(target)
+    assert list(tmp_path.iterdir()) == []
