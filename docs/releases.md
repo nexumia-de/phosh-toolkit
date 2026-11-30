@@ -139,6 +139,23 @@ gets a `<release type="development">` with the version
 and the About dialog of the nightly app show what is new on `main`; the
 stable comparison (`release.py latest`) skips development releases.
 
+# Before the first release
+
+An app that has not been released yet keeps an empty `<releases/>` in
+its metainfo and `'0.0.0'` in its `version-files`; nobody writes a
+placeholder release by hand. The script counts such an app as version
+0.0.0:
+
+- the nightly version is `0.0.0~dev.…` without fragments and
+  `0.1.0~dev.…` with them;
+- `release.py latest` prints an empty line and the tag job tags nothing;
+- the first release pull request makes **0.1.0**, whatever the kinds of
+  the fragments, and writes the first `<release>` into the element.
+
+Found with Taberna, whose `main` was red on every push because the
+nightly build and the tag job stopped at "the metainfo has no stable
+`<release>`".
+
 # Screenshots
 
 `release.toml` declares *what* to show; CI takes every shot at two
