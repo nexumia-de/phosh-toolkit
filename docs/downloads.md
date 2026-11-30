@@ -123,8 +123,17 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
 - **Cancel**: a `Gio.Cancellable`, checked between chunks (64 KiB). The
   request itself (`Client.open()` until the headers are there) cannot
   be cancelled and ends after the session's 30 s at the latest.
-- `401` is `HttpError` `auth`, any other status but `200`/`206`
-  `server`; network failures come from `http.classify()`.
+- The engine checks the answer as `http.Client.request()` does:
+  `401` is `HttpError` `auth` with its `WWW-Authenticate` challenge,
+  a `400`/`403` certificate page `certificate-required`, a `200`/`206`
+  web page (`text/html`, a proxy's login reached through a redirect)
+  `proxy-login` and is not saved as the file; any other status but
+  `200`/`206` is `server`. `proxy-login` has no `url` here (the engine
+  knows no address): the app opens its own. Failures of the request
+  come from `http.classify()`; a read error in the body is always
+  `network`, also one in the TLS domain (GnuTLS reports a connection
+  that ends without `close_notify` as "TLS connection closed
+  unexpectedly"), so it is retried and does not block the queue.
 
 # Queue (`download_queue`)
 
@@ -157,7 +166,14 @@ stopped from outside (network condition, `stop()`) does not count.
   minus the bytes used, and never into the last `RESERVE` (500 MB) of
   the disk. The bytes used are counted once per file, so with two
   workers the limit can be passed by less than one file; the reserve
-  is checked against the disk before every chunk and holds.
+  is checked against the disk before every chunk and holds. During a
+  file its part counts as it is on disk, not the job's `done` (the last
+  attempt's count, whose part may be gone); a part that a restart
+  removes (`resumable` False, a `200` to a `Range` request) is removed
+  before the room check, so it takes no room.
+- A target that is already there (with the right `size`, or any when
+  the job has none) is finished without a request; part files an
+  older attempt left beside it are removed.
 - **Targets** are resolved below `root` and refused if they leave it
   (`..`, absolute, a symbolic link on the way), in `add()` and again
   before the download. `download_storage.file_name(key, suffix)` gives
@@ -186,12 +202,13 @@ stopped from outside (network condition, `stop()`) does not count.
 
 # Verified (2026-11-30, cloud container, Ubuntu 24.04, Python 3.12, libsoup 3.4.4)
 
-- 66 tests in `tests/lib/test_download_fetch.py`,
+- 74 tests in `tests/lib/test_download_fetch.py`,
   `test_download_queue.py`, `test_downloads.py`: the real
   `http.Client` against `tests/lib/download_server.py`, which breaks
   connections half way, ignores ranges, changes a file between
   attempts, answers `5xx`/`401`/`404`/`416` and sends bodies without a
-  length; queue, room and network condition as pure tests with an
+  length; login and certificate pages and a TLS error in the body
+  through fake answers; queue, room and network condition as pure tests with an
   injected clock.
 - By hand: three 1 MiB files through mutual TLS with the credentials
   in a `POST` body, the network condition lost half way, the process

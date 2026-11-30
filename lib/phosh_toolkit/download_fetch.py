@@ -9,7 +9,9 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
-from phosh_toolkit.http import AUTH, SERVER, HttpError, classify
+from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, NETWORK,
+                                PROXY_LOGIN, SERVER, HttpError,
+                                is_certificate_page)
 
 CHUNK = 64 * 1024
 
@@ -37,7 +39,8 @@ def _state_path(target):
 
 def discard(target):
     """Remove what an unfinished download of `target` left behind."""
-    for path in (part_path(target), _state_path(target)):
+    state = _state_path(target)
+    for path in (part_path(target), state, Path(f"{state}.tmp")):
         path.unlink(missing_ok=True)
 
 
@@ -76,17 +79,18 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
             discard(target)
             return fetch(open_request, target, cancellable, progress, size,
                          resumable, room)
-        offset, total = _answer(status, response, offset)
+        offset, total = _answer(status, response, stream, offset)
         if total is not None and size is not None and total != size:
             raise DownloadError(SIZE, f"The server sends {total} bytes, "
                                 f"expected {size}")
+        if not offset:
+            # Starting again: the old part goes before the room check
+            # (it takes none then) and before the new validator is
+            # saved, so that a crash in between cannot pair them.
+            part.unlink(missing_ok=True)
         _check_room(room, None if total is None else total - offset)
         validator = _validator(response)
-        if not offset:
-            # Starting again: the old part goes before the new validator
-            # is saved, so that a crash in between cannot pair them.
-            part.unlink(missing_ok=True)
-        elif not validator:
+        if offset and not validator:
             validator = state.get("validator") or ""   # a bare 206
         _write_state(state_path, validator, total)
         done = _copy(stream, part, offset, total, cancellable, progress, room)
@@ -126,10 +130,21 @@ def _resume_point(part, state_path, size, resumable):
     return offset, state
 
 
-def _answer(status, headers, offset):
-    """(offset to write at, total length or None) for an answer."""
+def _answer(status, headers, stream, offset):
+    """(offset to write at, total length or None) for an answer. The
+    same checks as http.Client.request(), which the engine cannot use."""
     if status == 401:
-        raise HttpError(AUTH, "Signed out by the server", status)
+        raise HttpError(AUTH, "Signed out by the server", status,
+                        challenge=_get(headers, "WWW-Authenticate") or "")
+    if status in (400, 403) and is_certificate_page(_head(stream)):
+        raise HttpError(CERTIFICATE_REQUIRED,
+                        "The server asks for a client certificate", status)
+    if status in (200, 206) and \
+            (_get(headers, "Content-Type") or "").startswith("text/html"):
+        # A file to download is never a web page: a proxy's login page,
+        # usually reached through a redirect. Not saved as the file.
+        raise HttpError(PROXY_LOGIN, "The proxy in front of the server asks "
+                        "for its own login", status)
     if status == 206 and offset:
         first, total = _content_range(_get(headers, "Content-Range"))
         if first != offset:
@@ -142,6 +157,14 @@ def _answer(status, headers, offset):
     # knows no ranges. Start again with this answer.
     length = _get(headers, "Content-Length")
     return 0, int(length) if length and length.isdigit() else None
+
+
+def _head(stream):
+    """The start of an error page, for is_certificate_page()."""
+    try:
+        return stream.read_bytes(2000, None).get_data() or b""
+    except GLib.Error:
+        return b""
 
 
 def _content_range(value):
@@ -195,7 +218,11 @@ def _copy(stream, part, offset, total, cancellable, progress, room):
                     if e.matches(Gio.io_error_quark(),
                                  Gio.IOErrorEnum.CANCELLED):
                         raise DownloadError(CANCELLED, "Cancelled") from None
-                    raise classify(e) from None
+                    # The handshake is long done: whatever the domain
+                    # (a TLS "closed unexpectedly" too), the connection
+                    # broke and a retry continues it.
+                    raise HttpError(NETWORK, f"Connection lost: {e.message}") \
+                        from None
                 if not data:
                     break
                 # Also with a known length: another download or another
@@ -214,7 +241,8 @@ def _copy(stream, part, offset, total, cancellable, progress, room):
 
 def _write_state(path, validator, total):
     tmp = Path(f"{path}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump({"validator": validator, "total": total}, f)
         f.flush()
         os.fsync(f.fileno())

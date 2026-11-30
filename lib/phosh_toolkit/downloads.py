@@ -252,6 +252,7 @@ class Downloader:
         """The size of the finished file. Raises what went wrong."""
         target = storage.resolve(self.root, job.target)
         if target.is_file() and job.size in (None, target.stat().st_size):
+            fetching.discard(target)        # an older attempt's leftovers
             return target.stat().st_size    # there from an earlier run
         part = fetching.part_path(target)
         have = part.stat().st_size if part.is_file() else 0
@@ -266,8 +267,13 @@ class Downloader:
         last = [0.0]
 
         def room():
-            written = max((self.queue.get(job.id) or job).done - have, 0)
-            return storage.room(used + written, storage.free(self.root),
+            # The part as it is now, not `have` or the job's `done`:
+            # fetch() may have removed it (a restart) since.
+            try:
+                now = part.lstat().st_size
+            except OSError:
+                now = 0
+            return storage.room(used - have + now, storage.free(self.root),
                                 self.limit, self.reserve)
 
         def progress(done, total):
