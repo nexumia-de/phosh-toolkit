@@ -265,17 +265,18 @@ class Downloader:
             raise DownloadError(SPACE, "Not enough space for this download",
                                 short)
         last = [0.0]
-        # Bytes added to the part in this attempt; not the job's `done`,
-        # which still holds the last attempt's count until the first
-        # chunk (its part may have been removed since).
-        written = [0]
 
         def room():
-            return storage.room(used + written[0], storage.free(self.root),
+            # The part as it is now, not `have` or the job's `done`:
+            # fetch() may have removed it (a restart) since.
+            try:
+                now = part.lstat().st_size
+            except OSError:
+                now = 0
+            return storage.room(used - have + now, storage.free(self.root),
                                 self.limit, self.reserve)
 
         def progress(done, total):
-            written[0] = max(done - have, 0)
             with self._wake:
                 current = self.queue.get(job.id)
                 if current is None:

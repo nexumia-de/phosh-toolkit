@@ -435,3 +435,22 @@ def test_a_file_that_is_there_loses_old_part_files(downloader, events,
     wait_for(lambda: events.done("a"))
     assert sorted(p.name for p in downloader.root.iterdir()) == \
         ["a", "queue.json"]
+
+
+@pytest.mark.parametrize("resumable", [True, False])
+def test_a_restart_does_not_count_the_old_part(files, tmp_path, events,
+                                               resumable):
+    # The old part is removed (a live conversion always starts again; a
+    # server without ranges answers 200), so it takes no room.
+    files.ranges = False
+    downloader = make(files, tmp_path, events, limit=len(DATA) + 10_000)
+    downloader.root.mkdir(parents=True)
+    part_path(downloader.root / "a").write_bytes(DATA[:len(DATA) // 2])
+    downloader.add(Job("a", "a", size=len(DATA), resumable=resumable))
+    run(downloader)
+    try:
+        wait_for(lambda: events.done("a") or events.of("a", FAILED))
+        assert events.done("a")
+        assert (downloader.root / "a").read_bytes() == DATA
+    finally:
+        downloader.stop()

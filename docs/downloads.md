@@ -167,8 +167,10 @@ stopped from outside (network condition, `stop()`) does not count.
   the disk. The bytes used are counted once per file, so with two
   workers the limit can be passed by less than one file; the reserve
   is checked against the disk before every chunk and holds. During a
-  file the bytes this attempt added to the part count, not the job's
-  `done` (the last attempt's count, whose part may be gone).
+  file its part counts as it is on disk, not the job's `done` (the last
+  attempt's count, whose part may be gone); a part that a restart
+  removes (`resumable` False, a `200` to a `Range` request) is removed
+  before the room check, so it takes no room.
 - A target that is already there (with the right `size`, or any when
   the job has none) is finished without a request; part files an
   older attempt left beside it are removed.
@@ -200,7 +202,7 @@ stopped from outside (network condition, `stop()`) does not count.
 
 # Verified (2026-11-30, cloud container, Ubuntu 24.04, Python 3.12, libsoup 3.4.4)
 
-- 72 tests in `tests/lib/test_download_fetch.py`,
+- 74 tests in `tests/lib/test_download_fetch.py`,
   `test_download_queue.py`, `test_downloads.py`: the real
   `http.Client` against `tests/lib/download_server.py`, which breaks
   connections half way, ignores ranges, changes a file between

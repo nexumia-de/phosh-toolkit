@@ -83,13 +83,14 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
         if total is not None and size is not None and total != size:
             raise DownloadError(SIZE, f"The server sends {total} bytes, "
                                 f"expected {size}")
+        if not offset:
+            # Starting again: the old part goes before the room check
+            # (it takes none then) and before the new validator is
+            # saved, so that a crash in between cannot pair them.
+            part.unlink(missing_ok=True)
         _check_room(room, None if total is None else total - offset)
         validator = _validator(response)
-        if not offset:
-            # Starting again: the old part goes before the new validator
-            # is saved, so that a crash in between cannot pair them.
-            part.unlink(missing_ok=True)
-        elif not validator:
+        if offset and not validator:
             validator = state.get("validator") or ""   # a bare 206
         _write_state(state_path, validator, total)
         done = _copy(stream, part, offset, total, cancellable, progress, room)
