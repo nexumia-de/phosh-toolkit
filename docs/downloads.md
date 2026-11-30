@@ -1,0 +1,190 @@
+---
+type: Concept
+title: Downloads for offline use
+description: The download engine of the phosh_toolkit package that Nauta and Ephyra share - a saved queue, resumable files written atomically, room accounting, cancellation, retry and the network condition - and how an app plugs into it without handing over credentials.
+tags: [shared-code, downloads, offline, queue, resume, storage, python]
+resource: ../lib/phosh_toolkit/downloads.py
+generated: { by: claude-code/2.1.332, at: 2026-11-30T12:00:00Z }
+sources:
+  - id: rfc9110
+    resource: https://www.rfc-editor.org/rfc/rfc9110
+    title: RFC 9110, HTTP Semantics - Range (14.2), If-Range (13.1.5), 206 and 416, Content-Range (14.4); cited from memory, not re-read on 2026-11-30
+  - id: nauta-54
+    resource: https://github.com/nexumia-de/nauta/issues/54
+    title: Nauta, download albums, playlists and Liked Songs (what the app side needs)
+  - id: ephyra-42
+    resource: https://github.com/nexumia-de/ephyra/issues/42
+    title: Ephyra, keep a movie, an episode or a season on the phone (what the app side needs)
+---
+
+# Why
+
+Nauta and Ephyra both get an offline mode (nexumia-de/nauta#53,
+nexumia-de/ephyra#41). What to download, the index of what is on the
+phone and the pages differ; fetching files in the background does not.
+That part is here, once ([code reuse](decisions/code-reuse.md)). The
+defaults both apps use: [decision](decisions/download-defaults.md).
+
+Status (2026-11-30): the engine and its tests exist; no app uses it
+yet. The apps follow in their own pull requests once a toolkit release
+with it is tagged[^nauta-54][^ephyra-42].
+
+# Modules
+
+All without GTK, flat files in `lib/phosh_toolkit/` (the apps'
+manifests install `lib/phosh_toolkit/*.py`, so a sub-package would not
+be installed).
+
+| Module | Job |
+|---|---|
+| `downloads` | `Downloader`: worker threads over the queue; allowed/blocked state, cancel, pause, resume, room check before each file |
+| `download_fetch` | `fetch()`: one file, `*.part`, `Range`/`If-Range`, length check, atomic rename; `discard()`, `part_path()` |
+| `download_queue` | `Queue`, `Job`, `backoff()`: the saved list of files to download; no network, no threads, the clock is passed in |
+| `download_storage` | `file_name()`, `resolve()`, `used()`, `free()`, `room()`, `missing()`, `remove_all()`, `RESERVE` |
+| `download_network` | `allowed(policy, available, metered, route)`, `metered()`, policies `HOME`, `WIFI` (default), `ANY` |
+
+# How an app uses it
+
+```python
+from phosh_toolkit import download_network, download_storage
+from phosh_toolkit.downloads import Downloader, Job
+
+def open_request(job, headers):
+    # The app's own connection: current route, client certificate,
+    # credentials where the server wants them. Runs in a worker thread.
+    return connection.open_download(job.id, headers)
+
+downloader = Downloader(root, open_request,
+                        notify=lambda job: GLib.idle_add(on_change, job),
+                        workers=2, limit=settings.space_limit)
+downloader.start()
+downloader.set_allowed(download_network.allowed(
+    settings.download_on, watcher.available, download_network.metered(),
+    connection.route))
+downloader.add(Job(song_id, "songs/" + download_storage.file_name(
+    song_id, suffix), size=size))
+```
+
+- **`open_request(job, headers)`** returns `(status, headers, input
+  stream)` exactly as `http.Client.open()` does, with the given headers
+  added (`Range`, `If-Range`, `Accept-Encoding: identity`). The engine
+  never sees an address, a token, a password or a certificate, and
+  logs job ids only. Nauta posts its credentials in the form body,
+  Ephyra sets its `Authorization` header; both stay in the app.
+- **`notify(job)`** is called from a worker thread (or from the thread
+  that called `add()`, `pause()`, …) with a copy of the job that
+  changed; state `done` means the file is complete and the job has
+  left the queue, which is when the app writes its own index. `None`
+  means `allowed` or `blocked` changed. Pass it on with
+  `GLib.idle_add`.
+- **`set_allowed()`**: nothing is requested before the app called it
+  with true, and the app calls it again on every network change
+  (`network.Watcher` "changed", route resolved). Turning it off stops
+  running downloads at the next chunk and keeps their parts.
+- **`Job`**: `id` is the app's name for the file, `target` its path
+  below `root`. `size` is the exact length when the app knows it (the
+  answer is checked against it), `estimate` a guess used only for the
+  room check (a converted file). `resumable=False` is for an answer
+  that differs between requests (a live conversion): it starts again
+  after a break.
+- The app keeps the index of finished files (reference counts,
+  metadata, quality) and deletes finished files itself;
+  `download_storage.remove_all(root)` is "Remove All Downloads",
+  `Downloader.used()` the space shown in the preferences.
+
+# One file (`download_fetch`)
+
+- Written to `<target>.part` (mode 600), flushed and synced, then
+  renamed over the target and the directory synced: a target that
+  exists is complete. `<target>.part.json` remembers the validator
+  (strong `ETag`, else `Last-Modified`) and the length.
+- **Resume**: with a part and a validator the request carries
+  `Range: bytes=<have>-` and `If-Range: <validator>`, so a file that
+  changed on the server comes whole (`200`) instead of as a rest that
+  does not fit[^rfc9110]. Without a validator a part is continued only
+  when the app gave the exact `size` and the `Content-Range` total
+  matches; otherwise the download starts again. A `200` to a range
+  request (no range support) starts again with that answer. `416`
+  finishes a part that already has the full length and discards any
+  other.
+- **Checks**: the length the server announces against `size`
+  (`DownloadError` kind `size`), the bytes received against that length
+  (`incomplete`). A body without a length (live conversion) is complete
+  at its end; a broken one fails in libsoup.
+- **Room**: `room()` is asked before the first byte when the length is
+  known, and before every chunk when it is not (`space`, with the
+  bytes missing).
+- **Cancel**: a `Gio.Cancellable`, checked between chunks (64 KiB). The
+  request itself (`Client.open()` until the headers are there) cannot
+  be cancelled and ends after the session's 30 s at the latest.
+- `401` is `HttpError` `auth`, any other status but `200`/`206`
+  `server`; network failures come from `http.classify()`.
+
+# Queue (`download_queue`)
+
+`queue.json` in the downloads directory (mode 600, written to a
+temporary file and renamed). States: `queued`, `running`, `paused` (by
+the user), `failed` (until Retry). A job that was running when the app
+closed is queued again on load; progress is not saved, the part file
+is the truth. A broken file is kept as `queue.bad` and the queue starts
+empty: the app queues again what its index misses, and a file that is
+already complete needs no request.
+
+A failure that may pass (network, `5xx`, `408`, `429`, a broken or
+mismatching body) waits `backoff()`: 30 s, doubled each time, at most
+an hour; after 5 attempts in a row the job is `failed`. Other failures
+(`404`, `403`, no room, a file error) are `failed` at once. Being
+stopped from outside (network condition, `stop()`) does not count.
+
+# Engine (`downloads`)
+
+- `workers` threads of its own (not the `tasks` pool, which API calls
+  need): Nauta two, Ephyra one.
+- **Blocked**: `auth`, `certificate-required`, `proxy-login` and `tls`
+  stop the whole queue after one request instead of failing every job;
+  `Downloader.blocked` holds the error for the app's banner, and
+  `resume()` clears it after the user signed in again.
+- **Room** before each file: `size` (or `estimate`) minus what the
+  part holds against `download_storage.room()`: the user's `limit`
+  minus the bytes used, and never into the last `RESERVE` (500 MB) of
+  the disk. The bytes used are counted once per file, so with two
+  workers the limit can be passed by less than one file.
+- **Targets** are resolved below `root` and refused if they leave it
+  (`..`, absolute, a symbolic link on the way), in `add()` and again
+  before the download. `download_storage.file_name(key, suffix)` gives
+  a name from the SHA-256 of a server id, as the image cache does.
+- `cancel(id)` removes the job and its part (also a file that became
+  complete while it was being cancelled); `cancel_all()`; `pause(id)`
+  keeps the part; `resume(id)` or `resume()` queues paused and failed
+  jobs again at once.
+
+# Not in it
+
+- Which files belong to an album, a playlist or a season, reference
+  counts, metadata snapshots, covers and subtitles as such (they are
+  jobs like any other), the quality setting, the pages: the apps.
+- A periodic sync timer and the Wi-Fi/metered watch: the app wires
+  `network.Watcher` to `set_allowed()`.
+- Stopping a server-side conversion after a cancelled download
+  (Ephyra's `DELETE /Videos/ActiveEncodings`): the app, on the job's
+  notification.
+
+# Verified (2026-11-30, cloud container, Ubuntu 24.04, Python 3.12, libsoup 3.4.4)
+
+- 58 tests in `tests/lib/test_download_fetch.py`,
+  `test_download_queue.py`, `test_downloads.py`: the real
+  `http.Client` against `tests/lib/download_server.py`, which breaks
+  connections half way, ignores ranges, changes a file between
+  attempts, answers `5xx`/`401`/`404`/`416` and sends bodies without a
+  length; queue, room and network condition as pure tests with an
+  injected clock.
+- By hand: three 1 MiB files through mutual TLS with the credentials
+  in a `POST` body, the network condition lost half way, the process
+  "restarted" (a new `Downloader` on the same directory); the files
+  were continued with `Range` and are identical, no credential in any
+  file.
+- **Not verified**: a real Navidrome or Jellyfin (their `Range`,
+  `ETag`/`Last-Modified` and conversion answers), a real phone
+  (metered flag through the network portal, suspend, a full disk), and
+  libsoup's behaviour when a body without length breaks. Those belong
+  to the apps' pull requests and their on-device checks.

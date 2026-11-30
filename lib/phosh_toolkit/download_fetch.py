@@ -1,0 +1,234 @@
+"""Download one file: written to "<target>.part", continued with Range
+after a broken connection, checked against its length and renamed when
+complete (phosh-toolkit docs/downloads.md). The caller opens the request,
+so this module never sees an address, credentials or a certificate.
+No GTK."""
+import json
+import os
+from pathlib import Path
+
+from gi.repository import Gio, GLib
+
+from phosh_toolkit.http import AUTH, SERVER, HttpError, classify
+
+CHUNK = 64 * 1024
+
+# DownloadError.kind
+CANCELLED = "cancelled"
+SPACE = "space"            # no room left; `missing` bytes, if known
+SIZE = "size"              # the server's length is not the expected one
+INCOMPLETE = "incomplete"  # the body ended before its length
+
+
+class DownloadError(Exception):
+    def __init__(self, kind, message, missing=0):
+        super().__init__(message)
+        self.kind = kind
+        self.missing = missing
+
+
+def part_path(target):
+    return Path(f"{target}.part")
+
+
+def _state_path(target):
+    return Path(f"{target}.part.json")
+
+
+def discard(target):
+    """Remove what an unfinished download of `target` left behind."""
+    for path in (part_path(target), _state_path(target)):
+        path.unlink(missing_ok=True)
+
+
+def fetch(open_request, target, cancellable=None, progress=None, size=None,
+          resumable=True, room=None):
+    """Download to `target` and return its size in bytes.
+
+    `open_request(headers)` makes the already authenticated request with
+    these extra headers and returns (status, headers, input stream), as
+    http.Client.open() does. `size` is the exact length if the caller
+    knows it; an answer of another length is refused. `resumable` False
+    is for an answer that differs between requests (a live conversion):
+    it always starts again. `room()` returns how many bytes may still be
+    written, or None for no limit. `progress(done, total)` is called
+    after every chunk; total is None if the server sends no length.
+
+    Raises DownloadError, or http.HttpError for a failed request."""
+    target = Path(target)
+    part, state_path = part_path(target), _state_path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    offset, state = _resume_point(part, state_path, size, resumable)
+    headers = {"Accept-Encoding": "identity"}
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
+        if state.get("validator"):
+            headers["If-Range"] = state["validator"]
+    status, response, stream = open_request(headers)
+    status = int(status)    # libsoup's is an enum
+    try:
+        if status == 416 and offset:
+            # Nothing after the part: it is complete, or it belongs to
+            # another version of the file.
+            if offset == (size if size is not None else state.get("total")):
+                return _finish(part, state_path, target)
+            stream.close(None)
+            discard(target)
+            return fetch(open_request, target, cancellable, progress, size,
+                         resumable, room)
+        offset, total = _answer(status, response, offset)
+        if total is not None and size is not None and total != size:
+            raise DownloadError(SIZE, f"The server sends {total} bytes, "
+                                f"expected {size}")
+        _check_room(room, None if total is None else total - offset)
+        _write_state(state_path, _validator(response), total)
+        done = _copy(stream, part, offset, total, cancellable, progress, room)
+    finally:
+        try:
+            stream.close(None)
+        except GLib.Error:
+            pass
+    if total is not None and done != total:
+        if not resumable:
+            discard(target)
+        raise DownloadError(INCOMPLETE, f"Got {done} of {total} bytes")
+    return _finish(part, state_path, target)
+
+
+def _resume_point(part, state_path, size, resumable):
+    """(offset, saved state) to continue from; (0, {}) to start again."""
+    try:
+        offset = part.stat().st_size
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        offset, state = 0, {}
+    # Without a validator only a known length can tell that the part and
+    # the rest belong to the same file.
+    trusted = isinstance(state, dict) and (state.get("validator") or
+                                           size is not None)
+    if not resumable or not offset or not trusted or \
+            (size is not None and offset > size):
+        part.unlink(missing_ok=True)
+        state_path.unlink(missing_ok=True)
+        return 0, {}
+    return offset, state
+
+
+def _answer(status, headers, offset):
+    """(offset to write at, total length or None) for an answer."""
+    if status == 401:
+        raise HttpError(AUTH, "Signed out by the server", status)
+    if status == 206 and offset:
+        first, total = _content_range(_get(headers, "Content-Range"))
+        if first != offset:
+            raise HttpError(SERVER, "The server sent another range than "
+                            "asked for", status)
+        return offset, total
+    if status != 200:
+        raise HttpError(SERVER, f"Server error {status}", status)
+    # 200 to a Range request: the file changed (If-Range) or the server
+    # knows no ranges. Start again with this answer.
+    length = _get(headers, "Content-Length")
+    return 0, int(length) if length and length.isdigit() else None
+
+
+def _content_range(value):
+    """(first byte, total or None) of "bytes 10-99/100"; (None, None)."""
+    try:
+        unit, _, rest = (value or "").strip().partition(" ")
+        span, _, total = rest.partition("/")
+        if unit != "bytes":
+            return None, None
+        return int(span.partition("-")[0]), \
+            None if total.strip() == "*" else int(total)
+    except ValueError:
+        return None, None
+
+
+def _validator(headers):
+    """What If-Range takes: a strong ETag, else Last-Modified."""
+    etag = _get(headers, "ETag")
+    if etag and not etag.startswith("W/"):
+        return etag
+    return _get(headers, "Last-Modified") or ""
+
+
+def _check_room(room, needed):
+    if room is None:
+        return
+    left = room()
+    if left is None:
+        return
+    if left <= 0 or (needed is not None and needed > left):
+        missing = max(0, (needed or 0) - max(left, 0))
+        raise DownloadError(SPACE, "Not enough space for this download",
+                            missing)
+
+
+def _copy(stream, part, offset, total, cancellable, progress, room):
+    """Append the body to `part` from `offset`; the bytes it then has."""
+    done = offset
+    # 0600: private data, like the other files the package writes.
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "r+b") as f:
+        f.truncate(offset)
+        f.seek(offset)
+        try:
+            while True:
+                try:
+                    data = stream.read_bytes(CHUNK, cancellable).get_data()
+                except GLib.Error as e:
+                    if e.matches(Gio.io_error_quark(),
+                                 Gio.IOErrorEnum.CANCELLED):
+                        raise DownloadError(CANCELLED, "Cancelled") from None
+                    raise classify(e) from None
+                if not data:
+                    break
+                if total is None:
+                    # No length to check in advance (live conversion).
+                    _check_room(room, len(data))
+                f.write(data)
+                done += len(data)
+                if progress is not None:
+                    progress(done, total)
+        finally:
+            # What is written stays for the next attempt.
+            f.flush()
+            os.fsync(f.fileno())
+    return done
+
+
+def _write_state(path, validator, total):
+    tmp = Path(f"{path}.tmp")
+    tmp.write_text(json.dumps({"validator": validator, "total": total}),
+                   encoding="utf-8")
+    tmp.replace(path)
+
+
+def _finish(part, state_path, target):
+    size = part.stat().st_size
+    part.replace(target)
+    state_path.unlink(missing_ok=True)
+    _sync_directory(target.parent)
+    return size
+
+
+def _sync_directory(directory):
+    """Make the rename last through a power cut."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _get(headers, name):
+    for key, value in headers.items():
+        if key.lower() == name.lower():
+            return value
+    return None

@@ -39,6 +39,7 @@ links between concepts. Change history is in [log.md](log.md).
 # Shared code
 
 * [Shared connection and playback](shared-connection.md) - The `phosh_toolkit` Python package: HTTP with client certificates, home/local and remote route with server id check, keyring, connection form, media proxy and playbin player, image cache, own location, release notes for the About dialog.
+* [Downloads for offline use](downloads.md) - The download engine Nauta and Ephyra share: saved queue, resumable files written atomically, room accounting, cancel, retry, network condition; the app opens the requests.
 * [Dependencies of the shared Flatpak modules](dependencies.md) - libshumate and protobuf-c in `flatpak/`, with version, licence and how they are kept current.
 * [Security review of phosh_toolkit](security-review.md) - Findings of the 2026-11 review of the shared package with severity, fix and test, what was decided without a change and what apps adopt with the pin bump.
 

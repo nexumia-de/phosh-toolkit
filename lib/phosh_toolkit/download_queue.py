@@ -1,0 +1,202 @@
+"""The list of files still to download, kept in a JSON file so it
+survives a restart (phosh-toolkit docs/downloads.md). Pure bookkeeping:
+no network, no threads, the clock is passed in. No GTK."""
+import json
+import os
+import time
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+
+QUEUED = "queued"
+RUNNING = "running"
+PAUSED = "paused"    # by the user, until resume()
+FAILED = "failed"    # until retry()
+DONE = "done"        # only in the copy passed to the listener
+
+VERSION = 1
+# Attempts before a download waits for the user's Retry.
+MAX_ATTEMPTS = 5
+
+
+def backoff(attempts):
+    """Seconds to wait after the `attempts`-th failure in a row."""
+    return min(30 * 2 ** (max(attempts, 1) - 1), 3600)
+
+
+@dataclass
+class Job:
+    """`id` is the app's name for the file. `target` is its path below
+    the downloads directory. `size` is the exact length if known (the
+    download is checked against it), `estimate` a guess used only to
+    see whether there is room. `resumable` False: a live conversion,
+    which starts again after a break."""
+    id: str
+    target: str
+    size: int | None = None
+    estimate: int | None = None
+    resumable: bool = True
+    state: str = QUEUED
+    attempts: int = 0
+    retry_at: float = 0
+    error: str = ""      # kind of the last failure
+    message: str = ""    # its text, for the user
+    missing: int = 0     # bytes of room missing (error "space")
+    done: int = 0        # bytes on disk; not saved, the part file knows
+    total: int | None = None
+
+
+_SAVED = ("id", "target", "size", "estimate", "resumable", "state",
+          "attempts", "retry_at", "error", "message", "missing")
+
+
+class Queue:
+    """Not thread-safe: the caller (downloads.Downloader) holds a lock."""
+
+    def __init__(self, path, clock=time.time, backoff=backoff):
+        self.path = Path(path)
+        self.clock = clock
+        self.backoff = backoff
+        self._jobs = {}      # id -> Job, in the order they were added
+        self._load()
+
+    def _load(self):
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            entries = data["jobs"] if data.get("version") == VERSION else []
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, KeyError, AttributeError):
+            # Keep the broken file for a bug report and start over; the
+            # app queues again what its own index misses.
+            try:
+                self.path.replace(self.path.with_suffix(".bad"))
+            except OSError:
+                pass
+            return
+        for entry in entries:
+            try:
+                job = Job(**{k: entry[k] for k in _SAVED if k in entry})
+            except (TypeError, KeyError):
+                continue
+            if job.state == RUNNING:    # the app was closed meanwhile
+                job.state = QUEUED
+            self._jobs[job.id] = job
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        jobs = [{k: v for k, v in asdict(job).items() if k in _SAVED}
+                for job in self._jobs.values()]
+        tmp = self.path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"version": VERSION, "jobs": jobs}, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        tmp.replace(self.path)
+
+    def __len__(self):
+        return len(self._jobs)
+
+    def __contains__(self, job_id):
+        return job_id in self._jobs
+
+    def get(self, job_id):
+        return self._jobs.get(job_id)
+
+    def jobs(self):
+        return list(self._jobs.values())
+
+    def add(self, job):
+        """Queue `job`; a job with that id that is already there stays
+        as it is (False)."""
+        if job.id in self._jobs:
+            return False
+        self._jobs[job.id] = replace(job, state=QUEUED, attempts=0,
+                                     retry_at=0, error="", message="",
+                                     missing=0)
+        self.save()
+        return True
+
+    def remove(self, job_id):
+        job = self._jobs.pop(job_id, None)
+        if job is not None:
+            self.save()
+        return job
+
+    def clear(self):
+        jobs = self.jobs()
+        self._jobs.clear()
+        self.save()
+        return jobs
+
+    def next(self, skip=()):
+        """The first queued job whose waiting time is over, or None.
+        Ids in `skip` are passed over."""
+        now = self.clock()
+        for job in self._jobs.values():
+            if job.state == QUEUED and job.retry_at <= now \
+                    and job.id not in skip:
+                return job
+        return None
+
+    def wait(self):
+        """Seconds until next() may have a job; None if nothing waits."""
+        times = [job.retry_at for job in self._jobs.values()
+                 if job.state == QUEUED]
+        return max(0.0, min(times) - self.clock()) if times else None
+
+    def start(self, job_id):
+        job = self._jobs[job_id]
+        job.state = RUNNING
+        self.save()
+        return job
+
+    def requeue(self, job_id):
+        """Back in line without counting a failure: the download was
+        stopped from outside (network condition, shutdown)."""
+        job = self._jobs.get(job_id)
+        if job is not None and job.state == RUNNING:
+            job.state = QUEUED
+            self.save()
+
+    def fail(self, job_id, kind, message, retry=True, missing=0):
+        """Record a failure. With `retry` the job waits backoff() and
+        runs again, up to MAX_ATTEMPTS; otherwise, and after that, it
+        is FAILED until retry()."""
+        job = self._jobs.get(job_id)
+        if job is None:
+            return None
+        job.attempts += 1
+        job.error, job.message, job.missing = kind, message, missing
+        if retry and job.attempts < MAX_ATTEMPTS:
+            job.state = QUEUED
+            job.retry_at = self.clock() + self.backoff(job.attempts)
+        else:
+            job.state = FAILED
+        self.save()
+        return job
+
+    def pause(self, job_id):
+        job = self._jobs.get(job_id)
+        if job is not None and job.state in (QUEUED, RUNNING):
+            job.state = PAUSED
+            self.save()
+            return True
+        return False
+
+    def retry(self, job_id=None):
+        """Queue a paused or failed job again, at once (all of them
+        without an id). Also ends the waiting time of a queued one."""
+        changed = []
+        for job in self._jobs.values():
+            if job_id not in (None, job.id) or job.state == RUNNING:
+                continue
+            if job.state == QUEUED and not job.retry_at:
+                continue
+            job.state, job.attempts, job.retry_at = QUEUED, 0, 0
+            job.error = job.message = ""
+            job.missing = 0
+            changed.append(job)
+        if changed:
+            self.save()
+        return changed
