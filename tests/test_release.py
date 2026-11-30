@@ -141,6 +141,57 @@ def test_devel_release_for_nightly(app, capsys):
     assert capsys.readouterr().out == "0.1.0\n"
 
 
+@pytest.fixture
+def unreleased(app):
+    """An app before its first release: empty <releases/>, version 0.0.0."""
+    start = METAINFO.index("  <releases>")
+    end = METAINFO.index("</component>")
+    (app / "app.metainfo.xml").write_text(
+        METAINFO[:start] + "  <releases/>\n" + METAINFO[end:])
+    (app / "meson.build").write_text(
+        "project('t', version: '0.0.0', meson_version: '>= 1.0')\n")
+    (app / "app.py").write_text('VERSION = "0.0.0"\n')
+    return app
+
+
+def test_unreleased_app_has_no_latest_release(unreleased, capsys):
+    assert run(unreleased, "latest") == 0
+    assert capsys.readouterr().out == "\n"
+
+
+def test_nightly_of_an_unreleased_app(unreleased, capsys):
+    assert run(unreleased, "devel", "--suffix", "20261101.abc1234",
+               "--date", "2026-11-01") == 0
+    assert capsys.readouterr().out == "0.0.0~dev.20261101.abc1234\n"
+    root = ET.parse(unreleased / "app.metainfo.xml").getroot()
+    assert root.find("releases/release").get("type") == "development"
+    # Still no stable release to tag.
+    assert run(unreleased, "latest") == 0
+    assert capsys.readouterr().out == "\n"
+
+
+def test_nightly_of_an_unreleased_app_with_fragments(unreleased, capsys):
+    fragment(unreleased, "x.fix.md", "X.\n")
+    assert run(unreleased, "devel", "--suffix", "s", "--date", "2026-11-01") == 0
+    assert capsys.readouterr().out == "0.1.0~dev.s\n"
+
+
+def test_first_release_is_0_1_0_even_for_a_fix(unreleased, capsys):
+    fragment(unreleased, "x.fix.md", "X.\n")
+    assert run(unreleased, "next-version") == 0
+    assert capsys.readouterr().out == "0.1.0\n"
+    assert run(unreleased, "prepare", "--date", "2026-11-01") == 0
+    assert capsys.readouterr().out == "0.1.0\n"
+    root = ET.parse(unreleased / "app.metainfo.xml").getroot()
+    releases = root.findall("releases/release")
+    assert [r.get("version") for r in releases] == ["0.1.0"]
+    assert releases[0].findtext("description/ul/li") == "X."
+    assert "'0.1.0'" in (unreleased / "meson.build").read_text()
+    assert '"0.1.0"' in (unreleased / "app.py").read_text()
+    assert run(unreleased, "latest") == 0
+    assert capsys.readouterr().out == "0.1.0\n"
+
+
 def test_screenshots_listed_with_release_urls(app):
     with (app / "release.toml").open("a") as f:
         f.write('[[screenshots.shot]]\nname = "main"\ncaption = "Main window"\n'

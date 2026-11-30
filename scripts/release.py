@@ -176,20 +176,38 @@ def parse_version(version):
     return tuple(int(n) for n in match.groups())
 
 
+# What an app without a stable release counts as: its first release is
+# 0.1.0 whatever the fragments say, and its version files hold '0.0.0'.
+UNRELEASED = "0.0.0"
+
+
 def latest_release(metainfo_text):
-    """Newest stable release version (development releases skipped)."""
+    """Newest stable release version (development releases skipped), or
+    None for an app that has not been released yet."""
     root = ET.fromstring(metainfo_text)
     for release in root.findall("releases/release"):
         if release.get("type", "stable") == "stable":
             return release.get("version")
-    raise ReleaseError("the metainfo has no stable <release>")
+    return None
+
+
+def current_version(metainfo_text):
+    return latest_release(metainfo_text) or UNRELEASED
 
 
 def next_version(current, found):
+    if current == UNRELEASED:
+        return "0.1.0"
     major, minor, patch = parse_version(current)
     if any(kind == "feature" for _, kind, _ in found):
         return f"{major}.{minor + 1}.0"
     return f"{major}.{minor}.{patch + 1}"
+
+
+def _open_releases(text):
+    """An empty <releases/> written out, so that a release fits in."""
+    return re.sub(r"^([ \t]*)<releases\s*/>[ \t]*\n",
+                  r"\1<releases>\n\1</releases>\n", text, count=1, flags=re.M)
 
 
 def _releases_line(text):
@@ -205,6 +223,7 @@ def _releases_line(text):
 
 
 def insert_release(text, version, date, entries, kind="stable"):
+    text = _open_releases(text)
     match, unit = _releases_line(text)
     indent = match[1] + unit
     type_ = f' type="{kind}"' if kind != "stable" else ""
@@ -225,6 +244,7 @@ def replace_screenshots(text, shots, base_url):
                   flags=re.M | re.S)
     if not shots:
         return text
+    text = _open_releases(text)
     match, unit = _releases_line(text)
     indent = match[1]
     lines = [f"{indent}<screenshots>"]
@@ -371,7 +391,7 @@ def cmd_next_version(config, args):
     if not found:
         raise ReleaseError("no changelog fragments")
     text = config.metainfo.read_text(encoding="utf-8")
-    print(next_version(latest_release(text), found))
+    print(next_version(current_version(text), found))
 
 
 def cmd_prepare(config, args):
@@ -380,7 +400,7 @@ def cmd_prepare(config, args):
         print("No changelog fragments: nothing to release.", file=sys.stderr)
         return 3
     text = config.metainfo.read_text(encoding="utf-8")
-    current = latest_release(text)
+    current = current_version(text)
     version = args.version or next_version(current, found)
     if parse_version(version) <= parse_version(current):
         raise ReleaseError(f"version {version} is not newer than {current}")
@@ -407,7 +427,8 @@ def cmd_notes(config, args):
 
 def cmd_latest(config, args):
     path = Path(args.metainfo) if args.metainfo else config.metainfo
-    print(latest_release(path.read_text(encoding="utf-8")))
+    # An empty line for an app without a stable release.
+    print(latest_release(path.read_text(encoding="utf-8")) or "")
 
 
 def cmd_tag(config, args):
@@ -417,7 +438,7 @@ def cmd_tag(config, args):
 def cmd_devel(config, args):
     text = config.metainfo.read_text(encoding="utf-8")
     found = fragments(config)
-    current = latest_release(text)
+    current = current_version(text)
     upcoming = next_version(current, found) if found else current
     version = f"{upcoming}~dev.{args.suffix}"
     text = insert_release(text, version, args.date,

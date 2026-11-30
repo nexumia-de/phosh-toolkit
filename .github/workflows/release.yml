@@ -223,6 +223,10 @@ jobs:
           metainfo=$root/$(python3 -c 'import sys, tomllib
           print(tomllib.load(open(sys.argv[1], "rb"))["metainfo"])' "$CONFIG")
           new=$("${release[@]}" latest)
+          if [[ -z $new ]]; then
+            echo "No stable release in the metainfo yet; nothing to tag."
+            exit 0
+          fi
           old=
           if git show "HEAD^:$metainfo" > "$RUNNER_TEMP/old.xml" 2>/dev/null; then
             old=$("${release[@]}" latest --metainfo "$RUNNER_TEMP/old.xml")
