@@ -74,7 +74,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `location` | yes (libportal) | `Location(distance_m)`: own location through the XDG location portal, signals `changed(latitude, longitude, accuracy)` and `failed(message)` ([own location](#own-location-location)) |
 | `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; `find()`, `newest()` without GTK ([What's New](#whats-new-release_notes)) |
 | `feedback`, `feedback_dialog`, `feedback_report`, `feedback_github` | dialog only | `install(app, repo=…, app_name=…, version=…)`: action `app.report-problem` with the Report a Problem dialog; `issue_url(repo, version)` for the About dialog; `feedback_dialog` is the dialog, `feedback_report` and `feedback_github` (no GTK) build the issue and send it ([feedback](feedback.md)) |
-| `testing` | no | `make_pki()`, `server_context()`, `run_until()` for the apps' tests; `run_until()` prints the stacks of all threads before its `TimeoutError`, so a hang that only happens in CI can be read from the run's log |
+| `testing` | no | `make_pki()` (its `client.p12` is one GLib reads, see [mutual TLS](#mutual-tls-tls-http-certificate)), `server_context()`, `run_until()` for the apps' tests; `run_until()` prints the stacks of all threads before its `TimeoutError`, so a hang that only happens in CI can be read from the run's log |
 
 Nothing in the package names an app, a server product or a URL.
 
@@ -169,6 +169,22 @@ the server id check keeps safe.
   become `certificate-required`, and the form marks the certificate row.
 - The server certificate is checked against the system's CAs; a private
   CA is not supported yet (Ephyra's follow-up issue).
+- **About one valid PKCS #12 file in 256 is refused** (glib-networking
+  2.80.0 with GnuTLS 3.8.3, Ubuntu 24.04; issue #69).
+  `Gio.TlsCertificate.new_from_pkcs12` sets the data before the
+  password, and glib-networking parses the file at once with an empty
+  password. Normally GnuTLS answers "Decryption has failed" and
+  glib-networking waits for the password. When the wrong key decrypts to
+  valid padding by chance, GnuTLS answers "ASN1 parser: Error in TAG"
+  instead, which stays the final error (`G_TLS_ERROR_BAD_CERTIFICATE`),
+  so `tls.load` says "Not a certificate file" although the password is
+  right. Measured: 2 of 400 files from `openssl pkcs12 -export` (OpenSSL
+  3.0.13); for both, `gnutls_pkcs12_simple_parse` with the right
+  password succeeds and with `""` returns the ASN.1 error; the same key
+  and certificate exported again load. `testing.make_pki()` therefore
+  exports `client.p12` again until GLib reads it: a test session that
+  got such a file failed in every test using it (nexumia-de/nauta#59,
+  five failures in one CI run, green on the re-run).
 
 # Addresses in log lines
 

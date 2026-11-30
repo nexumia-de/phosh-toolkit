@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-11-30
+* **Fix**: [Shared code](shared-connection.md#mutual-tls-tls-http-certificate): `testing.make_pki()` exports `client.p12` again until `Gio.TlsCertificate.new_from_pkcs12` reads it. About one `openssl pkcs12 -export` in 256 gives a file glib-networking refuses with the right password (it first parses with an empty password, and GnuTLS answers "ASN1 parser: Error in TAG" when that wrong key decrypts to valid padding); a test session with such a file failed in every mutual TLS test (nexumia-de/nauta#59). Reproduced with 2 of 400 fresh PKIs; 0 of 1000 after the fix. Users' files are affected the same way: issue #69.
+
 ## 2026-11-29
 * **Update**: [Shared code](shared-connection.md#used-by): Pulsus uses `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on; the row names every module `feedback` imports, since a fix in any of them must reach Pulsus.
 * **Update**: `agents/core.md` "After the task": agents merge a pull request once the required checks are green and a second agent reviewed it (`gh pr merge --squash --delete-branch`, no bypass); release pull requests stay with the owner; questions to the owner go to the issue or pull request with the label `needs-owner`. [Decision](decisions/agents-merge.md), asked by the owner, who acts as the customer of the agent "firm" on Agent Canvas.
