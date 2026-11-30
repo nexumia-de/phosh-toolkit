@@ -1,0 +1,354 @@
+"""Download files to the phone in the background: a saved queue, a few at
+a time, continued after a break, retried with growing pauses, stopped
+when the network condition or the room ends (phosh-toolkit
+docs/downloads.md). The app says what to download and opens the
+requests; this module never sees an address or credentials. No GTK."""
+import errno
+import logging
+import threading
+import time
+from dataclasses import replace
+from pathlib import Path
+
+from gi.repository import Gio
+
+from phosh_toolkit import download_fetch as fetching
+from phosh_toolkit import download_storage as storage
+from phosh_toolkit.download_fetch import (CANCELLED, SIZE, SPACE,
+                                          DownloadError)
+from phosh_toolkit.download_queue import DONE, PAUSED, Job, Queue
+from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, NETWORK,
+                                PROXY_LOGIN, TLS, HttpError)
+
+log = logging.getLogger("phosh_toolkit.downloads")
+
+__all__ = ["Downloader", "Job"]
+
+# Failures no retry helps with until the user did something (signed in,
+# chose a certificate): they stop the whole queue, see Downloader.blocked.
+BLOCKING = (AUTH, CERTIFICATE_REQUIRED, PROXY_LOGIN, TLS)
+# Other DownloadError/Job.error kinds of this module.
+TARGET = "target"
+FILE = "file"
+ERROR = "error"
+# Seconds between two progress notifications of a job.
+PROGRESS_INTERVAL = 0.25
+
+
+class Downloader:
+    """`root` is the downloads directory; job targets are paths below it.
+
+    `open_request(job, headers)` makes the request for a job with these
+    extra headers through the app's connection, already authenticated,
+    and returns (status, headers, input stream) like http.Client.open().
+    It runs in a worker thread and may raise http.HttpError.
+
+    `notify(job)` is called **from a worker or the calling thread**
+    with a copy of a job that changed (state DONE when it is complete;
+    it has then left the queue), or with None when `allowed` or
+    `blocked` changed; apps pass it on with GLib.idle_add.
+
+    Nothing runs before start() and while `allowed` is false: the app
+    sets it from download_network.allowed() and again on every network
+    change. `limit` is the user's space limit in bytes (None: none)."""
+
+    def __init__(self, root, open_request, notify=None, workers=1,
+                 limit=None, reserve=storage.RESERVE, queue=None):
+        self.root = Path(root)
+        self.open_request = open_request
+        self.notify = notify
+        self.workers = workers
+        self.limit = limit
+        self.reserve = reserve
+        self.queue = Queue(self.root / "queue.json") if queue is None \
+            else queue
+        self._wake = threading.Condition(threading.RLock())
+        self._allowed = False
+        self._blocked = None
+        self._stopped = True
+        self._run = 0            # counts start(): which workers are current
+        self._running = {}       # job id -> Gio.Cancellable
+        self._cancelled = set()  # running jobs whose data is to go
+        self._threads = []
+
+    # -- state --------------------------------------------------------
+
+    @property
+    def allowed(self):
+        return self._allowed
+
+    @property
+    def blocked(self):
+        """The http.HttpError that stopped the queue (signed out,
+        certificate, proxy login), or None. resume() clears it."""
+        return self._blocked
+
+    def jobs(self):
+        with self._wake:
+            return [replace(job) for job in self.queue.jobs()]
+
+    def get(self, job_id):
+        with self._wake:
+            job = self.queue.get(job_id)
+            return replace(job) if job is not None else None
+
+    def used(self):
+        """Bytes the downloads take on disk."""
+        return storage.used(self.root)
+
+    # -- control ------------------------------------------------------
+
+    def start(self):
+        with self._wake:
+            if not self._stopped:
+                return
+            self._stopped = False
+            self._run += 1
+            self._threads = [
+                threading.Thread(target=self._work, args=(self._run,),
+                                 daemon=True, name=f"download-{n}")
+                for n in range(self.workers)]
+        for thread in self._threads:
+            thread.start()
+
+    def stop(self, timeout=5):
+        """Stop the workers; running downloads keep their part files
+        and go on after the next start()."""
+        with self._wake:
+            self._stopped = True
+            self._cancel_running()
+            self._wake.notify_all()
+            threads, self._threads = self._threads, []
+        for thread in threads:
+            thread.join(timeout)
+
+    def set_allowed(self, allowed):
+        with self._wake:
+            if allowed == self._allowed:
+                return
+            self._allowed = allowed
+            if not allowed:
+                self._cancel_running()
+            self._wake.notify_all()
+        self._tell(None)
+
+    def add(self, job):
+        """Queue a Job; False if one with its id is queued already."""
+        storage.resolve(self.root, job.target)
+        with self._wake:
+            added = self.queue.add(job)
+            self._wake.notify_all()
+        if added:
+            self._tell(self.get(job.id))
+        return added
+
+    def cancel(self, job_id):
+        """Take a job out of the queue and delete what it downloaded so
+        far. A finished file is the app's to delete."""
+        with self._wake:
+            job = self.queue.remove(job_id)
+            if job is None:
+                return False
+            if job_id in self._running:
+                self._cancelled.add(job_id)
+                self._running[job_id].cancel()
+            else:
+                self._discard(job)
+        return True
+
+    def cancel_all(self):
+        with self._wake:
+            for job in self.queue.clear():
+                if job.id in self._running:
+                    self._cancelled.add(job.id)
+                    self._running[job.id].cancel()
+                else:
+                    self._discard(job)
+        self._tell(None)
+
+    def pause(self, job_id):
+        """Hold a job until resume(); its part file stays."""
+        with self._wake:
+            if not self.queue.pause(job_id):
+                return False
+            if job_id in self._running:
+                self._running[job_id].cancel()
+        self._tell(self.get(job_id))
+        return True
+
+    def resume(self, job_id=None):
+        """Run a paused or failed job again (all without an id) and
+        clear `blocked`: the user signed in again, or asks to retry."""
+        with self._wake:
+            unblocked = self._blocked is not None
+            self._blocked = None
+            changed = [replace(job) for job in self.queue.retry(job_id)]
+            self._wake.notify_all()
+        for job in changed:
+            self._tell(job)
+        if unblocked:
+            self._tell(None)
+
+    # -- workers ------------------------------------------------------
+
+    def _cancel_running(self):
+        for cancellable in self._running.values():
+            cancellable.cancel()
+
+    def _discard(self, job):
+        try:
+            fetching.discard(storage.resolve(self.root, job.target))
+        except (ValueError, OSError):
+            pass
+
+    def _tell(self, job):
+        if self.notify is None:
+            return
+        try:
+            self.notify(job)
+        except Exception:   # a listener's bug must not end a worker
+            log.exception("download listener failed")
+
+    def _take(self):
+        """The next job to run, marked as running; None to wait."""
+        if self._stopped or not self._allowed or self._blocked is not None:
+            return None
+        job = self.queue.next(skip=self._running)
+        if job is None:
+            return None
+        self.queue.start(job.id)
+        self._running[job.id] = Gio.Cancellable()
+        return replace(job)
+
+    def _pause_length(self):
+        if not self._allowed or self._blocked is not None:
+            return None
+        wait = self.queue.wait()
+        # Another worker may hold the only due job.
+        return None if wait is None else max(wait, 0.05)
+
+    def _work(self, run):
+        while True:
+            with self._wake:
+                while True:
+                    # A worker that outlived stop() (stuck in a request)
+                    # ends here, also after the next start().
+                    if self._stopped or run != self._run:
+                        return
+                    job = self._take()
+                    if job is not None:
+                        break
+                    self._wake.wait(self._pause_length())
+                cancellable = self._running[job.id]
+            self._tell(job)
+            try:
+                result = self._download(job, cancellable)
+            except Exception as error:
+                result = error
+            for changed in self._finished(job, result):
+                self._tell(changed)
+
+    def _download(self, job, cancellable):
+        """The size of the finished file. Raises what went wrong."""
+        target = storage.resolve(self.root, job.target)
+        if target.is_file() and job.size in (None, target.stat().st_size):
+            return target.stat().st_size    # there from an earlier run
+        part = fetching.part_path(target)
+        have = part.stat().st_size if part.is_file() else 0
+        used = storage.used(self.root)
+        need = job.size if job.size is not None else job.estimate
+        short = storage.missing(None if need is None else max(need - have, 0),
+                                used, storage.free(self.root), self.limit,
+                                self.reserve)
+        if short:
+            raise DownloadError(SPACE, "Not enough space for this download",
+                                short)
+        last = [0.0]
+
+        def room():
+            written = max((self.queue.get(job.id) or job).done - have, 0)
+            return storage.room(used + written, storage.free(self.root),
+                                self.limit, self.reserve)
+
+        def progress(done, total):
+            with self._wake:
+                current = self.queue.get(job.id)
+                if current is None:
+                    return
+                current.done, current.total = done, total
+                now = time.monotonic()
+                if now - last[0] < PROGRESS_INTERVAL:
+                    return
+                last[0] = now
+                copy = replace(current)
+            self._tell(copy)
+
+        return fetching.fetch(lambda headers: self.open_request(job, headers),
+                              target, cancellable, progress, job.size,
+                              job.resumable, room)
+
+    def _finished(self, job, result):
+        """Record how a download ended; the jobs (or None) to notify."""
+        with self._wake:
+            self._running.pop(job.id, None)
+            self._wake.notify_all()
+            if job.id in self._cancelled:
+                # cancel() while it ran: nothing of it stays, also not a
+                # file that got complete in the meantime.
+                self._cancelled.discard(job.id)
+                self._discard(job)
+                if isinstance(result, int):
+                    self._remove_target(job)
+                return []
+            if isinstance(result, int):
+                self.queue.remove(job.id)
+                return [replace(job, state=DONE, done=result, total=result,
+                                error="", message="", missing=0)]
+            current = self.queue.get(job.id)
+            if current is None:
+                return []
+            if current.state == PAUSED:
+                # Paused while it ran: however the request ended (it
+                # cannot be cancelled before the headers), it stays so.
+                return [replace(current)]
+            if isinstance(result, DownloadError) and result.kind == CANCELLED:
+                self.queue.requeue(job.id)   # network condition, stop
+                return [replace(current)]
+            if isinstance(result, HttpError) and result.kind in BLOCKING:
+                self._blocked = result
+                self.queue.requeue(job.id)
+                self._cancel_running()
+                return [replace(current), None]
+            kind, retry, missing = _classify(result)
+            if kind == SIZE:
+                self._discard(job)
+            if kind == ERROR:
+                log.error("download %s failed: %r", job.id, result)
+            failed = self.queue.fail(job.id, kind, str(result), retry,
+                                     missing)
+            return [replace(failed)]
+
+    def _remove_target(self, job):
+        try:
+            storage.resolve(self.root, job.target).unlink(missing_ok=True)
+        except (ValueError, OSError):
+            pass
+
+
+def _classify(error):
+    """(kind, retry, missing bytes) for a failure that does not stop
+    the queue."""
+    if isinstance(error, DownloadError):
+        return error.kind, error.kind != SPACE, error.missing
+    if isinstance(error, HttpError):
+        # The server may recover from 5xx, 408 and 429; another 4xx
+        # (not found, not allowed) stays what it is.
+        again = error.kind == NETWORK or error.status >= 500 or \
+            error.status in (408, 429)
+        return error.kind, again, 0
+    if isinstance(error, ValueError):
+        return TARGET, False, 0
+    if isinstance(error, OSError):
+        full = error.errno in (errno.ENOSPC, errno.EDQUOT)
+        return (SPACE if full else FILE), False, 0
+    return ERROR, False, 0

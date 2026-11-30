@@ -40,8 +40,8 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 
 | App | Modules |
 |---|---|
-| [Ephyra](https://github.com/nexumia-de/ephyra) (Jellyfin) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` off; `release_notes` from nexumia-de/ephyra#7 on |
-| [Nauta](https://github.com/nexumia-de/nauta) (Navidrome, MeTube) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` on |
+| [Ephyra](https://github.com/nexumia-de/ephyra) (Jellyfin) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` off; `release_notes` from nexumia-de/ephyra#7 on; `downloads` with `download_*` not yet, from nexumia-de/ephyra#42 on |
+| [Nauta](https://github.com/nexumia-de/nauta) (Navidrome, MeTube) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` on; `downloads` with `download_*` not yet, from nexumia-de/nauta#54 on |
 | [Pulsus](https://github.com/nexumia-de/pulsus) (Amazfish's data, display only) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on |
 | [Cirro](https://github.com/nexumia-de/cirro) (rain radar) | `location` and `flatpak/libshumate.yml` once nexumia-de/cirro#49 is done, `release_notes` when it next touches its About dialog (until then its own copies, which the shared ones came from) |
 | [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on |
@@ -64,6 +64,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy` | no | `MediaProxy(forward)`: local HTTP proxy for GStreamer |
 | `media` | no | `Media(uri, video=True, audio_position=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
+| `downloads`, `download_fetch`, `download_queue`, `download_storage`, `download_network` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit and a network condition ([downloads](downloads.md)) |
 | `redact` | no | `redact(text, secret)`: text for a log line without the media proxy's secret and queries |
 | `tasks` | no | `run(fn, done)`: worker thread, result on the main loop |
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed) |

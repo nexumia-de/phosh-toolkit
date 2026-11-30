@@ -1,0 +1,410 @@
+"""downloads.Downloader end to end: real http.Client, real files, a file
+server that misbehaves. What this does not prove: a real phone's
+network changes and a real Navidrome or Jellyfin."""
+import threading
+import time
+
+import pytest
+
+from download_server import DownloadServer
+from phosh_toolkit import download_storage as storage
+from phosh_toolkit.download_fetch import SIZE, SPACE, part_path
+from phosh_toolkit.download_queue import (DONE, FAILED, PAUSED, QUEUED,
+                                          RUNNING, Queue)
+from phosh_toolkit.downloads import TARGET, Downloader, Job
+from phosh_toolkit.http import AUTH, NETWORK, SERVER, Client, HttpError
+
+DATA = bytes(range(256)) * 1024    # 256 KiB
+OTHER = DATA[::-1]
+
+
+@pytest.fixture
+def files():
+    s = DownloadServer({"/a": DATA, "/b": OTHER, "/c": DATA + OTHER}).start()
+    yield s
+    s.stop()
+
+
+class Events:
+    def __init__(self):
+        self.seen = []
+        self.lock = threading.Lock()
+
+    def __call__(self, job):
+        with self.lock:
+            self.seen.append(job)
+
+    def of(self, job_id, state=None):
+        with self.lock:
+            return [j for j in self.seen if j is not None and j.id == job_id
+                    and state in (None, j.state)]
+
+    def done(self, *ids):
+        return all(self.of(i, DONE) for i in ids)
+
+
+def wait_for(predicate, timeout=20):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert time.monotonic() < deadline, "condition not reached"
+        time.sleep(0.01)
+
+
+def make(files, tmp_path, events=None, token=None, **kwargs):
+    """A Downloader whose requests go through the app's client; the job
+    id is the server path. Nothing waits long between attempts."""
+    http = Client("Test/1.0 (+https://example.org)")
+    credentials = {"token": token}
+
+    def open_request(job, headers):
+        if credentials["token"]:
+            headers = dict(headers, Authorization=credentials["token"])
+        return http.open("GET", files.url + "/" + job.id, headers)
+    root = tmp_path / "offline"
+    queue = Queue(root / "queue.json", backoff=lambda attempts: 0.05)
+    downloader = Downloader(root, open_request, events, queue=queue,
+                            reserve=0, **kwargs)
+    downloader.credentials = credentials
+    return downloader
+
+
+@pytest.fixture
+def events():
+    return Events()
+
+
+@pytest.fixture
+def downloader(files, tmp_path, events):
+    d = make(files, tmp_path, events, workers=2)
+    yield d
+    d.stop()
+
+
+def run(downloader):
+    downloader.start()
+    downloader.set_allowed(True)
+
+
+def test_downloads_the_queue_and_empties_it(downloader, events, files):
+    assert downloader.add(Job("a", "songs/a.flac", size=len(DATA)))
+    assert downloader.add(Job("b", "songs/b.flac"))
+    assert not downloader.add(Job("a", "songs/again.flac"))
+    run(downloader)
+    wait_for(lambda: events.done("a", "b"))
+    root = downloader.root
+    assert (root / "songs" / "a.flac").read_bytes() == DATA
+    assert (root / "songs" / "b.flac").read_bytes() == OTHER
+    assert sorted(p.name for p in (root / "songs").iterdir()) == \
+        ["a.flac", "b.flac"]
+    assert downloader.jobs() == []
+    assert Queue(root / "queue.json").jobs() == []
+    done = events.of("a", DONE)[0]
+    assert (done.done, done.total) == (len(DATA), len(DATA))
+    assert events.of("a", RUNNING)
+    assert downloader.used() >= 2 * len(DATA)
+
+
+def test_nothing_runs_until_it_is_allowed(downloader, events, files):
+    downloader.add(Job("a", "a"))
+    downloader.start()
+    time.sleep(0.3)
+    assert files.requests == [] and downloader.get("a").state == QUEUED
+    downloader.set_allowed(True)
+    wait_for(lambda: events.done("a"))
+    assert None in events.seen
+
+
+def test_losing_the_network_condition_stops_and_later_continues(
+        downloader, events, files):
+    files.rate = 100_000
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: any(j.done for j in events.of("a")))
+    downloader.set_allowed(False)
+    wait_for(lambda: downloader.get("a").state == QUEUED)
+    job = downloader.get("a")
+    assert job.attempts == 0     # not the download's fault
+    have = part_path(downloader.root / "a").stat().st_size
+    assert 0 < have < len(DATA)
+    time.sleep(0.2)
+    assert len(files.requests) == 1
+    files.rate = 0
+    downloader.set_allowed(True)
+    wait_for(lambda: events.done("a"))
+    assert files.headers()["range"] == f"bytes={have}-"
+    assert (downloader.root / "a").read_bytes() == DATA
+
+
+def test_a_restart_continues_the_queue(files, tmp_path, events):
+    files.rate = 100_000
+    first = make(files, tmp_path, events)
+    first.add(Job("a", "a"))
+    first.add(Job("b", "b"))
+    run(first)
+    wait_for(lambda: any(j.done for j in events.of("a")))
+    first.stop()
+    assert part_path(first.root / "a").exists()
+    files.rate = 0
+    second = make(files, tmp_path, events)
+    assert [(j.id, j.state) for j in second.jobs()] == \
+        [("a", QUEUED), ("b", QUEUED)]
+    run(second)
+    try:
+        wait_for(lambda: events.done("a", "b"))
+    finally:
+        second.stop()
+    assert "range" in files.headers(1)
+    assert (second.root / "a").read_bytes() == DATA
+    assert (second.root / "b").read_bytes() == OTHER
+
+
+def test_cancel_removes_the_job_and_its_part(downloader, events, files):
+    files.rate = 100_000
+    downloader.add(Job("a", "a"))
+    downloader.add(Job("b", "b"))
+    downloader.add(Job("c", "c"))    # waits: two workers
+    run(downloader)
+    wait_for(lambda: any(j.done for j in events.of("a")))
+    assert downloader.cancel("a") and downloader.cancel("c")
+    assert not downloader.cancel("a")
+    files.rate = 0
+    wait_for(lambda: events.done("b"))
+    wait_for(lambda: sorted(p.name for p in downloader.root.iterdir()) ==
+             ["b", "queue.json"])
+    assert downloader.jobs() == []
+    assert not events.done("a") and not events.done("c")
+
+
+def test_a_cancelled_id_can_be_queued_again(downloader, events, files):
+    files.rate = 100_000
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: any(j.done for j in events.of("a")))
+    downloader.cancel("a")
+    files.rate = 0
+    assert downloader.add(Job("a", "a"))
+    wait_for(lambda: events.done("a"))
+    assert (downloader.root / "a").read_bytes() == DATA
+    assert not part_path(downloader.root / "a").exists()
+
+
+def test_cancel_all_leaves_finished_files(downloader, events, files):
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: events.done("a"))
+    files.rate = 50_000
+    downloader.add(Job("b", "b"))
+    downloader.add(Job("c", "c"))
+    wait_for(lambda: any(j.done for j in events.of("b")))
+    downloader.cancel_all()
+    wait_for(lambda: sorted(p.name for p in downloader.root.iterdir()) ==
+             ["a", "queue.json"])
+    assert downloader.jobs() == []
+    assert storage.remove_all(downloader.root) >= len(DATA)
+
+
+def test_pause_keeps_the_part_and_resume_continues(downloader, events,
+                                                   files):
+    files.rate = 100_000
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: any(j.done for j in events.of("a")))
+    assert downloader.pause("a")
+    wait_for(lambda: len(events.of("a", PAUSED)) >= 2)   # worker let go
+    have = part_path(downloader.root / "a").stat().st_size
+    time.sleep(0.2)
+    assert downloader.get("a").state == PAUSED and len(files.requests) == 1
+    files.rate = 0
+    downloader.resume("a")
+    wait_for(lambda: events.done("a"))
+    assert files.headers()["range"] == f"bytes={have}-"
+    assert (downloader.root / "a").read_bytes() == DATA
+
+
+def test_signed_out_blocks_the_queue_until_resume(files, tmp_path, events):
+    files.token = "Bearer good"
+    downloader = make(files, tmp_path, events, token="Bearer old")
+    downloader.add(Job("a", "a"))
+    downloader.add(Job("b", "b"))
+    run(downloader)
+    try:
+        wait_for(lambda: downloader.blocked is not None)
+        assert isinstance(downloader.blocked, HttpError)
+        assert downloader.blocked.kind == AUTH
+        time.sleep(0.3)
+        # One request told it; the others are not sent to be refused.
+        assert len(files.requests) == 1
+        assert [(j.state, j.attempts) for j in downloader.jobs()] == \
+            [(QUEUED, 0), (QUEUED, 0)]
+        downloader.credentials["token"] = "Bearer good"
+        downloader.resume()
+        wait_for(lambda: events.done("a", "b"))
+        assert downloader.blocked is None
+    finally:
+        downloader.stop()
+
+
+def test_a_server_error_is_tried_again_a_missing_file_is_not(
+        downloader, events, files):
+    files.statuses = [503, 502]
+    downloader.add(Job("a", "a"))
+    downloader.add(Job("missing", "m"))
+    run(downloader)
+    wait_for(lambda: events.done("a"))
+    wait_for(lambda: events.of("missing", FAILED))
+    failed = downloader.get("missing")
+    assert failed.error == SERVER and "404" in failed.message
+    time.sleep(0.3)
+    asked = [path for _method, path, _headers in files.requests]
+    # The two 5xx went to whichever job asked first; each was followed
+    # by another attempt, the 404 by none.
+    assert len(asked) == 4
+    assert asked.count("/missing") == failed.attempts < 4
+    files.files["/missing"] = DATA
+    downloader.resume("missing")
+    wait_for(lambda: events.done("missing"))
+
+
+def test_it_gives_up_after_the_last_attempt(downloader, events, files):
+    downloader.add(Job("a", "a", size=len(DATA) + 1))   # never matches
+    run(downloader)
+    wait_for(lambda: events.of("a", FAILED))
+    job = downloader.get("a")
+    assert (job.error, job.attempts) == (SIZE, 5)
+    assert sorted(p.name for p in downloader.root.iterdir()) == \
+        ["queue.json"]
+
+
+def test_the_space_limit_stops_a_download_before_it_starts(
+        files, tmp_path, events):
+    downloader = make(files, tmp_path, events, limit=len(DATA) + 50_000)
+    downloader.add(Job("a", "a", size=len(DATA)))
+    downloader.add(Job("b", "b", size=len(OTHER)))
+    downloader.add(Job("c", "c", estimate=2 * len(DATA)))
+    run(downloader)
+    try:
+        wait_for(lambda: events.done("a"))
+        wait_for(lambda: events.of("b", FAILED) and events.of("c", FAILED))
+        b = downloader.get("b")
+        assert b.error == SPACE and b.attempts == 1
+        assert 0 < b.missing <= len(OTHER)
+        asked = [path for _method, path, _headers in files.requests]
+        assert asked == ["/a"]
+        downloader.limit = None
+        downloader.resume()
+        wait_for(lambda: events.done("b", "c"))
+    finally:
+        downloader.stop()
+
+
+def test_a_file_that_is_already_there_needs_no_request(downloader, events,
+                                                       files):
+    downloader.root.mkdir(parents=True)
+    (downloader.root / "a").write_bytes(DATA)
+    downloader.add(Job("a", "a", size=len(DATA)))
+    run(downloader)
+    wait_for(lambda: events.done("a"))
+    assert files.requests == []
+
+
+def test_a_target_outside_the_directory_is_refused(downloader, events,
+                                                   files, tmp_path):
+    with pytest.raises(ValueError):
+        downloader.add(Job("a", "../outside"))
+    assert downloader.jobs() == []
+    # Also one that got into the queue file another way.
+    downloader.queue.add(Job("a", "../outside"))
+    run(downloader)
+    wait_for(lambda: events.of("a", FAILED))
+    assert downloader.get("a").error == TARGET
+    assert not (tmp_path / "outside").exists() and files.requests == []
+
+
+def test_a_failing_listener_or_request_does_not_end_the_workers(
+        files, tmp_path):
+    seen = []
+
+    def listener(job):
+        seen.append(job)
+        raise RuntimeError("listener bug")
+    downloader = make(files, tmp_path, listener)
+
+    def broken(job, headers):
+        raise RuntimeError("app bug")
+    good, downloader.open_request = downloader.open_request, broken
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    try:
+        wait_for(lambda: any(j is not None and j.state == FAILED
+                             for j in seen))
+        assert downloader.get("a").error == "error"
+        downloader.open_request = good
+        downloader.add(Job("b", "b"))
+        wait_for(lambda: any(j is not None and j.state == DONE
+                             for j in seen))
+    finally:
+        downloader.stop()
+
+
+def test_stop_ends_the_threads(downloader, files):
+    files.rate = 50_000
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: len(files.requests) == 1)
+    threads = list(downloader._threads)
+    downloader.stop()
+    assert not any(t.is_alive() for t in threads)
+    assert downloader.get("a").state == QUEUED
+
+
+def test_a_worker_that_outlived_stop_ends_after_the_next_start(
+        files, tmp_path, events):
+    # Client.open() cannot be cancelled before the headers arrive, so a
+    # worker can still be in it when stop() gives up waiting.
+    gate = threading.Event()
+    d = make(files, tmp_path, events)
+    opened = d.open_request
+
+    def slow(job, headers):
+        gate.wait(20)
+        return opened(job, headers)
+    d.open_request = slow
+    d.add(Job("a", "a"))
+    try:
+        run(d)
+        wait_for(lambda: events.of("a", RUNNING))
+        old = list(d._threads)
+        d.stop(timeout=0.05)
+        assert old[0].is_alive()
+        d.start()
+        gate.set()
+        wait_for(lambda: events.done("a"))
+        wait_for(lambda: not old[0].is_alive(), timeout=5)
+        assert (tmp_path / "offline" / "a").read_bytes() == DATA
+    finally:
+        gate.set()
+        d.stop()
+
+
+def test_a_pause_stays_when_the_request_then_fails(files, tmp_path, events):
+    # Paused while the request was still open: its failure must not
+    # queue the job again behind the user's back.
+    gate = threading.Event()
+    d = make(files, tmp_path, events)
+
+    def failing(job, headers):
+        gate.wait(20)
+        raise HttpError(NETWORK, "Connection lost")
+    d.open_request = failing
+    d.add(Job("a", "a"))
+    try:
+        run(d)
+        wait_for(lambda: events.of("a", RUNNING))
+        assert d.pause("a")
+        gate.set()
+        wait_for(lambda: not d._running)
+        job = d.get("a")
+        assert (job.state, job.attempts, job.error) == (PAUSED, 0, "")
+    finally:
+        gate.set()
+        d.stop()
