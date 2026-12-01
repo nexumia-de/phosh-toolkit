@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-01
+* **Update**: [Device](device.md): filled in from read-only commands on the owner's Fairphone 6 by an agent running on it (Snapdragon 7s Gen 3, 8 GB, 1116×2484 at scale 3 = 372×828 logical, postmarketOS edge, Linux 7.3.0, Phosh/phoc 0.59.0, libadwaita 1.10.0, Flatpak 1.18.6); `status: stable`, `verified` by the agent. The design target stays 360×720.
+* **Update**: [Owner checks](owner-checks.md): checked from the phone through the read-only GitHub API: tag `v0.7.0` exists, the apps pin the workflows to `v0.8.1`, and Dependabot's pin bump (nexumia-de/domus#78) changes SHA and comment. The re-import of this repository's ruleset is still open.
+
 ## 2026-11-30
 * **Fix**: [Releases](releases.md#before-the-first-release): `scripts/release.py` and the tag job of `release.yml` accept an app without a stable release (empty `<releases/>`, counted as 0.0.0; first release 0.1.0). Before, the nightly build and the tag job failed on every push to `main` of such an app (Taberna).
 * **Fix**: [Downloads for offline use](downloads.md), from the review of pull request #71 (after its merge): a read error in the body is `network` (retried), also in the TLS domain, instead of a `tls` error that stopped the whole queue after a dropped HTTPS connection; a proxy's login page (`text/html`) is `proxy-login` and no longer saved as the file, a `400`/`403` certificate page `certificate-required`, and a `401` keeps its `WWW-Authenticate` challenge (`wants_basic`); the room check counts the part as it is on disk instead of the last attempt's `done`, and a restart removes the old part before checking, which failed a job with `space` after its part was removed or when it started again near the limit; a target that is there loses old part files; the state file is written with mode 600 and its temporary file removed by `discard()`. 8 tests, each failing without its fix.

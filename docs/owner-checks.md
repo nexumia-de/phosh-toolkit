@@ -43,7 +43,7 @@ Not reproduced outside GitHub's runners, so the cause is not known.
   `.github/rulesets/main.json` again (Settings → Rules → Rulesets →
   delete "protect main" → Import a ruleset). It now requires
   `validate`, `lib` and `flatpak / Flatpak OK`. Until then the old
-  ruleset keeps working, because the build jobs kept their names.
+  ruleset keeps working, because the build jobs kept their names. (phone 2026-12-01, read-only GitHub API: not done yet - the live ruleset still requires `validate`, `flatpak / REUSE compliance` and the two `flatpak / Build (…)` checks; owner-only)
 - [ ] Each app: its ruleset still lists `flatpak / REUSE compliance`
   and the two `flatpak / Build (…)` checks, which goes on working. When
   an app's pull request switches its `.github/rulesets/main.json` to
@@ -57,16 +57,16 @@ Not reproduced outside GitHub's runners, so the cause is not known.
 
 ## Toolkit tag and pins (issue 19)
 
-- [ ] After the pull request is merged: Actions → *Tag release* → Run
+- [x] After the pull request is merged: Actions → *Tag release* → Run
   workflow with version `0.7.0`. The apps wait for this tag (location
-  wrapper, libshumate modules, "What's New", workflow pins).
-- [ ] Each app then switches its three workflow calls from `@main` to
+  wrapper, libshumate modules, "What's New", workflow pins). (phone 2026-12-01, read-only GitHub API: tag `v0.7.0` exists, latest is `v0.9.1`)
+- [x] Each app then switches its three workflow calls from `@main` to
   `@<commit of v0.7.0> # v0.7.0` in its own pull request (the app
-  sessions do this; nothing to do here but merge).
-- [ ] First Dependabot run after a later toolkit tag: check that its
+  sessions do this; nothing to do here but merge). (phone 2026-12-01, read-only GitHub API: Cirro, Vestigia, Ephyra, Nauta and Domus pin `@1910057… # v0.8.1`, none uses `@main`)
+- [x] First Dependabot run after a later toolkit tag: check that its
   pull request in an app changes the SHA and the `# v…` comment of the
   three `uses:` lines. Not verified here; Dependabot's documentation
-  host was not reachable from the cloud session.
+  host was not reachable from the cloud session. (phone 2026-12-01: nexumia-de/domus#78 by Dependabot changed the SHA and the comment of all three `uses:` lines, `v0.6.0` → `v0.8.1`)
 
 ## Pre-commit hooks (issue 20)
 
