@@ -10,7 +10,7 @@ links between concepts. Change history is in [log.md](log.md).
 
 # Target platform
 
-* [Device](device.md) - The phone the apps are developed for (placeholder until filled in).
+* [Device](device.md) - The phone the apps are developed for: Fairphone 6, Phosh 0.59 on postmarketOS, 1116×2484 at scale 3.
 * [Phosh](phosh.md) - The GNOME-based mobile shell the apps run under.
 
 # Guidelines
