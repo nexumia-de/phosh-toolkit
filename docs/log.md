@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-02
+* **Fix**: [Downloads for offline use](downloads.md): `download_network.metered()` also asks NetworkManager's active devices (`network.nm_metered()`), because GLib's monitor and the network portal reported mobile data as not metered on the Fairphone 6 (no primary connection in NetworkManager); Nauta and Ephyra downloaded over mobile data with "Wi-Fi only". The network watcher also reacts to NetworkManager's `Metered`. 5 tests; checked on the phone (`nm_metered() = True` on mobile data).
+
 ## 2026-12-01
 * **Update**: [Shared code](shared-connection.md#used-by): Taberna added to "Used by" (`feedback`, `release_notes` from nexumia-de/taberna#50 on; `style`, `location` and `libshumate.yml` planned for its M1), so fixes to those modules reach it.
 * **Update**: [Device](device.md): filled in from read-only commands on the owner's Fairphone 6 by an agent running on it (Snapdragon 7s Gen 3, 8 GB, 1116×2484 at scale 3 = 372×828 logical, postmarketOS edge, Linux 7.3.0, Phosh/phoc 0.59.0, libadwaita 1.10.0, Flatpak 1.18.6); `status: stable`, `verified` by the agent. The design target stays 360×720.
