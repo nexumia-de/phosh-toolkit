@@ -1,5 +1,7 @@
 """network.nm_metered and download_network.metered against a fake
 NetworkManager (phone states seen on the Fairphone 6)."""
+from gi.repository import GLib
+
 from phosh_toolkit import download_network, network
 
 NM = network.NM
@@ -56,6 +58,21 @@ def test_vpn_bridge_and_own_hotspot_are_not_free_networks():
     assert network.nm_metered(
         get=fake(0, [("gsm", [3]), ("802-11-wireless", [(4, HOTSPOT)])])) is True
 
+
+def test_a_connection_set_to_not_metered_is_free():
+    # NMMetered 2 is the user's choice, not NM's guess.
+    assert network.nm_metered(get=fake(0, [("gsm", [3]), ("802-3-ethernet", [2])])) is False
+    assert network.nm_metered(get=fake(0, [("gsm", [2])])) is False
+
+
+def test_mobile_data_stays_metered_when_a_later_call_fails():
+    get = fake(0, [("gsm", [3]), ("802-11-wireless", [4])])
+
+    def failing(path, iface, name):
+        if name == "Mode":
+            raise GLib.Error("device gone")
+        return get(path, iface, name)
+    assert network.nm_metered(get=failing) is True
 
 def test_unknown_when_nothing_tells():
     assert network.nm_metered(get=fake(0, [])) is None

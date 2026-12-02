@@ -13,6 +13,7 @@ log = logging.getLogger("phosh_toolkit.network")
 NM = "org.freedesktop.NetworkManager"
 NM_PATH = "/org/freedesktop/NetworkManager"
 PROPS = "org.freedesktop.DBus.Properties"
+WIFI = "802-11-wireless"
 
 
 def _get(bus, path, interface, name):
@@ -50,7 +51,8 @@ def current_ssids(bus=None):
 _METERED = {1: True, 3: True, 2: False, 4: False}
 # Connection types that are mobile data when NetworkManager does not say.
 _MOBILE_TYPES = ("gsm", "cdma")
-WIFI = "802-11-wireless"
+# NMMetered "no": set by the user, not guessed by NetworkManager.
+_SET_FREE = 2
 # NM80211Mode of a Wi-Fi the phone is a client of (not its own hotspot).
 _WIFI_CLIENT = 2
 
@@ -66,7 +68,10 @@ def nm_metered(bus=None, get=None):
     metered when one of them is (or is mobile data), unless a Wi-Fi the
     phone is a client of is known to be free. NM guesses "not metered"
     for every other device, so VPNs, tunnels, bridges and the phone's
-    own hotspot, which ride on another link, do not count as free."""
+    own hotspot, which ride on another link, do not count as free; a
+    connection the user set to "not metered" does. Mobile data seen
+    before an error still counts as metered."""
+    metered = False
     try:
         if get is None:
             bus = bus or Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
@@ -74,23 +79,23 @@ def nm_metered(bus=None, get=None):
         overall = _METERED.get(get(NM_PATH, NM, "Metered"))
         if overall is not None:
             return overall
-        metered = False
         for path in get(NM_PATH, NM, "ActiveConnections"):
             iface = NM + ".Connection.Active"
             kind = get(path, iface, "Type")
             for device in get(path, iface, "Devices"):
-                value = _METERED.get(get(device, NM + ".Device", "Metered"))
+                raw = get(device, NM + ".Device", "Metered")
+                value = _METERED.get(raw)
                 if value is None and kind in _MOBILE_TYPES:
                     value = True
                 if value:
                     metered = True
-                elif value is False and kind == WIFI and get(
-                        device, NM + ".Device.Wireless", "Mode") == _WIFI_CLIENT:
+                elif raw == _SET_FREE or (value is False and kind == WIFI and get(
+                        device, NM + ".Device.Wireless", "Mode") == _WIFI_CLIENT):
                     return False
         return True if metered else None
     except GLib.Error as e:
         log.info("NetworkManager not reachable: %s", e.message)
-        return None
+        return True if metered else None
 
 
 class Watcher(GObject.Object):

@@ -232,4 +232,6 @@ stopped from outside (network condition, `stop()`) does not count.
   next to mobile data counts as not metered. NetworkManager guesses "not
   metered" for every device that is not mobile data, so VPNs
   (WireGuard, Tailscale), bridges and the phone's own hotspot do not
-  count as free.
+  count as free. A connection the user set to "not metered"
+  (`connection.metered no`) does; mobile data already seen counts as
+  metered when a later D-Bus call fails.
