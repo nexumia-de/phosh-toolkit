@@ -41,7 +41,7 @@ be installed).
 | `download_fetch` | `fetch()`: one file, `*.part`, `Range`/`If-Range`, length check, atomic rename; `discard()`, `part_path()` |
 | `download_queue` | `Queue`, `Job`, `backoff()`: the saved list of files to download; no network, no threads, the clock is passed in |
 | `download_storage` | `file_name()`, `resolve()`, `used()`, `free()`, `room()`, `missing()`, `remove_all()`, `RESERVE` |
-| `download_network` | `allowed(policy, available, metered, route)`, `metered()`, policies `HOME`, `WIFI` (default), `ANY` |
+| `download_network` | `allowed(policy, available, metered, route)`, `metered()` (GLib monitor, then NetworkManager's devices through `network.nm_metered()`), policies `HOME`, `WIFI` (default), `ANY` |
 
 # How an app uses it
 
@@ -220,3 +220,13 @@ stopped from outside (network condition, `stop()`) does not count.
   (metered flag through the network portal, suspend, a full disk), and
   libsoup's behaviour when a body without length breaks. Those belong
   to the apps' pull requests and their on-device checks.
+- **Found on the phone (2026-12-02)**: GLib's monitor, and the network
+  portal in the Flatpak, reported mobile data as *not metered* on the
+  Fairphone 6, so Nauta and Ephyra downloaded over mobile data with
+  "Wi-Fi only". NetworkManager there has no primary connection, so its
+  global `Metered` stays unknown although the modem device says
+  "guessed yes". `metered()` now also asks NetworkManager's active
+  devices (`network.nm_metered()`; the apps already have
+  `--system-talk-name=org.freedesktop.NetworkManager`): metered when all
+  of them are, or are mobile data; free Wi-Fi next to mobile data counts
+  as not metered.

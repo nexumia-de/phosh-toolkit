@@ -2,6 +2,7 @@
 the user's choice against what the phone is connected to. No GTK."""
 from gi.repository import Gio
 
+from phosh_toolkit import network
 from phosh_toolkit.route import LOCAL
 
 # The user's choice, most careful first.
@@ -25,9 +26,13 @@ def allowed(policy, available, metered, route):
     return not metered
 
 
-def metered(monitor=None):
+def metered(monitor=None, nm=network.nm_metered):
     """Whether the system calls the current network metered (mobile
-    data, a hotspot marked as such). In a Flatpak this comes through
-    the network portal."""
+    data, a hotspot marked as such). GLib's monitor (in a Flatpak: the
+    network portal) first; when it says "not metered", NetworkManager's
+    devices decide, because the monitor misses mobile data while
+    NetworkManager has no primary connection (network.nm_metered)."""
     monitor = monitor or Gio.NetworkMonitor.get_default()
-    return bool(monitor.get_network_metered())
+    if monitor.get_network_metered():
+        return True
+    return bool(nm())

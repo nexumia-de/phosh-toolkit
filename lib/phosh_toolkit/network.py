@@ -45,6 +45,50 @@ def current_ssids(bus=None):
         return None
 
 
+# NMMetered: 1 yes, 2 no, 3 guessed yes, 4 guessed no, 0 unknown.
+_METERED = {1: True, 3: True, 2: False, 4: False}
+# Connection types that are mobile data when NetworkManager does not say.
+_MOBILE_TYPES = ("gsm", "cdma")
+
+
+def nm_metered(bus=None, get=None):
+    """Whether NetworkManager calls the current network metered, or None
+    when it cannot tell (no access, nothing active).
+
+    GLib's monitor (and the network portal in the Flatpak) only reads
+    NetworkManager's global Metered, which stays "unknown" while NM has
+    no primary connection; on the Fairphone 6 mobile data then counts as
+    not metered. So the devices of the active connections are asked too:
+    metered when every one of them is (or is mobile data), not when one
+    of them is known to be free (Wi-Fi next to mobile data)."""
+    try:
+        if get is None:
+            bus = bus or Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            get = lambda path, iface, name: _get(bus, path, iface, name)  # noqa: E731
+        overall = _METERED.get(get(NM_PATH, NM, "Metered"))
+        if overall is not None:
+            return overall
+        seen = []
+        for path in get(NM_PATH, NM, "ActiveConnections"):
+            iface = NM + ".Connection.Active"
+            kind = get(path, iface, "Type")
+            if kind == "loopback":
+                continue
+            for device in get(path, iface, "Devices"):
+                value = _METERED.get(get(device, NM + ".Device", "Metered"))
+                if value is None and kind in _MOBILE_TYPES:
+                    value = True
+                seen.append(value)
+        if False in seen:
+            return False
+        if seen and all(seen):
+            return True
+        return None
+    except GLib.Error as e:
+        log.info("NetworkManager not reachable: %s", e.message)
+        return None
+
+
 class Watcher(GObject.Object):
     """Emits "changed" (debounced) when the network may have changed.
 
@@ -57,7 +101,7 @@ class Watcher(GObject.Object):
 
     # NetworkManager properties that mean "the route may be different".
     NM_PROPERTIES = ("ActiveConnections", "PrimaryConnection", "State",
-                     "Connectivity")
+                     "Connectivity", "Metered")
 
     def __init__(self, bus=None):
         super().__init__()
