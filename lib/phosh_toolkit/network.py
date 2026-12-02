@@ -1,5 +1,6 @@
-"""The Wi-Fi networks the phone is connected to, from NetworkManager on the
-system bus (phosh-toolkit docs/shared-connection.md). The Flatpak needs
+"""The Wi-Fi networks the phone is connected to and whether its network is
+metered, from NetworkManager on the system bus (phosh-toolkit
+docs/shared-connection.md). The Flatpak needs
 --system-talk-name=org.freedesktop.NetworkManager for it; without access
 current_ssids() returns None and the app tries the local address first,
 guarded by the server id check."""
@@ -30,7 +31,7 @@ def current_ssids(bus=None):
         ssids = set()
         for path in active:
             iface = NM + ".Connection.Active"
-            if _get(bus, path, iface, "Type") != "802-11-wireless":
+            if _get(bus, path, iface, "Type") != WIFI:
                 continue
             ssid = None
             ap = _get(bus, path, iface, "SpecificObject")
@@ -49,6 +50,9 @@ def current_ssids(bus=None):
 _METERED = {1: True, 3: True, 2: False, 4: False}
 # Connection types that are mobile data when NetworkManager does not say.
 _MOBILE_TYPES = ("gsm", "cdma")
+WIFI = "802-11-wireless"
+# NM80211Mode of a Wi-Fi the phone is a client of (not its own hotspot).
+_WIFI_CLIENT = 2
 
 
 def nm_metered(bus=None, get=None):
@@ -59,8 +63,10 @@ def nm_metered(bus=None, get=None):
     NetworkManager's global Metered, which stays "unknown" while NM has
     no primary connection; on the Fairphone 6 mobile data then counts as
     not metered. So the devices of the active connections are asked too:
-    metered when every one of them is (or is mobile data), not when one
-    of them is known to be free (Wi-Fi next to mobile data)."""
+    metered when one of them is (or is mobile data), unless a Wi-Fi the
+    phone is a client of is known to be free. NM guesses "not metered"
+    for every other device, so VPNs, tunnels, bridges and the phone's
+    own hotspot, which ride on another link, do not count as free."""
     try:
         if get is None:
             bus = bus or Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
@@ -68,22 +74,20 @@ def nm_metered(bus=None, get=None):
         overall = _METERED.get(get(NM_PATH, NM, "Metered"))
         if overall is not None:
             return overall
-        seen = []
+        metered = False
         for path in get(NM_PATH, NM, "ActiveConnections"):
             iface = NM + ".Connection.Active"
             kind = get(path, iface, "Type")
-            if kind == "loopback":
-                continue
             for device in get(path, iface, "Devices"):
                 value = _METERED.get(get(device, NM + ".Device", "Metered"))
                 if value is None and kind in _MOBILE_TYPES:
                     value = True
-                seen.append(value)
-        if False in seen:
-            return False
-        if seen and all(seen):
-            return True
-        return None
+                if value:
+                    metered = True
+                elif value is False and kind == WIFI and get(
+                        device, NM + ".Device.Wireless", "Mode") == _WIFI_CLIENT:
+                    return False
+        return True if metered else None
     except GLib.Error as e:
         log.info("NetworkManager not reachable: %s", e.message)
         return None

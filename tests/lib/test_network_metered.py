@@ -5,10 +5,13 @@ from phosh_toolkit import download_network, network
 NM = network.NM
 ACTIVE = NM + ".Connection.Active"
 DEVICE = NM + ".Device"
+WIRELESS = NM + ".Device.Wireless"
+WIFI, HOTSPOT = 2, 3  # NM80211Mode: client, access point
 
 
 def fake(overall, connections):
-    """connections: list of (type, [device metered values])."""
+    """connections: list of (type, [device metered values]); a Wi-Fi
+    device is a client unless its value is (metered, mode)."""
     props = {("/", NM, "Metered"): overall,
              ("/", NM, "ActiveConnections"): []}
     for i, (kind, devices) in enumerate(connections):
@@ -18,8 +21,11 @@ def fake(overall, connections):
         props[(path, ACTIVE, "Devices")] = []
         for j, value in enumerate(devices):
             dev = f"/d{i}{j}"
+            value, mode = value if isinstance(value, tuple) else (value, WIFI)
             props[(path, ACTIVE, "Devices")].append(dev)
             props[(dev, DEVICE, "Metered")] = value
+            if kind == network.WIFI:
+                props[(dev, WIRELESS, "Mode")] = mode
 
     def get(path, iface, name):
         return props[("/" if path == network.NM_PATH else path, iface, name)]
@@ -42,9 +48,19 @@ def test_free_wifi_next_to_mobile_data_is_not_metered():
     assert network.nm_metered(get=fake(0, [("gsm", [3]), ("802-11-wireless", [4])])) is False
 
 
+def test_vpn_bridge_and_own_hotspot_are_not_free_networks():
+    # NM guesses "not metered" for every device that is not mobile data.
+    assert network.nm_metered(get=fake(0, [("gsm", [3]), ("wireguard", [4])])) is True
+    assert network.nm_metered(get=fake(0, [("gsm", [3]), ("tun", [4])])) is True
+    assert network.nm_metered(get=fake(0, [("gsm", [3]), ("bridge", [0])])) is True
+    assert network.nm_metered(
+        get=fake(0, [("gsm", [3]), ("802-11-wireless", [(4, HOTSPOT)])])) is True
+
+
 def test_unknown_when_nothing_tells():
     assert network.nm_metered(get=fake(0, [])) is None
     assert network.nm_metered(get=fake(0, [("802-11-wireless", [0])])) is None
+    assert network.nm_metered(get=fake(0, [("802-3-ethernet", [4])])) is None
 
 
 def test_metered_asks_networkmanager_when_the_monitor_says_free():
