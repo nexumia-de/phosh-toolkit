@@ -127,7 +127,8 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
 - **Cancel**: a `Gio.Cancellable`, checked between chunks (64 KiB) and
   passed to the request: `Client.open()` ends its wait for the headers
   at once (`HttpError` `cancelled`, which `fetch()` turns into
-  `DownloadError` `cancelled`), so `stop()`, `pause()`, `cancel()` and
+  `DownloadError` `cancelled`), and so does reading the start of a
+  `400`/`403` page, so `stop()`, `pause()`, `cancel()` and
   `set_allowed(False)` also act on a server that is slow to answer.
 - The engine checks the answer as `http.Client.request()` does:
   `401` is `HttpError` `auth` with its `WWW-Authenticate` challenge,

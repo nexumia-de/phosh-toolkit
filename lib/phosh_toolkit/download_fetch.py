@@ -106,7 +106,8 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
             discard(target)
             return fetch(open_request, target, cancellable, progress, size,
                          resumable, room)
-        offset, total = _answer(status, response, stream, offset)
+        offset, total = _answer(status, response, stream, offset,
+                                cancellable)
         if total is not None and size is not None and total != size:
             raise DownloadError(SIZE, f"The server sends {total} bytes, "
                                 f"expected {size}")
@@ -157,13 +158,13 @@ def _resume_point(part, state_path, size, resumable):
     return offset, state
 
 
-def _answer(status, headers, stream, offset):
+def _answer(status, headers, stream, offset, cancellable=None):
     """(offset to write at, total length or None) for an answer. The
     same checks as http.Client.request(), which the engine cannot use."""
     if status == 401:
         raise HttpError(AUTH, "Signed out by the server", status,
                         challenge=_get(headers, "WWW-Authenticate") or "")
-    if status in (400, 403) and is_certificate_page(_head(stream)):
+    if status in (400, 403) and is_certificate_page(_head(stream, cancellable)):
         raise HttpError(CERTIFICATE_REQUIRED,
                         "The server asks for a client certificate", status)
     if status in (200, 206) and \
@@ -186,11 +187,13 @@ def _answer(status, headers, stream, offset):
     return 0, int(length) if length and length.isdigit() else None
 
 
-def _head(stream):
+def _head(stream, cancellable=None):
     """The start of an error page, for is_certificate_page()."""
     try:
-        return stream.read_bytes(2000, None).get_data() or b""
-    except GLib.Error:
+        return stream.read_bytes(2000, cancellable).get_data() or b""
+    except GLib.Error as e:
+        if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED):
+            raise DownloadError(CANCELLED, "Cancelled") from None
         return b""
 
 
