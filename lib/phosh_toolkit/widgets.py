@@ -1,5 +1,5 @@
-"""Small widgets every app needs: spinner, loading and error pages, and a
-box of fixed aspect ratio for artwork."""
+"""Small widgets every app needs: spinner, loading and error pages, a box
+of fixed aspect ratio for artwork, and the cleanup of custom widgets."""
 from gi.repository import Adw, Gtk
 
 
@@ -41,6 +41,7 @@ class Ratio(Gtk.Widget):
         self.natural_width = natural_width
         self.child = child
         child.set_parent(self)
+        unparent_children_on_destroy(self)
 
     def set_ratio(self, ratio):
         if ratio != self.ratio:
@@ -63,7 +64,15 @@ class Ratio(Gtk.Widget):
     def do_size_allocate(self, width, height, baseline):
         self.child.allocate(width, height, baseline, None)
 
-    def do_dispose(self):
-        if self.child is not None:
-            self.child.unparent()
-            self.child = None
+
+def unparent_children_on_destroy(widget):
+    """For a custom Gtk.Widget that calls set_parent() on its children.
+    PyGObject never calls a do_dispose override; "destroy" is emitted from
+    GTK's own dispose, also after the Python object is collected. A child
+    left behind crashes GTK at the next style change (nexumia-de/nauta#63)."""
+    widget.connect("destroy", _unparent_children)
+
+
+def _unparent_children(widget):
+    while (child := widget.get_first_child()) is not None:
+        child.unparent()
