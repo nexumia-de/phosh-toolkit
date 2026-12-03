@@ -41,6 +41,11 @@ class Ratio(Gtk.Widget):
         self.natural_width = natural_width
         self.child = child
         child.set_parent(self)
+        # PyGObject never calls a do_dispose override; "destroy" is
+        # emitted from GTK's own dispose, also after the Python object is
+        # collected. A child left behind crashes GTK at the next style
+        # change (nexumia-de/nauta#63).
+        self.connect("destroy", _unparent_children)
 
     def set_ratio(self, ratio):
         if ratio != self.ratio:
@@ -63,7 +68,7 @@ class Ratio(Gtk.Widget):
     def do_size_allocate(self, width, height, baseline):
         self.child.allocate(width, height, baseline, None)
 
-    def do_dispose(self):
-        if self.child is not None:
-            self.child.unparent()
-            self.child = None
+
+def _unparent_children(widget):
+    while (child := widget.get_first_child()) is not None:
+        child.unparent()

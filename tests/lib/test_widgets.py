@@ -108,6 +108,16 @@ def test_ratio_height_follows_width(adw):
     assert capped.measure(Gtk.Orientation.VERTICAL, 300)[0] == 120
 
 
+def test_a_collected_ratio_lets_go_of_its_child(adw):
+    import gc
+    child = Gtk.Label()
+    ratio = Ratio(1, child)
+    ratio.cycle = ratio       # freed by the garbage collector, as in apps
+    del ratio
+    gc.collect()
+    assert child.get_parent() is None
+
+
 def test_pages(adw):
     retried = []
     page = error_page("Offline", "No network", retry=lambda: retried.append(1))

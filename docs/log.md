@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-03
+* **Fix**: [Shared code](shared-connection.md#used-by): `widgets.Ratio` lets go of its child through GTK's `destroy` signal. PyGObject never calls a `do_dispose` override, so a `Ratio` collected by Python's garbage collector left its child with a freed parent, and the next light/dark switch (libadwaita's `enable_animations_cb` re-styling the CSS nodes) crashed with a segmentation fault (nexumia-de/nauta#63, its test runs crashed; the apps can crash the same way after browsing). Test: a collected `Ratio` frees its child (crashed before).
+
 ## 2026-12-02
 * **Fix**: [Downloads for offline use](downloads.md): `download_network.metered()` also asks NetworkManager's active devices (`network.nm_metered()`), because GLib's monitor and the network portal reported mobile data as not metered on the Fairphone 6 (no primary connection in NetworkManager); Nauta and Ephyra downloaded over mobile data with "Wi-Fi only". The network watcher also reacts to NetworkManager's `Metered`. 5 tests; checked on the phone (`nm_metered() = True` on mobile data).
 
