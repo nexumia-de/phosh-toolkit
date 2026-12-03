@@ -19,6 +19,7 @@ NETWORK = "network"          # no route, DNS, refused, timeout
 TLS = "tls"                  # handshake failed, untrusted server
 CERTIFICATE_REQUIRED = "certificate-required"
 AUTH = "auth"                # 401
+CANCELLED = "cancelled"      # the caller's Gio.Cancellable was cancelled
 SERVER = "server"            # other HTTP errors
 # A reverse proxy in front of the server wants its own login (SSO);
 # HttpError.url is the address to open in the login window.
@@ -224,15 +225,20 @@ class Client:
         return response
 
     def open(self, method, url, headers=None, body=None,
-             content_type="application/x-www-form-urlencoded"):
+             content_type="application/x-www-form-urlencoded",
+             cancellable=None):
         """Blocking request that returns (status, headers, input stream)
-        before the body is read, for the media proxy."""
+        before the body is read, for the media proxy and the download
+        engine. Cancelling `cancellable` (a Gio.Cancellable, from any
+        thread) ends the wait for the headers at once with HttpError
+        `CANCELLED`."""
         msg, stream = self._send(self._session(), method, url, headers,
-                                 body, content_type, read=False)
+                                 body, content_type, read=False,
+                                 cancellable=cancellable)
         return msg.get_status(), _headers(msg.props.response_headers), stream
 
     def _send(self, session, method, url, headers, body, content_type,
-              read):
+              read, cancellable=None):
         """(message, bytes or input stream) of the last hop, following
         redirects (see redirects.py)."""
         first = url
@@ -242,10 +248,12 @@ class Client:
                                 asked)
             try:
                 if read:
-                    result = session.send_and_read(msg, None)
+                    result = session.send_and_read(msg, cancellable)
                 else:
-                    result = session.send(msg, None)
+                    result = session.send(msg, cancellable)
             except GLib.Error as e:
+                if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED):
+                    raise HttpError(CANCELLED, "Cancelled") from None
                 error = classify(e)
                 if error.kind == CERTIFICATE_REQUIRED and \
                         self._withheld(redirects.host(url), first):

@@ -56,10 +56,11 @@ def make(files, tmp_path, events=None, token=None, **kwargs):
     http = Client("Test/1.0 (+https://example.org)")
     credentials = {"token": token}
 
-    def open_request(job, headers):
+    def open_request(job, headers, cancellable=None):
         if credentials["token"]:
             headers = dict(headers, Authorization=credentials["token"])
-        return http.open("GET", files.url + "/" + job.id, headers)
+        return http.open("GET", files.url + "/" + job.id, headers,
+                         cancellable=cancellable)
     root = tmp_path / "offline"
     queue = Queue(root / "queue.json", backoff=lambda attempts: 0.05)
     downloader = Downloader(root, open_request, events, queue=queue,
@@ -357,10 +358,45 @@ def test_stop_ends_the_threads(downloader, files):
     assert downloader.get("a").state == QUEUED
 
 
+def test_stop_ends_a_request_that_waits_for_its_headers(
+        files, tmp_path, events):
+    files.hold = threading.Event()
+    d = make(files, tmp_path, events)
+    d.add(Job("a", "a"))
+    try:
+        run(d)
+        wait_for(lambda: files.requests)
+        threads = list(d._threads)
+        started = time.monotonic()
+        d.stop(timeout=5)
+        assert not any(t.is_alive() for t in threads)
+        assert time.monotonic() - started < 5
+        assert d.get("a").state == QUEUED
+    finally:
+        files.hold.set()
+        d.stop()
+
+
+def test_turning_the_network_off_ends_a_request_that_waits(
+        files, tmp_path, events):
+    files.hold = threading.Event()
+    d = make(files, tmp_path, events)
+    d.add(Job("a", "a"))
+    try:
+        run(d)
+        wait_for(lambda: files.requests)
+        d.set_allowed(False)
+        wait_for(lambda: d.get("a").state == QUEUED, timeout=5)
+    finally:
+        files.hold.set()
+        d.stop()
+
+
 def test_a_worker_that_outlived_stop_ends_after_the_next_start(
         files, tmp_path, events):
-    # Client.open() cannot be cancelled before the headers arrive, so a
-    # worker can still be in it when stop() gives up waiting.
+    # An app's open_request that does not pass the cancellable on stays
+    # in the request, so a worker can still be in it when stop() gives
+    # up waiting.
     gate = threading.Event()
     d = make(files, tmp_path, events)
     opened = d.open_request

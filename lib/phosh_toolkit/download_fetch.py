@@ -3,12 +3,14 @@ after a broken connection, checked against its length and renamed when
 complete (phosh-toolkit docs/downloads.md). The caller opens the request,
 so this module never sees an address, credentials or a certificate.
 No GTK."""
+import inspect
 import json
 import os
 from pathlib import Path
 
 from gi.repository import Gio, GLib
 
+from phosh_toolkit import http
 from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, NETWORK,
                                 PROXY_LOGIN, SERVER, HttpError,
                                 is_certificate_page)
@@ -44,13 +46,38 @@ def discard(target):
         path.unlink(missing_ok=True)
 
 
+def call(open_request, cancellable, *args):
+    """open_request(*args, cancellable=cancellable) if the function takes
+    a `cancellable` argument (or **kwargs), else open_request(*args): an
+    app that does not pass it on has requests that end only at the
+    session's timeout when cancelled. A cancelled request is
+    DownloadError `CANCELLED`."""
+    try:
+        takes = any(p.name == "cancellable" or p.kind is p.VAR_KEYWORD
+                    for p in inspect.signature(open_request)
+                    .parameters.values())
+    except (TypeError, ValueError):
+        takes = False
+    try:
+        if takes:
+            return open_request(*args, cancellable=cancellable)
+        return open_request(*args)
+    except HttpError as e:
+        if e.kind == http.CANCELLED:
+            raise DownloadError(CANCELLED, "Cancelled") from None
+        raise
+
+
 def fetch(open_request, target, cancellable=None, progress=None, size=None,
           resumable=True, room=None):
     """Download to `target` and return its size in bytes.
 
-    `open_request(headers)` makes the already authenticated request with
-    these extra headers and returns (status, headers, input stream), as
-    http.Client.open() does. `size` is the exact length if the caller
+    `open_request(headers, cancellable=None)` makes the already
+    authenticated request with these extra headers and returns (status,
+    headers, input stream), as http.Client.open() does. It should pass
+    `cancellable` on to `open()`, so that cancelling also ends the wait
+    for the headers; a function without that argument is called with
+    `headers` only. `size` is the exact length if the caller
     knows it; an answer of another length is refused. `resumable` False
     is for an answer that differs between requests (a live conversion):
     it always starts again. `room()` returns how many bytes may still be
@@ -67,7 +94,7 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
         headers["Range"] = f"bytes={offset}-"
         if state.get("validator"):
             headers["If-Range"] = state["validator"]
-    status, response, stream = open_request(headers)
+    status, response, stream = call(open_request, cancellable, headers)
     status = int(status)    # libsoup's is an enum
     try:
         if status == 416 and offset:

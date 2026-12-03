@@ -38,10 +38,13 @@ PROGRESS_INTERVAL = 0.25
 class Downloader:
     """`root` is the downloads directory; job targets are paths below it.
 
-    `open_request(job, headers)` makes the request for a job with these
-    extra headers through the app's connection, already authenticated,
-    and returns (status, headers, input stream) like http.Client.open().
-    It runs in a worker thread and may raise http.HttpError.
+    `open_request(job, headers, cancellable=None)` makes the request for
+    a job with these extra headers through the app's connection, already
+    authenticated, and returns (status, headers, input stream) like
+    http.Client.open(). It runs in a worker thread and may raise
+    http.HttpError. Passing `cancellable` on to `open()` lets a stop,
+    pause or cancel end a request that still waits for its headers; a
+    function without that argument is called without it.
 
     `notify(job)` is called **from a worker or the calling thread**
     with a copy of a job that changed (state DONE when it is complete;
@@ -289,9 +292,12 @@ class Downloader:
                 copy = replace(current)
             self._tell(copy)
 
-        return fetching.fetch(lambda headers: self.open_request(job, headers),
-                              target, cancellable, progress, job.size,
-                              job.resumable, room)
+        def open_request(headers, cancellable=None):
+            return fetching.call(self.open_request, cancellable, job,
+                                 headers)
+
+        return fetching.fetch(open_request, target, cancellable, progress,
+                              job.size, job.resumable, room)
 
     def _finished(self, job, result):
         """Record how a download ended; the jobs (or None) to notify."""
@@ -314,8 +320,8 @@ class Downloader:
             if current is None:
                 return []
             if current.state == PAUSED:
-                # Paused while it ran: however the request ended (it
-                # cannot be cancelled before the headers), it stays so.
+                # Paused while it ran: however the request ended, it
+                # stays so.
                 return [replace(current)]
             if isinstance(result, DownloadError) and result.kind == CANCELLED:
                 self.queue.requeue(job.id)   # network condition, stop
