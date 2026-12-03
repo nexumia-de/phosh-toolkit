@@ -9,7 +9,8 @@ from gi.repository import Adw, Gtk  # noqa: E402
 from phosh_toolkit import tasks  # noqa: E402
 from phosh_toolkit.images import ImageCache, file_name  # noqa: E402
 from phosh_toolkit.testing import run_until  # noqa: E402
-from phosh_toolkit.widgets import Ratio, error_page, loading_page  # noqa: E402
+from phosh_toolkit.widgets import (Ratio, error_page, loading_page,  # noqa: E402
+                                  unparent_children_on_destroy)
 
 def _png():
     """A 1×1 PNG."""
@@ -116,6 +117,20 @@ def test_a_collected_ratio_lets_go_of_its_child(adw):
     del ratio
     gc.collect()
     assert child.get_parent() is None
+
+
+def test_a_collected_custom_widget_lets_go_of_all_its_children(adw):
+    import gc
+    class Custom(Gtk.Widget):
+        pass
+    children = [Gtk.Label(), Gtk.Label()]
+    widget = Custom()
+    for child in children:
+        child.set_parent(widget)
+    unparent_children_on_destroy(widget)
+    del widget
+    gc.collect()
+    assert [child.get_parent() for child in children] == [None, None]
 
 
 def test_pages(adw):
