@@ -49,10 +49,10 @@ be installed).
 from phosh_toolkit import download_network, download_storage
 from phosh_toolkit.downloads import Downloader, Job
 
-def open_request(job, headers):
+def open_request(job, headers, cancellable=None):
     # The app's own connection: current route, client certificate,
     # credentials where the server wants them. Runs in a worker thread.
-    return connection.open_download(job.id, headers)
+    return connection.open_download(job.id, headers, cancellable)
 
 downloader = Downloader(root, open_request,
                         notify=lambda job: GLib.idle_add(on_change, job),
@@ -65,9 +65,13 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
     song_id, suffix), size=size))
 ```
 
-- **`open_request(job, headers)`** returns `(status, headers, input
-  stream)` exactly as `http.Client.open()` does, with the given headers
-  added (`Range`, `If-Range`, `Accept-Encoding: identity`). The engine
+- **`open_request(job, headers, cancellable=None)`** returns `(status,
+  headers, input stream)` exactly as `http.Client.open()` does, with the
+  given headers added (`Range`, `If-Range`,
+  `Accept-Encoding: identity`). It passes `cancellable` on to
+  `Client.open(…, cancellable=cancellable)`; a function without that
+  argument is still called with `(job, headers)`, and then a cancel
+  ends its request only at the session's 30 s. The engine
   never sees an address, a token, a password or a certificate, and
   logs job ids only. Nauta posts its credentials in the form body,
   Ephyra sets its `Authorization` header; both stay in the app.
@@ -120,9 +124,12 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
 - **Room**: `room()` is asked before the first byte when the length is
   known, and before every chunk (`space`, with the bytes missing):
   another download or another app may take the room meanwhile.
-- **Cancel**: a `Gio.Cancellable`, checked between chunks (64 KiB). The
-  request itself (`Client.open()` until the headers are there) cannot
-  be cancelled and ends after the session's 30 s at the latest.
+- **Cancel**: a `Gio.Cancellable`, checked between chunks (64 KiB) and
+  passed to the request: `Client.open()` ends its wait for the headers
+  at once (`HttpError` `cancelled`, which `fetch()` turns into
+  `DownloadError` `cancelled`), and so does reading the start of a
+  `400`/`403` page, so `stop()`, `pause()`, `cancel()` and
+  `set_allowed(False)` also act on a server that is slow to answer.
 - The engine checks the answer as `http.Client.request()` does:
   `401` is `HttpError` `auth` with its `WWW-Authenticate` challenge,
   a `400`/`403` certificate page `certificate-required`, a `200`/`206`
