@@ -244,11 +244,13 @@ class Downloader:
                     self._wake.wait(self._pause_length())
                 cancellable = self._running[job.id]
             self._tell(job)
+            before = self._part_size(job)
             try:
                 result = self._download(job, cancellable)
             except Exception as error:
                 result = error
-            for changed in self._finished(job, result):
+            grew = job.resumable and self._part_size(job) > before
+            for changed in self._finished(job, result, grew):
                 self._tell(changed)
 
     def _download(self, job, cancellable):
@@ -299,8 +301,16 @@ class Downloader:
         return fetching.fetch(open_request, target, cancellable, progress,
                               job.size, job.resumable, room)
 
-    def _finished(self, job, result):
-        """Record how a download ended; the jobs (or None) to notify."""
+    def _part_size(self, job):
+        try:
+            return fetching.part_path(
+                storage.resolve(self.root, job.target)).lstat().st_size
+        except (ValueError, OSError):
+            return 0
+
+    def _finished(self, job, result, grew=False):
+        """Record how a download ended; the jobs (or None) to notify.
+        `grew`: the attempt added bytes to a part it can continue."""
         with self._wake:
             self._running.pop(job.id, None)
             self._wake.notify_all()
@@ -336,8 +346,10 @@ class Downloader:
                 self._discard(job)
             if kind == ERROR:
                 log.error("download %s failed: %r", job.id, result)
+            # A part that grew counts as progress, unless its body was
+            # refused (`size`): that file will not get better.
             failed = self.queue.fail(job.id, kind, str(result), retry,
-                                     missing)
+                                     missing, grew and kind != SIZE)
             return [replace(failed)]
 
     def _remove_target(self, job):

@@ -156,9 +156,14 @@ change.
 
 A failure that may pass (network, `5xx`, `408`, `429`, a broken or
 mismatching body) waits `backoff()`: 30 s, doubled each time, at most
-an hour; after 5 attempts in a row the job is `failed`. Other failures
-(`404`, `403`, no room, a file error) are `failed` at once. Being
-stopped from outside (network condition, `stop()`) does not count.
+an hour; after 5 attempts in a row the job is `failed`. An attempt that
+added bytes to a part it can continue starts the count again (the next
+wait is 30 s), so a large file on a weak connection that breaks many
+times while it gets on is not given up; an attempt that got nowhere
+(the part did not grow, `resumable` False, a body refused with `size`)
+counts. Other failures (`404`, `403`, no room, a file error) are
+`failed` at once. Being stopped from outside (network condition,
+`stop()`) does not count.
 
 # Engine (`downloads`)
 

@@ -173,13 +173,18 @@ class Queue:
             job.state = QUEUED
             self.save()
 
-    def fail(self, job_id, kind, message, retry=True, missing=0):
+    def fail(self, job_id, kind, message, retry=True, missing=0,
+             progressed=False):
         """Record a failure. With `retry` the job waits backoff() and
         runs again, up to MAX_ATTEMPTS; otherwise, and after that, it
-        is FAILED until retry()."""
+        is FAILED until retry(). An attempt that `progressed` (it added
+        bytes to the part) starts the count again: it is the first
+        failure in a row."""
         job = self._jobs.get(job_id)
         if job is None:
             return None
+        if progressed:
+            job.attempts = 0
         job.attempts += 1
         job.error, job.message, job.missing = kind, message, missing
         if retry and job.attempts < MAX_ATTEMPTS:

@@ -276,6 +276,30 @@ def test_it_gives_up_after_the_last_attempt(downloader, events, files):
         ["queue.json"]
 
 
+def test_attempts_that_continue_the_part_do_not_use_up_the_tries(
+        downloader, events, files):
+    files.break_after = [20_000] * 8    # more breaks than MAX_ATTEMPTS
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: events.done("a") or events.of("a", FAILED))
+    assert events.done("a") and not events.of("a", FAILED)
+    assert (downloader.root / "a").read_bytes() == DATA
+    assert max(job.attempts for job in events.of("a")) == 1
+
+
+def test_attempts_that_get_nowhere_still_give_up(downloader, events, files):
+    files.ranges = False    # every attempt starts again at the same point
+    files.break_after = [20_000] * 20
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: events.of("a", FAILED))
+    job = downloader.get("a")
+    # The first attempt made progress and began the count at 1, the
+    # next four did not.
+    assert (job.error, job.attempts) == (NETWORK, 5)
+    assert len(files.requests) == 5
+
+
 def test_the_space_limit_stops_a_download_before_it_starts(
         files, tmp_path, events):
     downloader = make(files, tmp_path, events, limit=len(DATA) + 50_000)
