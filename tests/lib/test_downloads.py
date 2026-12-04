@@ -300,6 +300,21 @@ def test_attempts_that_get_nowhere_still_give_up(downloader, events, files):
     assert len(files.requests) == 5
 
 
+def test_a_restart_that_gets_less_far_than_before_is_no_progress(
+        downloader, events, files):
+    files.ranges = False    # every attempt starts the part again
+    # Every second attempt gets further than the one before it, never
+    # as far as the first.
+    files.break_after = [40_000, 10_000, 20_000, 12_000, 22_000, 14_000,
+                         24_000, 16_000, 26_000, 18_000]
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: events.of("a", FAILED))
+    job = downloader.get("a")
+    assert (job.error, job.attempts) == (NETWORK, 5)
+    assert len(files.requests) == 5
+
+
 def test_the_space_limit_stops_a_download_before_it_starts(
         files, tmp_path, events):
     downloader = make(files, tmp_path, events, limit=len(DATA) + 50_000)

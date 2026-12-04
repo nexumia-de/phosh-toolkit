@@ -72,6 +72,7 @@ class Downloader:
         self._run = 0            # counts start(): which workers are current
         self._running = {}       # job id -> Gio.Cancellable
         self._cancelled = set()  # running jobs whose data is to go
+        self._furthest = {}      # job id -> most bytes its part had
         self._threads = []
 
     # -- state --------------------------------------------------------
@@ -140,6 +141,8 @@ class Downloader:
         storage.resolve(self.root, job.target)
         with self._wake:
             added = self.queue.add(job)
+            if added:
+                self._furthest.pop(job.id, None)
             self._wake.notify_all()
         if added:
             self._tell(self.get(job.id))
@@ -244,12 +247,20 @@ class Downloader:
                     self._wake.wait(self._pause_length())
                 cancellable = self._running[job.id]
             self._tell(job)
-            before = self._part_size(job)
+            # Progress is a part that got further than it ever was: a
+            # server that ignores Range starts it again every time.
+            with self._wake:
+                before = max(self._part_size(job),
+                             self._furthest.get(job.id, 0))
             try:
                 result = self._download(job, cancellable)
             except Exception as error:
                 result = error
-            grew = job.resumable and self._part_size(job) > before
+            after = self._part_size(job)
+            grew = job.resumable and after > before
+            if grew:
+                with self._wake:
+                    self._furthest[job.id] = after
             for changed in self._finished(job, result, grew):
                 self._tell(changed)
 
@@ -310,10 +321,13 @@ class Downloader:
 
     def _finished(self, job, result, grew=False):
         """Record how a download ended; the jobs (or None) to notify.
-        `grew`: the attempt added bytes to a part it can continue."""
+        `grew`: the attempt took a part it can continue further than
+        any attempt before."""
         with self._wake:
             self._running.pop(job.id, None)
             self._wake.notify_all()
+            if isinstance(result, int) or job.id in self._cancelled:
+                self._furthest.pop(job.id, None)
             if job.id in self._cancelled:
                 # cancel() while it ran: nothing of it stays, also not a
                 # file that got complete in the meantime.
