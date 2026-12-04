@@ -242,6 +242,11 @@ are `failed` at once. Being stopped from outside (network condition,
   global `Metered` stays unknown although the modem device says
   "guessed yes". `metered()` now also asks NetworkManager's active
   devices (`network.nm_metered()`; the apps already have
-  `--system-talk-name=org.freedesktop.NetworkManager`): metered when all
-  of them are, or are mobile data; free Wi-Fi next to mobile data counts
-  as not metered.
+  `--system-talk-name=org.freedesktop.NetworkManager`): metered when one
+  of them is, or is mobile data; a free Wi-Fi the phone is a client of
+  next to mobile data counts as not metered. NetworkManager guesses "not
+  metered" for every device that is not mobile data, so VPNs
+  (WireGuard, Tailscale), bridges and the phone's own hotspot do not
+  count as free. A connection the user set to "not metered"
+  (`connection.metered no`) does. An active connection that goes away
+  while it is read is skipped, so the others still count.
