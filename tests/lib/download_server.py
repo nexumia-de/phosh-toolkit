@@ -15,7 +15,9 @@ class DownloadServer:
     after that many body bytes. statuses: a list of statuses answered
     (without a body) before files are served again. chunked True: no
     Content-Length. rate: body bytes per second, 0 is fast. token: the
-    Authorization header a request needs (else 401)."""
+    Authorization header a request needs (else 401). hold: an Event;
+    while it is not set a request gets no answer at all, not even the
+    headers (a server that starts a conversion, a stalled connection)."""
 
     def __init__(self, files):
         self.files = dict(files)
@@ -27,6 +29,7 @@ class DownloadServer:
         self.chunked = False
         self.rate = 0
         self.token = None
+        self.hold = None
         self.requests = []    # (method, path, headers)
         self.bodies = []
         owner = self
@@ -76,6 +79,8 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         owner = self.server_owner
         owner.requests.append((self.command, self.path, dict(self.headers)))
+        if owner.hold is not None:
+            owner.hold.wait(30)
         if owner.token and self.headers.get("Authorization") != owner.token:
             return self._empty(401)
         if owner.statuses:

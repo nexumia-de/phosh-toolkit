@@ -1,7 +1,9 @@
 """download_fetch.fetch() through the real http.Client against a file
 server that breaks connections, ignores ranges and changes files."""
 import json
+import os
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -29,8 +31,9 @@ def files():
 def opener(server, path="/song", method="GET", body=None):
     http = Client("Test/1.0 (+https://example.org)")
 
-    def open_request(headers):
-        return http.open(method, server.url + path, headers, body)
+    def open_request(headers, cancellable=None):
+        return http.open(method, server.url + path, headers, body,
+                         cancellable=cancellable)
     return open_request
 
 
@@ -158,6 +161,59 @@ def test_cancel_keeps_the_part(files, tmp_path):
     assert 0 < part_path(target).stat().st_size < len(DATA)
     discard(target)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_cancel_ends_the_wait_for_the_headers(files, tmp_path):
+    files.hold = threading.Event()
+    target = tmp_path / "a.flac"
+    cancellable = Gio.Cancellable()
+
+    def cancel_once_sent():
+        # Not before the send: that would test an already cancelled one.
+        while not files.requests:
+            time.sleep(0.01)
+        cancellable.cancel()
+    threading.Thread(target=cancel_once_sent, daemon=True).start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(DownloadError) as e:
+            fetch(opener(files), target, cancellable)
+    finally:
+        files.hold.set()
+    assert e.value.kind == CANCELLED
+    assert time.monotonic() - started < 5
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_cancel_ends_the_wait_for_an_error_page(tmp_path):
+    # A 403 whose body does not come: it is read to tell a certificate
+    # page from another error.
+    read, write = os.pipe()
+    stream = Gio.UnixInputStream.new(read, True)
+    cancellable = Gio.Cancellable()
+    threading.Timer(0.3, cancellable.cancel).start()
+    # Without the cancel the read would wait for ever: a late byte ends it.
+    late = threading.Timer(10, os.write, (write, b"x"))
+    late.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(DownloadError) as e:
+            fetch(lambda headers, cancellable=None: (403, {}, stream),
+                  tmp_path / "a.flac", cancellable)
+    finally:
+        late.cancel()
+        os.close(write)
+    assert e.value.kind == CANCELLED
+    assert time.monotonic() - started < 5
+
+
+def test_a_request_without_a_cancellable_argument_still_works(
+        files, tmp_path):
+    http = Client("Test/1.0 (+https://example.org)")
+    target = tmp_path / "a.flac"
+    assert fetch(lambda headers: http.open("GET", files.url + "/song",
+                                           headers),
+                 target, Gio.Cancellable()) == len(DATA)
 
 
 def test_no_room_before_the_first_byte(files, tmp_path):

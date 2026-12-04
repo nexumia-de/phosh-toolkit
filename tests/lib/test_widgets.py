@@ -9,7 +9,8 @@ from gi.repository import Adw, Gtk  # noqa: E402
 from phosh_toolkit import tasks  # noqa: E402
 from phosh_toolkit.images import ImageCache, file_name  # noqa: E402
 from phosh_toolkit.testing import run_until  # noqa: E402
-from phosh_toolkit.widgets import Ratio, error_page, loading_page  # noqa: E402
+from phosh_toolkit.widgets import (Ratio, error_page, loading_page,  # noqa: E402
+                                  unparent_children_on_destroy)
 
 def _png():
     """A 1×1 PNG."""
@@ -106,6 +107,30 @@ def test_ratio_height_follows_width(adw):
     assert ratio.measure(Gtk.Orientation.VERTICAL, 300)[0] == 300
     capped = Ratio(1, Gtk.Label(), max_height=120)
     assert capped.measure(Gtk.Orientation.VERTICAL, 300)[0] == 120
+
+
+def test_a_collected_ratio_lets_go_of_its_child(adw):
+    import gc
+    child = Gtk.Label()
+    ratio = Ratio(1, child)
+    ratio.cycle = ratio       # freed by the garbage collector, as in apps
+    del ratio
+    gc.collect()
+    assert child.get_parent() is None
+
+
+def test_a_collected_custom_widget_lets_go_of_all_its_children(adw):
+    import gc
+    class Custom(Gtk.Widget):
+        pass
+    children = [Gtk.Label(), Gtk.Label()]
+    widget = Custom()
+    for child in children:
+        child.set_parent(widget)
+    unparent_children_on_destroy(widget)
+    del widget
+    gc.collect()
+    assert [child.get_parent() for child in children] == [None, None]
 
 
 def test_pages(adw):
