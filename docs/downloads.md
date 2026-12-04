@@ -248,5 +248,5 @@ are `failed` at once. Being stopped from outside (network condition,
   metered" for every device that is not mobile data, so VPNs
   (WireGuard, Tailscale), bridges and the phone's own hotspot do not
   count as free. A connection the user set to "not metered"
-  (`connection.metered no`) does; mobile data already seen counts as
-  metered when a later D-Bus call fails.
+  (`connection.metered no`) does. An active connection that goes away
+  while it is read is skipped, so the others still count.

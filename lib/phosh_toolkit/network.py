@@ -69,9 +69,8 @@ def nm_metered(bus=None, get=None):
     phone is a client of is known to be free. NM guesses "not metered"
     for every other device, so VPNs, tunnels, bridges and the phone's
     own hotspot, which ride on another link, do not count as free; a
-    connection the user set to "not metered" does. Mobile data seen
-    before an error still counts as metered."""
-    metered = False
+    connection the user set to "not metered" does. A connection that
+    goes away while it is read is skipped."""
     try:
         if get is None:
             bus = bus or Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
@@ -79,23 +78,38 @@ def nm_metered(bus=None, get=None):
         overall = _METERED.get(get(NM_PATH, NM, "Metered"))
         if overall is not None:
             return overall
-        for path in get(NM_PATH, NM, "ActiveConnections"):
-            iface = NM + ".Connection.Active"
-            kind = get(path, iface, "Type")
-            for device in get(path, iface, "Devices"):
-                raw = get(device, NM + ".Device", "Metered")
-                value = _METERED.get(raw)
-                if value is None and kind in _MOBILE_TYPES:
-                    value = True
-                if value:
-                    metered = True
-                elif raw == _SET_FREE or (value is False and kind == WIFI and get(
-                        device, NM + ".Device.Wireless", "Mode") == _WIFI_CLIENT):
-                    return False
-        return True if metered else None
+        active = get(NM_PATH, NM, "ActiveConnections")
     except GLib.Error as e:
         log.info("NetworkManager not reachable: %s", e.message)
-        return True if metered else None
+        return None
+    metered = False
+    for path in active:
+        iface = NM + ".Connection.Active"
+        try:
+            kind = get(path, iface, "Type")
+            values = [_device_metered(get, kind, device)
+                      for device in get(path, iface, "Devices")]
+        except GLib.Error as e:
+            log.info("Active connection %s gone: %s", path, e.message)
+            continue
+        if False in values:
+            return False
+        metered = metered or True in values
+    return True if metered else None
+
+
+def _device_metered(get, kind, device):
+    """True when the device of an active connection of this kind is
+    metered, False when it is a free network the phone uses, None when
+    it tells nothing."""
+    raw = get(device, NM + ".Device", "Metered")
+    value = _METERED.get(raw)
+    if value or (value is None and kind in _MOBILE_TYPES):
+        return True
+    if raw == _SET_FREE or (value is False and kind == WIFI and get(
+            device, NM + ".Device.Wireless", "Mode") == _WIFI_CLIENT):
+        return False
+    return None
 
 
 class Watcher(GObject.Object):

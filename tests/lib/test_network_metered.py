@@ -65,14 +65,25 @@ def test_a_connection_set_to_not_metered_is_free():
     assert network.nm_metered(get=fake(0, [("gsm", [2])])) is False
 
 
-def test_mobile_data_stays_metered_when_a_later_call_fails():
-    get = fake(0, [("gsm", [3]), ("802-11-wireless", [4])])
+def test_a_connection_that_goes_away_is_skipped():
+    # The Wi-Fi device is gone before its Mode is read; in either order
+    # the mobile data next to it still counts.
+    for connections in ([("gsm", [3]), ("802-11-wireless", [4])],
+                        [("802-11-wireless", [4]), ("gsm", [3])]):
+        get = fake(0, connections)
 
+        def failing(path, iface, name, get=get):
+            if name == "Mode":
+                raise GLib.Error("device gone")
+            return get(path, iface, name)
+        assert network.nm_metered(get=failing) is True
+
+
+def test_unknown_when_networkmanager_is_not_reachable():
     def failing(path, iface, name):
-        if name == "Mode":
-            raise GLib.Error("device gone")
-        return get(path, iface, name)
-    assert network.nm_metered(get=failing) is True
+        raise GLib.Error("no access")
+    assert network.nm_metered(get=failing) is None
+
 
 def test_unknown_when_nothing_tells():
     assert network.nm_metered(get=fake(0, [])) is None
