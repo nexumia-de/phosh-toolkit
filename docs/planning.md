@@ -1,7 +1,7 @@
 ---
 type: Workflow
 title: Planning with issues and milestones
-description: Work items are GitHub issues, milestones group them into releases of the plan, labels classify them; the app's roadmap.md keeps only the goals; an optional GitHub Project shows all repositories on one board.
+description: Work items are GitHub issues, milestones optionally group them without setting an order, labels classify them; the app's roadmap.md keeps only the goals; an optional GitHub Project shows all repositories on one board.
 tags: [planning, roadmap, issues, milestones, labels, github]
 generated: { by: claude-code/2.1.310, at: 2026-10-25T19:46:00Z }
 sources:
@@ -30,8 +30,8 @@ repositories[^gh-milestones][^gh-projects]. Decision:
 | What | Where |
 |---|---|
 | A piece of work (feature, bug, task, measurement, open decision) | One **issue** in the app's repository |
-| A step of the plan (M2, M3, …) | A **milestone** in the app's repository; progress bar and list of its issues come for free |
-| What a milestone is for, its exit criteria, priorities, risks | The app's `docs/roadmap.md` (goals only, no task checklists) |
+| A group of issues for one goal (M2, M3, …) | A **milestone** in the app's repository; progress bar and list of its issues come for free |
+| What a milestone is for, its exit criteria, risks | The app's `docs/roadmap.md` (goals only, no task checklists) |
 | Ideas not scheduled yet | Open issues **without a milestone** (the backlog) |
 | A decision that was made | `docs/decisions/` as before; the issue that asked for it links to it and is closed |
 | What changed | `docs/log.md` and the changelog fragments as before |
@@ -62,6 +62,7 @@ Keep the GitHub defaults (`bug`, `enhancement`, `documentation`,
 | Label | Use |
 |---|---|
 | `area: <part>` | The part of the app, e.g. `area: radar`; one colour for all area labels; each app defines its own set |
+| `design` | UI and UX design: a problem found in a design review or a screen to design; comes first with `bug` |
 | `needs decision` | Blocked on the owner; the result becomes a decision record |
 | `on device` | Needs a test or measurement on the phone; agents in the cloud cannot finish it alone |
 | `no-changelog` | Pull requests without a user-visible change ([releases](releases.md)) |
