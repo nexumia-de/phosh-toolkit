@@ -1,7 +1,7 @@
 ---
 type: Workflow
 title: Planning with issues and milestones
-description: Work items are GitHub issues, milestones group them into releases of the plan, labels classify them; the app's roadmap.md keeps only the goals; an optional GitHub Project shows all repositories on one board.
+description: Work items are GitHub issues, milestones optionally group them without setting an order, labels classify them; the app's roadmap.md keeps only the goals; an optional GitHub Project shows all repositories on one board.
 tags: [planning, roadmap, issues, milestones, labels, github]
 generated: { by: claude-code/2.1.310, at: 2026-10-25T19:46:00Z }
 sources:
@@ -30,8 +30,8 @@ repositories[^gh-milestones][^gh-projects]. Decision:
 | What | Where |
 |---|---|
 | A piece of work (feature, bug, task, measurement, open decision) | One **issue** in the app's repository |
-| A step of the plan (M2, M3, …) | A **milestone** in the app's repository; progress bar and list of its issues come for free |
-| What a milestone is for, its exit criteria, priorities, risks | The app's `docs/roadmap.md` (goals only, no task checklists) |
+| A group of issues for one goal (M2, M3, …) | A **milestone** in the app's repository; progress bar and list of its issues come for free |
+| What a milestone is for, its exit criteria, risks | The app's `docs/roadmap.md` (goals only, no task checklists) |
 | Ideas not scheduled yet | Open issues **without a milestone** (the backlog) |
 | A decision that was made | `docs/decisions/` as before; the issue that asked for it links to it and is closed |
 | What changed | `docs/log.md` and the changelog fragments as before |
@@ -45,8 +45,10 @@ its tasks, so there is one list and it is always current.
 
 - Title `M<n> – <goal>`, e.g. `M3 – Point nowcast and places`; the
   description repeats the goal in one sentence.
-- Work on the lowest open milestone first. Agents do not start issues of
-  a later milestone without asking the owner.
+- Milestones are optional and only group issues. They set no order:
+  agents work on any open issue that is clear and whose dependencies
+  are done, and never wait for an earlier milestone
+  ([decision](decisions/no-milestone-gate.md)).
 - A milestone is closed when all its issues are closed; the roadmap
   section then says "done" and keeps its goal text as history.
 - No due dates unless the owner sets them.
@@ -60,11 +62,12 @@ Keep the GitHub defaults (`bug`, `enhancement`, `documentation`,
 | Label | Use |
 |---|---|
 | `area: <part>` | The part of the app, e.g. `area: radar`; one colour for all area labels; each app defines its own set |
+| `design` | UI and UX design: a problem found in a design review or a screen to design; comes first with `bug` |
 | `needs decision` | Blocked on the owner; the result becomes a decision record |
 | `on device` | Needs a test or measurement on the phone; agents in the cloud cannot finish it alone |
 | `no-changelog` | Pull requests without a user-visible change ([releases](releases.md)) |
 
-Priority is the milestone and the order in the roadmap, not a label.
+Priority: `bug` and `design` issues first, then the oldest issue; not the milestone.
 
 # Issues and pull requests
 

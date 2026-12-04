@@ -10,6 +10,8 @@ generated: { by: claude-code/2.1.310, at: 2026-10-25T19:46:00Z }
 
 Accepted (2026-10-25): the owner asked for the free best practice
 instead of tracking the plan in `docs/roadmap.md`, and to implement it.
+The rule "work on the lowest open milestone" was replaced on 2026-12-04
+by [milestones do not gate work](no-milestone-gate.md).
 
 # Context
 
