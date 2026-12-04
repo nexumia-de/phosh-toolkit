@@ -100,6 +100,18 @@ def test_a_failure_without_retry_is_final_at_once(queue):
     assert queue.fail("gone", "network", "x") is None
 
 
+def test_an_attempt_that_progressed_starts_the_count_again(queue, clock):
+    queue.add(Job("a", "songs/a"))
+    for _ in range(MAX_ATTEMPTS - 1):
+        queue.start("a")
+        queue.fail("a", "network", "No route")
+    assert queue.get("a").attempts == MAX_ATTEMPTS - 1
+    queue.start("a")
+    job = queue.fail("a", "network", "No route", progressed=True)
+    assert (job.state, job.attempts) == (QUEUED, 1)
+    assert job.retry_at == clock.now + backoff(1)
+
+
 def test_requeue_does_not_count_as_failure(queue):
     queue.add(Job("a", "songs/a"))
     queue.start("a")
