@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-04
+* **Update**: [Planning](planning.md), `agents/core.md`: milestones no longer set an order or block work; agents take any clear issue whose dependencies are done, `bug` and `design` issues first, then the oldest ([decision](decisions/no-milestone-gate.md), replaces "work on the lowest open milestone" in [planning in GitHub issues](decisions/planning-issues.md)).
 * **Fix**: [Downloads for offline use](downloads.md): an attempt that added bytes to the part (a resumable job) no longer counts towards the five tries: `Queue.fail(..., progressed=True)` starts the count again, so the wait stays at 30 s; the `Downloader` compares the part's size after the attempt with the furthest it reached before (kept per job while the app runs, so a server that ignores `Range` and starts the part again does not count a restart that gets less far than an earlier one), and a body refused with `size` never counts as progress. Before, a large file on a weak connection (nexumia-de/ephyra#42) could break five times while every attempt continued the part and was then `failed` until Retry. 4 tests: a server that breaks the connection eight times gives a finished file (failed before), attempts that get nowhere still give up, restarts that never get further than the first give up, and the queue's count restarts (nexumia-de/phosh-toolkit#73).
 
 ## 2026-12-03

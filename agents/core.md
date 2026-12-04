@@ -72,9 +72,10 @@ on every turn. Spend tokens on the task, not on context.
 
 ## Planning
 
-- Where a repository plans with GitHub milestones: work items are issues
-  in milestones `M<n> – <goal>` with `area: …` labels; work on the lowest
-  open milestone and do not start a later one without asking.
+- Work items are issues with `area: …` labels. Milestones, where a
+  repository still has them, only group issues; they set no order and
+  never block work. Any open issue that is clear and not blocked by an
+  unfinished dependency may be worked on.
   `docs/roadmap.md` holds goals only. A pull request that finishes an
   issue says `Closes #<n>`. Future work found on the way becomes an
   issue, not a line in a doc. Details: [planning](../docs/planning.md).

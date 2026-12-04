@@ -45,8 +45,10 @@ its tasks, so there is one list and it is always current.
 
 - Title `M<n> – <goal>`, e.g. `M3 – Point nowcast and places`; the
   description repeats the goal in one sentence.
-- Work on the lowest open milestone first. Agents do not start issues of
-  a later milestone without asking the owner.
+- Milestones are optional and only group issues. They set no order:
+  agents work on any open issue that is clear and whose dependencies
+  are done, and never wait for an earlier milestone
+  ([decision](decisions/no-milestone-gate.md)).
 - A milestone is closed when all its issues are closed; the roadmap
   section then says "done" and keeps its goal text as history.
 - No due dates unless the owner sets them.
@@ -64,7 +66,7 @@ Keep the GitHub defaults (`bug`, `enhancement`, `documentation`,
 | `on device` | Needs a test or measurement on the phone; agents in the cloud cannot finish it alone |
 | `no-changelog` | Pull requests without a user-visible change ([releases](releases.md)) |
 
-Priority is the milestone and the order in the roadmap, not a label.
+Priority: `bug` and `design` issues first, then the oldest issue; not the milestone.
 
 # Issues and pull requests
 
