@@ -41,6 +41,11 @@ def _reason(error):
     text = error.message or ""
     if "no private key" in text.lower() or "private key" in text.lower():
         return "The file has no private key"
+    if "error in tag" in text.lower():
+        # glib-networking parses with an empty password first and keeps
+        # GnuTLS's ASN.1 error for about one valid file in 256
+        # (shared-connection.md, issue #69); exporting it again helps
+        return "The certificate file could not be read. Export it again and try once more."
     return "Not a certificate file"
 
 

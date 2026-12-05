@@ -187,6 +187,17 @@ the server id check keeps safe.
   exports `client.p12` again until GLib reads it: a test session that
   got such a file failed in every test using it (nexumia-de/nauta#59,
   five failures in one CI run, green on the re-run).
+  Users' files cannot be re-exported by the toolkit, so `tls.load` says
+  "The certificate file could not be read. Export it again and try once
+  more." for this error (GnuTLS's "Error in TAG", which a file that is no
+  PKCS #12 at all also gives; a re-export fixes the valid ones). Test
+  `tests/lib/test_tls.py`; checked with a real refused file. The owner
+  chose this on 2026-12-05 instead of parsing PKCS #12 in the toolkit.
+  glib-networking 2.90.1 is not fixed (`maybe_import_pkcs12` in
+  `tls/gnutls/gtlscertificate-gnutls.c` clears the stored error after a
+  later success only when it is `BAD_CERTIFICATE_PASSWORD`); the fix to
+  suggest upstream: clear any earlier `construct_error` after a
+  successful import. Once the GNOME runtime has it, the message can go.
 
 # Addresses in log lines
 
