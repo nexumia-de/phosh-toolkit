@@ -1,7 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-06
-* **Fix**: [Shared code](shared-connection.md#mutual-tls-tls-http-certificate): `tls.load` answers "The certificate file could not be read. Export it again and try once more." instead of "Not a certificate file" when glib-networking refuses a PKCS #12 file with GnuTLS's "Error in TAG" (about one valid file in 256, issue #69). The owner chose this message over own PKCS #12 parsing; glib-networking 2.90.1 still has the bug. Test `tests/lib/test_tls.py`.
+* **Fix**: [Shared code](shared-connection.md#mutual-tls-tls-http-certificate): `tls.load` answers "The certificate file could not be read. Export it again and try once more." instead of "Not a certificate file" when glib-networking refuses a file that starts like PKCS #12 (about one valid file in 256 is refused with GnuTLS's "Error in TAG", issue #69). Decided by the file's first bytes, not the error text: that text is translated and also comes for DER certificates, keys and other files, which keep "Not a certificate file". The owner chose this message over own PKCS #12 parsing; glib-networking 2.90.1 still has the bug. Test `tests/lib/test_tls.py`.
 
 ## 2026-12-05
 * **Update**: [Shared code](shared-connection.md#used-by): Vestigia's row lists every module it imports: `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets` and `feedback` were already used but missing, so fixes to them would not have reached it; `tls` and `certificate` are added for the client certificate from nexumia-de/vestigia#53 on (issue nexumia-de/vestigia#51), with the pinned v0.8.1.

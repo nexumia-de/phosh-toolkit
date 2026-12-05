@@ -189,10 +189,15 @@ the server id check keeps safe.
   five failures in one CI run, green on the re-run).
   Users' files cannot be re-exported by the toolkit, so `tls.load` says
   "The certificate file could not be read. Export it again and try once
-  more." for this error (GnuTLS's "Error in TAG", which a file that is no
-  PKCS #12 at all also gives; a re-export fixes the valid ones). Test
-  `tests/lib/test_tls.py`; checked with a real refused file. The owner
-  chose this on 2026-12-05 instead of parsing PKCS #12 in the toolkit.
+  more." when GLib refuses a file that starts like PKCS #12 (version 3,
+  then a PKCS #7 content type; only these bytes are checked). The error
+  text cannot decide it: GnuTLS's "Error in TAG" is translated (German
+  "Fehler in TAG") and is also the answer for a DER certificate or key,
+  a photo or an empty file, which keep "Not a certificate file". A
+  PKCS #12 file refused for another reason (damaged, no key in it) gets
+  the same advice. Test `tests/lib/test_tls.py`; checked with a real
+  refused file. The owner chose this on 2026-12-05 instead of parsing
+  PKCS #12 in the toolkit.
   glib-networking 2.90.1 is not fixed (`maybe_import_pkcs12` in
   `tls/gnutls/gtlscertificate-gnutls.c` clears the stored error after a
   later success only when it is `BAD_CERTIFICATE_PASSWORD`); the fix to
