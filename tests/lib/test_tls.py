@@ -38,7 +38,7 @@ def test_valid_file_refused_by_glib_says_to_export_it_again(monkeypatch, pki, me
     b"",
     b"\xff\xd8\xff\xe0" + bytes(range(256)) * 4,   # a photo, say
     b"\x30\x82\x01\x00garbage",
-], ids=["empty", "random", "sequence"])
+], ids=["empty", "photo", "sequence"])
 def test_other_files_are_no_certificate_file(data):
     with pytest.raises(tls.CertificateError, match="^Not a certificate file$"):
         tls.load(data, "secret")

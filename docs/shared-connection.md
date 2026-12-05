@@ -21,6 +21,9 @@ sources:
   - id: nm-dbus
     resource: https://networkmanager.dev/docs/api/latest/spec.html
     title: NetworkManager D-Bus API (ActiveConnections, AccessPoint.Ssid)
+  - id: glib-networking-p12
+    resource: https://gitlab.gnome.org/GNOME/glib-networking/-/blob/2.90.1/tls/gnutls/gtlscertificate-gnutls.c
+    title: glib-networking 2.90.1, gtlscertificate-gnutls.c (maybe_import_pkcs12)
 ---
 
 # Why
@@ -195,12 +198,15 @@ the server id check keeps safe.
   "Fehler in TAG") and is also the answer for a DER certificate or key,
   a photo or an empty file, which keep "Not a certificate file". A
   PKCS #12 file refused for another reason (damaged, no key in it) gets
-  the same advice. Test `tests/lib/test_tls.py`; checked with a real
-  refused file. The owner chose this on 2026-12-05 instead of parsing
+  the same advice. When the form's check fails on the certificate, the
+  certificate row also shows "Can't be used: <reason>", as the toast is
+  cut off at 360 px (errors in the form in general: nexumia-de/ephyra#50).
+  Tests `tests/lib/test_tls.py`, `test_connection_form.py`; checked with
+  a real refused file. The owner chose this on 2026-12-05 instead of parsing
   PKCS #12 in the toolkit.
   glib-networking 2.90.1 is not fixed (`maybe_import_pkcs12` in
   `tls/gnutls/gtlscertificate-gnutls.c` clears the stored error after a
-  later success only when it is `BAD_CERTIFICATE_PASSWORD`); the fix to
+  later success only when it is `BAD_CERTIFICATE_PASSWORD`)[^glib-networking-p12]; the fix to
   suggest upstream: clear any earlier `construct_error` after a
   successful import. Once the GNOME runtime has it, the message can go.
 
@@ -513,3 +519,4 @@ form with real widgets under `xvfb-run`.
 
 [^soup-cert]: libsoup 3, soup_message_set_tls_client_certificate
 [^nm-dbus]: NetworkManager D-Bus API
+[^glib-networking-p12]: glib-networking 2.90.1, gtlscertificate-gnutls.c

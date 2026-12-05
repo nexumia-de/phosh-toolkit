@@ -235,3 +235,15 @@ def test_proxy_basic_fields(tmp_path, monkeypatch, trust):
     finally:
         server.stop()
         keyring.forget_memory()
+
+
+def test_certificate_error_is_shown_in_the_row(form):
+    # The toast is cut off at 360 px (phosh-toolkit issue #69)
+    form.remote.set_text("https://media.example.org")
+    form.choose_data(b"not a certificate", "photo.jpg")
+    assert not form.check(lambda *a: None)
+    assert form.toasts[-1] == "Not a certificate file"
+    assert form.cert_row.has_css_class("error")
+    assert form.cert_row.get_subtitle() == "Can't be used: Not a certificate file"
+    form.choose_data(b"-----BEGIN CERTIFICATE-----", "client.pem")
+    assert form.cert_row.get_subtitle() == "client.pem"
