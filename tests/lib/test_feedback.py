@@ -25,7 +25,8 @@ PROBLEM = rp.Report(rp.PROBLEM, "Map stays empty", "It shows no tiles.",
 
 class FakeGitHub:
     """POST /repos/<repo>/issues: 201 with an html_url for the token
-    "good", 401 without it, 404 for any other repository."""
+    "good", 401 without it, 404 for any other repository. GET /user:
+    200 for "good", 401 otherwise."""
 
     def __init__(self):
         self.issues = []
@@ -34,6 +35,12 @@ class FakeGitHub:
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
+
+            def do_GET(self):
+                if self.headers.get("Authorization") != "Bearer good":
+                    return self._answer(401, {"message": "Bad credentials"})
+                self._answer(200 if self.path == "/user" else 404,
+                             {"login": "someone"})
 
             def do_POST(self):
                 data = json.loads(self.rfile.read(
@@ -148,6 +155,15 @@ def test_create_issue_offline():
     assert raised.value.reason == github.OFFLINE
 
 
+def test_check_token_asks_for_the_user(fake_github):
+    client = http.Client("Test/1")
+    github.check_token(client, "good", api=fake_github.api)
+    with pytest.raises(github.SendError) as raised:
+        github.check_token(client, "bad", api=fake_github.api)
+    assert raised.value.reason == github.NO_ACCESS
+    assert fake_github.issues == []
+
+
 # Dialog
 
 @pytest.fixture
@@ -205,6 +221,30 @@ def test_dialog_keeps_the_text_when_the_token_is_rejected(keyring, fake_github):
     assert dialog.issue_url is None
     assert dialog.report() == PROBLEM
     assert keyring.lookup(feedback.GITHUB_TOKEN) is None
+
+
+def test_dialog_saves_the_token_without_a_report(keyring, fake_github):
+    dialog = _dialog(keyring, fake_github.api, [])
+    assert not dialog.save_button.get_sensitive()
+    dialog.token_row.set_text("good")
+    assert dialog.save_button.get_sensitive()
+    dialog.save_token()
+    run_until(lambda: keyring.lookup(feedback.GITHUB_TOKEN) == "good")
+    assert dialog.saved_row.get_visible()
+    assert not dialog.token_row.get_visible()
+    assert dialog.token_row.get_text() == ""
+    assert fake_github.issues == []
+
+
+def test_dialog_does_not_save_a_rejected_token(keyring, fake_github):
+    dialog = _dialog(keyring, fake_github.api, [])
+    dialog.token_row.set_text("bad")
+    dialog.save_token()
+    run_until(dialog.banner.get_revealed)
+    assert "token" in dialog.banner.get_title()
+    assert keyring.lookup(feedback.GITHUB_TOKEN) is None
+    assert dialog.token_row.get_text() == "bad"
+    assert dialog.save_button.get_sensitive()
 
 
 def test_dialog_with_saved_token_can_forget_it(keyring):

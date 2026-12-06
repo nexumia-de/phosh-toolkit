@@ -90,6 +90,14 @@ class ReportDialog(Adw.Dialog):
             "GitHub opens in the browser with everything filled in."))
         self.token_row = Adw.PasswordEntryRow(title="GitHub Token")
         self.token_row.connect("changed", lambda *_: self._update())
+        self.save_button = Gtk.Button(
+            icon_name="document-save-symbolic", valign=Gtk.Align.CENTER,
+            tooltip_text="Save Token")
+        self.save_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], ["Save Token"])
+        self.save_button.add_css_class("flat")
+        self.save_button.connect("clicked", lambda *_: self.save_token())
+        self.token_row.add_suffix(self.save_button)
         self.help_row = Adw.ActionRow(
             title="Create a Token", activatable=True,
             subtitle="Classic, with the “public_repo” scope")
@@ -149,6 +157,8 @@ class ReportDialog(Adw.Dialog):
         self.token_row.set_visible(not saved)
         self.help_row.set_visible(not saved)
         self.saved_row.set_visible(saved)
+        self.save_button.set_sensitive(
+            bool(self.token_row.get_text().strip()))
         direct = bool(self.token())
         complete = bool(report.title and report.text)
         self.send_button.set_visible(direct)
@@ -166,6 +176,29 @@ class ReportDialog(Adw.Dialog):
         self._update()
 
     # Actions
+
+    def save_token(self):
+        """Keep the typed token once GitHub accepts it, without sending
+        a report."""
+        token = self.token_row.get_text().strip()
+        if not token or self.saved_token():
+            return
+        self.banner.set_revealed(False)
+        self.save_button.set_sensitive(False)
+
+        def done(_, error):
+            if error is not None:
+                reason = getattr(error, "reason", github.FAILED)
+                log.warning("token not saved for %s: %s", self.repo, reason)
+                self.banner.set_title(_FAILED[reason])
+                self.banner.set_revealed(True)
+            else:
+                log.info("token saved for %s", self.repo)
+                self.keyring.store(GITHUB_TOKEN, token)
+                self.token_row.set_text("")
+            self._update()
+
+        tasks.run(github.check_token, done, self.client, token, self.api)
 
     def send(self):
         report, token = self.report(), self.token()

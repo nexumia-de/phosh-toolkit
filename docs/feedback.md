@@ -42,7 +42,10 @@ fails (wrong token, offline): the banner offers it and the text stays.
   made for[^gh-fine-grained], so it works only for that owner's members
   (for them a fine-grained token for the owner with **Issues: Read and
   write** works too). The token is stored only after GitHub accepted
-  it, and **Forget** removes it.
+  it, and **Forget** removes it. The save icon in the token row stores
+  a typed token at once without sending a report: GitHub is asked who
+  the token belongs to (`GET /user`), and the token is kept only when it
+  accepts it; otherwise the banner says why and nothing is stored.
 - A text too long for an address (GitHub serves about 8 KiB) is
   shortened in the form with a note; the full text is put on the
   clipboard to paste.
