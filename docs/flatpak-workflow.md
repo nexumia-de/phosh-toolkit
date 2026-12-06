@@ -191,8 +191,11 @@ the workflow also:
 - takes the declared screenshots from the built x86_64 Flatpak (phone
   and desktop size, light and dark) after the bundle step and uploads
   them as the artifact `<bundle>-screenshots`; this is also the smoke
-  test of the app in its runtime. A tag run fails if the metainfo lists
-  a screenshot that was not taken.
+  test of the app in its runtime. A pull request takes each shot only
+  once (phone, light; `release.py screenshots --quick`), which checks
+  the start and every shot's actions in a quarter of the time; release
+  pull requests (branch `release/…`), pushes and tags take all of them.
+  A tag run fails if the metainfo lists a screenshot that was not taken.
 - creates the GitHub Release of a tag with the metainfo `<release>` as
   its text and the screenshots as assets,
 - adds a development `<release>` with the pending changelog fragments to
@@ -226,7 +229,8 @@ Two channels reach the phone through the
 | Nightly | `<app id>.Devel`, e.g. "Cirro (Nightly)" | every push to the default branch | `nightly: true` |
 
 Pull requests build only the stable variant and keep their artifacts;
-nothing they build is published.
+nothing they build is published. A newer push to a pull request cancels
+the builds of the older one (the older run's `Flatpak OK` turns red).
 
 **Stable.** A pushed tag `v<version>` builds the stable variant and
 checks that the newest `<release>` in the installed metainfo has that

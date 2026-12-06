@@ -32,7 +32,8 @@ scripts/screenshot.sh -c dark -a app.about -o about.png -- flatpak run de.nexumi
 
 The screenshots that ship with a release are declared in the app's
 `release.toml` and taken by `scripts/release.py screenshots`, which calls
-this script for every shot, size and colour scheme; see
+this script for every shot, size and colour scheme (with `--quick`, used
+on pull requests, once per shot at phone size in light); see
 [releases](releases.md).
 
 For apps built with meson, run the built binary or `meson devenv`:

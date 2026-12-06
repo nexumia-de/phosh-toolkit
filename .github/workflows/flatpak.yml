@@ -253,6 +253,12 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ inputs.build-timeout-minutes }}
+    # A newer push to a pull request stops the builds of the older one;
+    # runs for a branch or a tag are never cancelled (they publish). The
+    # manifest keeps two calls of one workflow apart (the self-test).
+    concurrency:
+      group: flatpak-build-${{ github.workflow }}-${{ inputs.app-repository }}-${{ inputs.manifest }}-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.arch }}-${{ matrix.variant }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -492,6 +498,10 @@ jobs:
           RELEASE: ${{ steps.toolkit.outputs.release }}
           ROOT: ${{ steps.toolkit.outputs.root }}
           TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+          # A pull request takes each shot once (phone, light): the smoke
+          # test and every shot's actions, a quarter of the time. Release
+          # pull requests keep all of them, the owner reviews their artifact.
+          QUICK: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') }}
         run: |
           apt=(sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120)
           "${apt[@]}" install -y -q --no-install-recommends libgtk-4-bin dbus-daemon libglib2.0-bin
@@ -505,6 +515,9 @@ jobs:
           check=()
           if [[ $TAG == true ]]; then
             check=(--check-metainfo "build-dir/files/share/metainfo/$APP_ID.metainfo.xml")
+          fi
+          if [[ $QUICK == true ]]; then
+            check+=(--quick)
           fi
           python3 "$RELEASE" --root "$ROOT" screenshots --out screenshots "${check[@]}" \
             -- flatpak run "$APP_ID"
