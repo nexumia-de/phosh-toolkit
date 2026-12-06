@@ -298,3 +298,23 @@ def test_a_screenshot_that_keeps_failing_fails_the_build():
 
     with pytest.raises(subprocess.CalledProcessError):
         release.run_shot(["shot"], run=run)
+
+
+def test_quick_takes_each_shot_once(tmp_path, monkeypatch):
+    (tmp_path / "release.toml").write_text(
+        'metainfo = "m.xml"\n[[screenshots.shot]]\nname = "main"\ncaption = "Main"\n'
+        '[[screenshots.shot]]\nname = "other"\ncaption = "Other"\n')
+    config = release.Config(tmp_path)
+    monkeypatch.setattr(release, "run_shot", lambda args: 1)
+    out = tmp_path / "shots"
+    names = [p.name for p in release.take_screenshots(config, out, ["app"])]
+    assert len(names) == 8 and "other-desktop-dark.png" in names
+    quick = [p.name for p in release.take_screenshots(config, out, ["app"], quick=True)]
+    assert quick == ["main-phone-light.png", "other-phone-light.png"]
+
+
+def test_quick_cannot_check_the_metainfo(tmp_path):
+    (tmp_path / "release.toml").write_text(
+        'metainfo = "m.xml"\n[[screenshots.shot]]\nname = "main"\ncaption = "Main"\n')
+    assert release.main(["--root", str(tmp_path), "screenshots", "--out", str(tmp_path / "o"),
+                         "--quick", "--check-metainfo", "m.xml", "--", "app"]) == 1
