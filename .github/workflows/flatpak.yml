@@ -254,9 +254,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ inputs.build-timeout-minutes }}
     # A newer push to a pull request stops the builds of the older one;
-    # runs for a branch or a tag are never cancelled (they publish).
+    # runs for a branch or a tag are never cancelled (they publish). The
+    # manifest keeps two calls of one workflow apart (the self-test).
     concurrency:
-      group: flatpak-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.arch }}-${{ matrix.variant }}
+      group: flatpak-build-${{ github.workflow }}-${{ inputs.app-repository }}-${{ inputs.manifest }}-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.arch }}-${{ matrix.variant }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
