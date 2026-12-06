@@ -337,6 +337,8 @@ class ConnectionForm:
             return False
         except (tls.CertificateError, OSError) as e:
             self.cert_row.add_css_class("error")
+            # The toast is cut off at 360 px; the row shows the whole reason
+            self._refresh_certificate(f"Can't be used: {e}")
             self.toast(str(e))
             return False
         self.password.remove_css_class("error")

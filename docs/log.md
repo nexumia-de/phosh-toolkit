@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-06
+* **Fix**: [Shared code](shared-connection.md#mutual-tls-tls-http-certificate): `tls.load` answers "The certificate file could not be read. Export it again and try once more." instead of "Not a certificate file" when glib-networking refuses a file that starts like PKCS #12 (about one valid file in 256 is refused with GnuTLS's "Error in TAG", issue #69). Decided by the file's first bytes, not the error text: that text is translated and also comes for DER certificates, keys and other files, which keep "Not a certificate file". The connection form also shows the reason in the certificate row, since the toast is cut off at 360 px. The owner chose this message over own PKCS #12 parsing; glib-networking 2.90.1 still has the bug. Test `tests/lib/test_tls.py`.
 * **Update**: [Report a problem](feedback.md): the token row of the dialog has a save icon that checks the typed token with GitHub (`feedback_github.check_token`, `GET /user`) and keeps it in the keyring without sending a report; before, a token was only kept after a report was sent. A rejected token, or a classic token whose `X-OAuth-Scopes` lack `public_repo`/`repo` (it would pass `GET /user` but fail every report), shows the banner with its own text ("GitHub did not create the issue" was wrong there) and is not stored. 3 tests: the REST check, saving a good token, refusing a rejected one (nexumia-de/phosh-toolkit#86).
 
 ## 2026-12-05
