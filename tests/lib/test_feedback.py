@@ -25,7 +25,10 @@ PROBLEM = rp.Report(rp.PROBLEM, "Map stays empty", "It shows no tiles.",
 
 class FakeGitHub:
     """POST /repos/<repo>/issues: 201 with an html_url for the token
-    "good", 401 without it, 404 for any other repository."""
+    "good", 401 without it, 404 for any other repository. GET /user:
+    200 for "good" (a classic token with public_repo), "fine" (no scope
+    header, like a fine-grained token) and "read" (a classic token
+    without an issue scope), 401 otherwise."""
 
     def __init__(self):
         self.issues = []
@@ -34,6 +37,16 @@ class FakeGitHub:
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
+
+            def do_GET(self):
+                scopes = {"Bearer good": {"X-OAuth-Scopes": "public_repo"},
+                          "Bearer fine": {},
+                          "Bearer read": {"X-OAuth-Scopes": "read:user"}}
+                headers = scopes.get(self.headers.get("Authorization"))
+                if headers is None:
+                    return self._answer(401, {"message": "Bad credentials"})
+                self._answer(200 if self.path == "/user" else 404,
+                             {"login": "someone"}, headers)
 
             def do_POST(self):
                 data = json.loads(self.rfile.read(
@@ -47,9 +60,11 @@ class FakeGitHub:
                 self._answer(201, {"number": number, "html_url":
                                    f"https://github.com/{REPO}/issues/{number}"})
 
-            def _answer(self, status, data):
+            def _answer(self, status, data, headers=None):
                 body = json.dumps(data).encode()
                 self.send_response(status)
+                for name, value in (headers or {}).items():
+                    self.send_header(name, value)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -148,6 +163,17 @@ def test_create_issue_offline():
     assert raised.value.reason == github.OFFLINE
 
 
+def test_check_token_asks_for_the_user(fake_github):
+    client = http.Client("Test/1")
+    github.check_token(client, "good", api=fake_github.api)
+    github.check_token(client, "fine", api=fake_github.api)
+    for token in ("bad", "read"):
+        with pytest.raises(github.SendError) as raised:
+            github.check_token(client, token, api=fake_github.api)
+        assert raised.value.reason == github.NO_ACCESS
+    assert fake_github.issues == []
+
+
 # Dialog
 
 @pytest.fixture
@@ -205,6 +231,30 @@ def test_dialog_keeps_the_text_when_the_token_is_rejected(keyring, fake_github):
     assert dialog.issue_url is None
     assert dialog.report() == PROBLEM
     assert keyring.lookup(feedback.GITHUB_TOKEN) is None
+
+
+def test_dialog_saves_the_token_without_a_report(keyring, fake_github):
+    dialog = _dialog(keyring, fake_github.api, [])
+    assert not dialog.save_button.get_sensitive()
+    dialog.token_row.set_text("good")
+    assert dialog.save_button.get_sensitive()
+    dialog.save_token()
+    run_until(lambda: keyring.lookup(feedback.GITHUB_TOKEN) == "good")
+    assert dialog.saved_row.get_visible()
+    assert not dialog.token_row.get_visible()
+    assert dialog.token_row.get_text() == ""
+    assert fake_github.issues == []
+
+
+def test_dialog_does_not_save_a_rejected_token(keyring, fake_github):
+    dialog = _dialog(keyring, fake_github.api, [])
+    dialog.token_row.set_text("read")
+    dialog.save_token()
+    run_until(dialog.banner.get_revealed)
+    assert "public_repo" in dialog.banner.get_title()
+    assert keyring.lookup(feedback.GITHUB_TOKEN) is None
+    assert dialog.token_row.get_text() == "read"
+    assert dialog.save_button.get_sensitive()
 
 
 def test_dialog_with_saved_token_can_forget_it(keyring):

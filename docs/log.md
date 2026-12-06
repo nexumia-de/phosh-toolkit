@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-06
+* **Update**: [Report a problem](feedback.md): the token row of the dialog has a save icon that checks the typed token with GitHub (`feedback_github.check_token`, `GET /user`) and keeps it in the keyring without sending a report; before, a token was only kept after a report was sent. A rejected token, or a classic token whose `X-OAuth-Scopes` lack `public_repo`/`repo` (it would pass `GET /user` but fail every report), shows the banner with its own text ("GitHub did not create the issue" was wrong there) and is not stored. 3 tests: the REST check, saving a good token, refusing a rejected one (nexumia-de/phosh-toolkit#86).
+
 ## 2026-12-05
 * **Update**: [Shared code](shared-connection.md#used-by): Vestigia's row lists every module it imports: `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets` and `feedback` were already used but missing, so fixes to them would not have reached it; `tls` and `certificate` are added for the client certificate from nexumia-de/vestigia#53 on (issue nexumia-de/vestigia#51), with the pinned v0.8.1.
 
