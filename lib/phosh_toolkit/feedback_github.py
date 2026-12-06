@@ -11,6 +11,9 @@ NO_ACCESS = "no-access"      # token rejected, or it may not write issues
 OFFLINE = "offline"          # no connection to GitHub
 FAILED = "failed"            # anything else
 
+# Classic token scopes that may open issues in a public repository.
+ISSUE_SCOPES = {"public_repo", "repo"}
+
 
 class SendError(Exception):
     def __init__(self, reason, message):
@@ -34,8 +37,16 @@ def _call(client, token, method, url, body=None):
 
 def check_token(client, token, api=API):
     """Ask GitHub who the token belongs to; raises SendError when GitHub
-    does not accept it. Creates nothing."""
-    _call(client, token, "GET", f"{api}/user")
+    does not accept it, or when it is a classic token without a scope
+    that may open issues (GitHub lists a classic token's scopes in
+    X-OAuth-Scopes; fine-grained tokens have no such header). Creates
+    nothing."""
+    response = _call(client, token, "GET", f"{api}/user")
+    scopes = next((value for name, value in response.headers.items()
+                   if name.lower() == "x-oauth-scopes"), None)
+    if scopes is not None and not ISSUE_SCOPES & {
+            scope.strip() for scope in scopes.split(",")}:
+        raise SendError(NO_ACCESS, f"token scopes: {scopes or 'none'}")
 
 
 def create_issue(client, token, repo, title, body, labels, api=API):

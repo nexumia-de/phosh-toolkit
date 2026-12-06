@@ -26,6 +26,12 @@ _FAILED = {
     github.OFFLINE: "GitHub cannot be reached right now.",
     github.FAILED: "GitHub did not create the issue.",
 }
+_NOT_SAVED = {
+    github.NO_ACCESS: "GitHub did not accept the token. Check that it is "
+                      "valid and has the “public_repo” scope.",
+    github.OFFLINE: _FAILED[github.OFFLINE],
+    github.FAILED: "GitHub did not check the token.",
+}
 
 
 def launch(window, url):
@@ -190,7 +196,7 @@ class ReportDialog(Adw.Dialog):
             if error is not None:
                 reason = getattr(error, "reason", github.FAILED)
                 log.warning("token not saved for %s: %s", self.repo, reason)
-                self.banner.set_title(_FAILED[reason])
+                self.banner.set_title(_NOT_SAVED[reason])
                 self.banner.set_revealed(True)
             else:
                 log.info("token saved for %s", self.repo)
