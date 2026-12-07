@@ -25,8 +25,11 @@ class Keyring:
         self._memory = {}
         self._schema = None
 
+    def _test_mode(self):
+        return bool(self.memory_env) and os.environ.get(self.memory_env) == "memory"
+
     def _secret(self):
-        if self.memory_env and os.environ.get(self.memory_env) == "memory":
+        if self._test_mode():
             return None
         try:
             import gi
@@ -78,6 +81,14 @@ class Keyring:
             Secret.password_clear_sync(self._schema, {"kind": kind}, None)
         except Exception as e:
             log.warning("keyring: %s", e)
+
+    def session_only(self, kind):
+        """True when the secret of `kind` is only kept in memory because
+        libsecret or the keyring did not take it: it is gone when the app
+        quits, and the app should say so. After a restart, lookup() gives
+        what the keyring had before (an older value or None). False in the
+        test mode of `memory_env`, which stands for a working keyring."""
+        return kind in self._memory and not self._test_mode()
 
     def forget_memory(self):
         """Drop the secrets kept in memory (between tests)."""
