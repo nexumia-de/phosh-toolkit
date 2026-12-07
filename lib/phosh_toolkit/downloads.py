@@ -49,7 +49,9 @@ class Downloader:
     `notify(job)` is called **from a worker or the calling thread**
     with a copy of a job that changed (state DONE when it is complete;
     it has then left the queue), or with None when `allowed` or
-    `blocked` changed; apps pass it on with GLib.idle_add.
+    `blocked` changed; apps pass it on with GLib.idle_add at
+    priority=GLib.PRIORITY_DEFAULT (an idle source never runs while slow
+    frames keep the window redrawing, see tasks.py).
 
     Nothing runs before start() and while `allowed` is false: the app
     sets it from download_network.allowed() and again on every network
