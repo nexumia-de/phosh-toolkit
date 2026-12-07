@@ -85,8 +85,9 @@ class Keyring:
     def session_only(self, kind):
         """True when the secret of `kind` is only kept in memory because
         libsecret or the keyring did not take it: it is gone when the app
-        quits, and the app should say so. False in the test mode of
-        `memory_env`, which stands for a working keyring."""
+        quits, and the app should say so. After a restart, lookup() gives
+        what the keyring had before (an older value or None). False in the
+        test mode of `memory_env`, which stands for a working keyring."""
         return kind in self._memory and not self._test_mode()
 
     def forget_memory(self):
