@@ -289,7 +289,12 @@ the proxy login switched off everything worked (nexumia-de/phosh-toolkit#28).
   keyring (kind `proxy-cookies`); `http.Client.cookies` sends them only to
   that origin, also for the media proxy's upstream requests.
 - The connection form shows the login page when its check meets a proxy
-  login and checks again afterwards; `apply()` stores the cookies. It
+  login and checks again afterwards; `apply()` stores the cookies. The
+  page opens where the form is: as a subpage of the
+  `Adw.PreferencesDialog` the form's groups are in (the Connection page
+  of the preferences), otherwise on `window.nav` (the first-run page);
+  on `window.nav` it would open behind the dialog (#102, test
+  `test_proxy_login_opens_in_the_preferences_dialog`). It
   also owns the hosts: "Other Certificate Hosts" (an expander in the
   server group, shown while a certificate is chosen or saved) is filled
   from `account.certificate_hosts`, parsed with `parse_hosts()` (commas
