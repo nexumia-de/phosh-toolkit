@@ -51,6 +51,10 @@ class ConnectionForm:
       and passes them to proxy_login.make_page(); apply() writes them
       back. Apps pass the same list to proxy_login.sign_in().
 
+    A proxy's own login page is pushed where the form is: as a subpage
+    when the form's groups are in an Adw.PreferencesDialog, otherwise
+    onto `window.nav` (an Adw.NavigationView).
+
     Errors are shown under the group they concern (FormMessage), with the
     row marked, until the person edits a field; `server_message` is the
     Server group's line, for the app's own errors about the address.
@@ -429,16 +433,17 @@ class ConnectionForm:
         """Show the proxy's login page; afterwards check() again. False if
         it can't be shown."""
         server = remote or local
-        nav = getattr(self.window, "nav", None)
-        if nav is None or not proxy_login.available():
+        push_pop = self._page_stack()
+        if push_pop is None or not proxy_login.available():
             return False
+        push, pop = push_pop
 
         state = {"signed_in": False}
 
         def signed_in(cookies):
             state["signed_in"] = True
             self.proxy_cookies[origin(server)] = cookies
-            nav.pop()
+            pop()
             if not self.check(done):
                 done(None, None)
 
@@ -459,9 +464,22 @@ class ConnectionForm:
             lambda client, url, timeout: self.probe(client)(url, timeout),
             signed_in, self.trusted,
             certificate_hosts_extra=self.certificate_hosts())
-        nav.push(page)
+        push(page)
         handler = page.connect("notify::parent", left)
         return True
+
+    def _page_stack(self):
+        """(push, pop) for a page shown where the form is: the
+        Adw.PreferencesDialog's subpages when the form is in one (the
+        window's pages lie behind the dialog), else the window's `nav`.
+        None if there is neither."""
+        dialog = self.server.get_ancestor(Adw.PreferencesDialog)
+        if dialog is not None:
+            return dialog.push_subpage, dialog.pop_subpage
+        nav = getattr(self.window, "nav", None)
+        if nav is None:
+            return None
+        return nav.push, nav.pop
 
     def reachable_url(self, answers):
         """The address that answered, local preferred, after check()."""

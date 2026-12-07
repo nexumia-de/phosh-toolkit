@@ -201,6 +201,62 @@ def test_swiping_back_from_the_proxy_login_says_why(form, monkeypatch):
         window.destroy()
 
 
+def test_proxy_login_opens_in_the_preferences_dialog(form, monkeypatch):
+    """In the preferences the form is in an Adw.PreferencesDialog that
+    covers the window: the login page is the dialog's subpage, not a page
+    of the window behind it (nexumia-de/phosh-toolkit#102)."""
+    from phosh_toolkit import proxy_login
+    from phosh_toolkit.http import PROXY_LOGIN
+    logins, pages = [], []
+
+    def make_page(server, url, http, probe, signed_in, *a, **k):
+        logins.append(signed_in)
+        pages.append(Adw.NavigationPage(title="Login"))
+        return pages[-1]
+
+    monkeypatch.setattr(proxy_login, "available", lambda: True)
+    monkeypatch.setattr(proxy_login, "make_page", make_page)
+    behind = Adw.NavigationView()
+    behind.push(Adw.NavigationPage(title="Library", tag="library"))
+    form.window.nav = behind
+    page = Adw.PreferencesPage(title="Connection")
+    for group in form.groups:
+        page.add(group)
+    dialog = Adw.PreferencesDialog()
+    dialog.add(page)
+    window = Adw.Window(content=behind, default_width=360, default_height=720)
+    window.present()
+    dialog.present(window)
+    results = []
+    error = HttpError(PROXY_LOGIN, "login", url="https://cloud.example.org/login")
+
+    def login_shown():
+        login = pages[-1]
+        return login.get_ancestor(Adw.PreferencesDialog) is dialog \
+            and login.get_mapped()
+    try:
+        assert form._proxy_login(error, None, "https://cloud.example.org", "",
+                                 lambda *a: results.append(a))
+        run_until(login_shown)
+        assert behind.get_visible_page().get_tag() == "library"
+        # Signed in: the page goes and the form checks again.
+        logins[0]("proxy-session=ok")
+        run_until(lambda: results)
+        run_until(lambda: not login_shown())
+        # Back without signing in: done() and the reason in the form.
+        results.clear()
+        assert form._proxy_login(error, None, "https://cloud.example.org", "",
+                                 lambda *a: results.append(a))
+        run_until(login_shown)
+        dialog.pop_subpage()
+        run_until(lambda: results)
+        assert results == [(None, None)]
+        assert "own login" in form.server_message.text
+    finally:
+        dialog.force_close()
+        window.destroy()
+
+
 def test_proxy_basic_fields(tmp_path, monkeypatch, trust):
     """With proxy_basic the form asks for the proxy's user name and
     password when the proxy challenges, and keeps them in the keyring."""
