@@ -26,7 +26,9 @@ Not reproduced outside GitHub's runners, so the cause is not known.
   its `TimeoutError`. Workers inside `Soup.Session.send` mean requests
   to the stopped test server fill the pool of
   `phosh_toolkit.tasks`; an idle pool means the answer was delivered to
-  a window that is gone. Open a new issue with that stack.
+  a window that is gone, or (before the tag with nexumia-de/ephyra#21's
+  fix) that it waited behind redraws as an idle source. Open a new issue
+  with that stack.
 
 ## Own location on the phone (issue 22)
 
