@@ -55,7 +55,8 @@ def open_request(job, headers, cancellable=None):
     return connection.open_download(job.id, headers, cancellable)
 
 downloader = Downloader(root, open_request,
-                        notify=lambda job: GLib.idle_add(on_change, job),
+                        notify=lambda job: GLib.idle_add(
+                            on_change, job, priority=GLib.PRIORITY_DEFAULT),
                         workers=2, limit=settings.space_limit)
 downloader.start()
 downloader.set_allowed(download_network.allowed(
@@ -80,7 +81,9 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
   changed; state `done` means the file is complete and the job has
   left the queue, which is when the app writes its own index. `None`
   means `allowed` or `blocked` changed. Pass it on with
-  `GLib.idle_add`.
+  `GLib.idle_add(…, priority=GLib.PRIORITY_DEFAULT)`: at the default
+  idle priority it never runs while slow frames keep the window
+  redrawing (see `tasks` in [shared code](shared-connection.md#modules)).
 - **`set_allowed()`**: nothing is requested before the app called it
   with true, and the app calls it again on every network change
   (`network.Watcher` "changed", route resolved). Turning it off stops
