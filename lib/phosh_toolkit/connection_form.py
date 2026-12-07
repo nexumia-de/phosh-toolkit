@@ -4,13 +4,14 @@ the first-run setup page and the "Connection" page of the preferences."""
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from phosh_toolkit import network, proxy_login, route, tls
+from phosh_toolkit.form_message import FormMessage
 from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, PROXY_LOGIN, Client,
                                 HttpError, basic_auth, origin)
 from phosh_toolkit.router import probe_addresses
 
 
 def describe_error(error):
-    """One sentence for a toast."""
+    """The reason a connection failed, for the form's message line."""
     if isinstance(error, HttpError):
         if error.kind == CERTIFICATE_REQUIRED:
             return "The server asks for a client certificate. Choose yours above."
@@ -48,7 +49,12 @@ class ConnectionForm:
       client certificate to, e.g. an identity provider behind the same
       mutual TLS. The form edits them under "Other Certificate Hosts"
       and passes them to proxy_login.make_page(); apply() writes them
-      back. Apps pass the same list to proxy_login.sign_in()."""
+      back. Apps pass the same list to proxy_login.sign_in().
+
+    Errors are shown under the group they concern (FormMessage), with the
+    row marked, until the person edits a field; `server_message` is the
+    Server group's line, for the app's own errors about the address.
+    `toast` is ignored; it is accepted so older callers keep working."""
 
     def __init__(self, window, account, certificates, probe, user_agent, *,
                  server_description, home_description, toast=None,
@@ -57,8 +63,6 @@ class ConnectionForm:
         self.certificates = certificates
         self.probe = probe
         self.user_agent = user_agent
-        # Errors appear where the form is: the window or the preferences.
-        self.toast = toast or window.toast
         self.certificate_data = None     # newly chosen file
         self.has_certificate = account.certificate
         self.networks = list(account.home_networks)
@@ -119,6 +123,7 @@ class ConnectionForm:
         self.hosts.add_row(self.hosts_entry)
         self.hosts.set_expanded(bool(hosts))
         self.server.add(self.hosts)
+        self.server_message = FormMessage(self.server)
         self._remote_at_start = account.remote_url
 
         self.home = Adw.PreferencesGroup(title="Home Network",
@@ -136,6 +141,13 @@ class ConnectionForm:
                                       show_apply_button=True)
         self.add_named.connect("apply", self._on_add_named)
         self.home.add(self.add_named)
+        self.home_message = FormMessage(self.home)
+        self._rewriting = False
+        for entry in (self.remote, self.password, self.hosts_entry, self.local):
+            entry.connect("changed", self._on_edited)
+        if self.proxy is not None:
+            self.proxy_user.connect("changed", self._on_edited)
+            self.proxy_password.connect("changed", self._on_edited)
         self._refresh_certificate(account.certificate and certificates.describe())
         self._refresh_networks()
         self._current_ssids = network.current_ssids()
@@ -144,6 +156,23 @@ class ConnectionForm:
     @property
     def groups(self):
         return [self.server, self.home]
+
+    def clear_messages(self):
+        self.server_message.clear()
+        self.home_message.clear()
+
+    def _on_edited(self, *_):
+        if not self._rewriting:
+            self.clear_messages()
+
+    def _rewrite(self, row, text):
+        """Set a field's text from the form itself: not an edit that would
+        clear the messages."""
+        self._rewriting = True
+        try:
+            row.set_text(text)
+        finally:
+            self._rewriting = False
 
     # --- certificate ---------------------------------------------------
 
@@ -176,7 +205,7 @@ class ConnectionForm:
         try:
             data = file.load_bytes(None)[0].get_data()
         except GLib.Error as e:
-            self.toast(e.message)
+            self.server_message.show(e.message, self.cert_row)
             return
         self.choose_data(data, file.get_basename())
 
@@ -184,6 +213,7 @@ class ConnectionForm:
         """Use the certificate file `data` (also for tests)."""
         self.certificate_data = data
         self.cert_row.remove_css_class("error")
+        self.clear_messages()
         self._refresh_certificate(name)
         if self.password.get_visible():
             self.password.grab_focus()
@@ -192,6 +222,7 @@ class ConnectionForm:
         self.certificate_data = None
         self.has_certificate = False
         self.password.set_text("")
+        self.clear_messages()
         self._refresh_certificate()
 
     def certificate(self):
@@ -274,7 +305,7 @@ class ConnectionForm:
                 raise
             # Show what is used, e.g. with the added "https://".
             if url != text:
-                row.set_text(url)
+                self._rewrite(row, url)
             values.append(url)
         if not any(values):
             self.remote.add_css_class("error")
@@ -297,7 +328,7 @@ class ConnectionForm:
         account.remote_url, account.local_url = self.addresses()
         account.home_networks = list(self.networks)
         account.certificate_hosts = self.certificate_hosts()
-        self.hosts_entry.set_text(", ".join(account.certificate_hosts))
+        self._rewrite(self.hosts_entry, ", ".join(account.certificate_hosts))
         # The proxy's sessions and credentials go with their address.
         used = {origin(url) for url in (account.remote_url, account.local_url)
                 if url}
@@ -322,24 +353,24 @@ class ConnectionForm:
     def check(self, done):
         """Validate, load the certificate and ask the server(s).
         done(answers, http) on success (see router.probe_addresses), or
-        done(None, None) after an error shown as a toast. Returns False
+        done(None, None) after an error shown in the form. Returns False
         when nothing was sent."""
+        self.clear_messages()
         try:
             remote, local = self.addresses()
             certificate = self.certificate()
         except route.AddressError as e:
-            self.toast(str(e))
+            if self.local.has_css_class("error"):
+                self.home_message.show(str(e), self.local)
+            else:
+                self.server_message.show(str(e), self.remote)
             return False
         except tls.PasswordNeeded as e:
-            self.password.add_css_class("error")
             self.password.set_visible(True)
-            self.toast(str(e))
+            self.server_message.show(str(e), self.password)
             return False
         except (tls.CertificateError, OSError) as e:
-            self.cert_row.add_css_class("error")
-            # The toast is cut off at 360 px; the row shows the whole reason
-            self._refresh_certificate(f"Can't be used: {e}")
-            self.toast(str(e))
+            self.server_message.show(str(e), self.cert_row)
             return False
         self.password.remove_css_class("error")
         http = Client(self.user_agent)
@@ -359,9 +390,8 @@ class ConnectionForm:
             if getattr(error, "kind", None) == PROXY_LOGIN and error.wants_basic \
                     and self.proxy is not None:
                 self.proxy.set_expanded(True)
-                self.proxy_user.add_css_class("error")
-                self.proxy_password.add_css_class("error")
-                self.toast(describe_error(error))
+                self.server_message.show(describe_error(error), self.proxy,
+                                         self.proxy_user, self.proxy_password)
                 done(None, None)
                 return
             if getattr(error, "kind", None) == PROXY_LOGIN and \
@@ -369,14 +399,17 @@ class ConnectionForm:
                 return
             if error is not None:
                 if getattr(error, "kind", None) == CERTIFICATE_REQUIRED:
-                    self.cert_row.add_css_class("error")
-                self.toast(describe_error(error))
+                    self.server_message.show(describe_error(error), self.cert_row)
+                elif remote:
+                    self.server_message.show(describe_error(error), self.remote)
+                else:
+                    self.home_message.show(describe_error(error), self.local)
                 done(None, None)
                 return
             local_answer = answers.get(route.LOCAL)
             if isinstance(local_answer, HttpError) and route.REMOTE in answers:
-                self.toast("The local address does not answer from "
-                           "here; it is tried again at home")
+                self.home_message.note("The local address does not answer "
+                                       "from here; it is tried again at home.")
             done(answers, http)
 
         probe_addresses(self.probe(http), remote, local, probed)
@@ -403,7 +436,7 @@ class ConnectionForm:
             if not state["signed_in"] and page.get_parent() is None:
                 done(None, None)
 
-        self.toast(describe_error(error))
+        # The proxy's login page says itself what it is for.
         page = proxy_login.make_page(
             server, error.url or server, http,
             lambda client, url, timeout: self.probe(client)(url, timeout),

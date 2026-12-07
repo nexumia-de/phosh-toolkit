@@ -77,6 +77,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
 | `connection_form` | yes | `ConnectionForm`: server address, client certificate, home Wi-Fi groups |
+| `form_message` | yes | `FormMessage(group)`: the wrapping error or note line under a preferences group ([form messages](#form-messages)) |
 | `location` | yes (libportal) | `Location(distance_m)`: own location through the XDG location portal, signals `changed(latitude, longitude, accuracy)` and `failed(message)` ([own location](#own-location-location)) |
 | `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; `find()`, `newest()` without GTK ([What's New](#whats-new-release_notes)) |
 | `feedback`, `feedback_dialog`, `feedback_report`, `feedback_github` | dialog only | `install(app, repo=…, app_name=…, version=…)`: action `app.report-problem` with the Report a Problem dialog; `issue_url(repo, version)` for the About dialog; `feedback_dialog` is the dialog, `feedback_report` and `feedback_github` (no GTK) build the issue and send it ([feedback](feedback.md)) |
@@ -200,8 +201,8 @@ the server id check keeps safe.
   a photo or an empty file, which keep "Not a certificate file". A
   PKCS #12 file refused for another reason (damaged, no key in it) gets
   the same advice. When the form's check fails on the certificate, the
-  certificate row also shows "Can't be used: <reason>", as the toast is
-  cut off at 360 px (errors in the form in general: nexumia-de/ephyra#50).
+  reason is shown under the Server group and the certificate row is
+  marked ([form messages](#form-messages)).
   Tests `tests/lib/test_tls.py`, `test_connection_form.py`; checked with
   a real refused file. The owner chose this on 2026-12-05 instead of parsing
   PKCS #12 in the toolkit.
@@ -379,6 +380,39 @@ refused (`route.normalize`): it would be saved in the account file and
 shown in the form. `apply()` forgets the proxy's Basic credentials and
 session cookies of every origin that is no longer the remote or local
 address, also when the remote address is only cleared.
+
+## Form messages
+
+The form shows no toasts. A toast is one line: at 360 px "Could not
+connect to 127.0.0.1: C…" lost its reason, and the certificate and proxy
+explanations lost their instruction; it also went away while the person
+was still typing the fix (nexumia-de/ephyra#50). Instead `check()` puts
+the whole reason in a `FormMessage` under the group it concerns, a
+`GtkLabel` with `caption` and `error` that wraps (also inside long host
+names), and marks the row with `error`:
+
+| Error | Group | Row |
+|---|---|---|
+| No or invalid address, server does not answer | Server (Home Network if only the local address is set or wrong) | Server Address (Local Address) |
+| Certificate file unreadable or refused | Server | Client Certificate |
+| Certificate password needed or wrong | Server | Certificate Password |
+| Proxy asks for HTTP Basic | Server | Proxy Login and its two fields |
+
+The local address not answering while the remote one does is a note
+(`dim-label`, not an error) under Home Network. A message stays until
+the person edits a field of the form, chooses or removes a certificate,
+or checks again; the form's own rewrites (the normalized address, the
+host list in `apply()`) do not clear it. The line is announced to screen
+readers (a label that appears is not read out, a toast is) and scrolled
+into view, since the button that failed is below the groups and the
+Server group is often scrolled away on a phone. For the proxy's own
+login the form opens "Sign In to the Proxy" without a message. Apps put
+their own errors about the address (Ephyra: "That is a different
+server") into `form.server_message.show(text, form.remote)`, and can use
+`FormMessage` on their own forms, such as a sign-in page; toasts stay for
+short confirmations. The `toast` argument of `ConnectionForm` is ignored
+and only kept for older callers. Tests `tests/lib/test_connection_form.py`
+(messages, rows, clearing, the scroll into view).
 
 # Media proxy and player (`proxy`, `media`)
 

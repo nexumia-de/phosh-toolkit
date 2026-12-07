@@ -8,7 +8,7 @@ import pytest
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw  # noqa: E402
+from gi.repository import Adw, Gtk  # noqa: E402
 
 from phosh_toolkit import connection_form  # noqa: E402
 from phosh_toolkit.certificate import CertificateFile  # noqa: E402
@@ -55,7 +55,10 @@ def check(form):
 def test_address_is_normalized_and_required(form):
     assert not form.check(lambda *a: None)
     assert form.remote.has_css_class("error")
+    assert form.server_message.text == "Enter the server address"
     form.remote.set_text("media.example.org/")
+    # Editing the field takes the message and the mark away.
+    assert form.server_message.text == "" and not form.remote.has_css_class("error")
     assert form.addresses() == ("https://media.example.org", "")
     assert form.remote.get_text() == "https://media.example.org"
 
@@ -71,14 +74,17 @@ def test_certificate_is_asked_for_and_kept(form, mtls_server, pki):
     form.local.set_text("http://127.0.0.1:9")
     assert check(form) == (None, None)
     assert form.cert_row.has_css_class("error")
-    assert "client certificate" in form.toasts[-1]
+    assert form.server_message.text == (
+        "The server asks for a client certificate. Choose yours above.")
     form.choose_data((pki / "client.p12").read_bytes(), "client.p12")
     assert form.password.get_visible()
     form.password.set_text(P12_PASSWORD)
     answers, http = check(form)
     assert answers[REMOTE] == {"id": "server-a"}
     assert isinstance(answers[LOCAL], HttpError)
-    assert "tried again at home" in form.toasts[-1]
+    assert form.server_message.text == ""
+    assert "tried again at home" in form.home_message.text
+    assert not form.home_message.label.has_css_class("error")
     assert form.reachable_url(answers) == mtls_server.url
     assert form.answer(answers) == {"id": "server-a"}
     assert http.certificate is not None
@@ -96,6 +102,7 @@ def test_wrong_certificate_password(form, mtls_server, pki):
     form.password.set_text("nope")
     assert not form.check(lambda *a: None)
     assert form.password.has_css_class("error")
+    assert form.server_message.text
 
 
 @pytest.mark.skipif(
@@ -122,7 +129,6 @@ def test_proxy_login_from_the_form(form, pki):
         form.password.set_text(P12_PASSWORD)
         answers, http = check(form)
         assert answers[REMOTE] == {"id": "server-a"}
-        assert "own login" in form.toasts[0]
         assert http.cookies == {origin(server.url): "proxy-session=ok"}
         assert form.window.nav.get_visible_page() is setup
         form.apply(form.account)
@@ -193,8 +199,9 @@ def test_proxy_basic_fields(tmp_path, monkeypatch, trust):
         assert not form.proxy.get_expanded()
         form.remote.set_text(server.url)
         answers, http = check(form)
-        assert answers is None and "Proxy Login" in toasts[-1]
+        assert answers is None and "Proxy Login" in form.server_message.text
         assert form.proxy.get_expanded() and form.proxy_user.has_css_class("error")
+        assert form.proxy.has_css_class("error")
         form.proxy_user.set_text("phone")
         form.proxy_password.set_text("s3cret")
         answers, http = check(form)
@@ -237,13 +244,67 @@ def test_proxy_basic_fields(tmp_path, monkeypatch, trust):
         keyring.forget_memory()
 
 
-def test_certificate_error_is_shown_in_the_row(form):
-    # The toast is cut off at 360 px (phosh-toolkit issue #69)
+def test_certificate_error_is_shown_under_the_group(form):
+    # A toast is cut off at 360 px (phosh-toolkit issue #69, nexumia-de/ephyra#50)
     form.remote.set_text("https://media.example.org")
     form.choose_data(b"not a certificate", "photo.jpg")
     assert not form.check(lambda *a: None)
-    assert form.toasts[-1] == "Not a certificate file"
+    assert form.server_message.text == "Not a certificate file"
+    assert form.server_message.label.has_css_class("error")
     assert form.cert_row.has_css_class("error")
-    assert form.cert_row.get_subtitle() == "Can't be used: Not a certificate file"
     form.choose_data(b"-----BEGIN CERTIFICATE-----", "client.pem")
     assert form.cert_row.get_subtitle() == "client.pem"
+    assert form.server_message.text == ""
+    assert not form.cert_row.has_css_class("error")
+
+
+def test_connection_errors_stay_in_the_form(form):
+    """A server that does not answer: the whole reason under the Server
+    group, not in a one-line toast (nexumia-de/ephyra#50)."""
+    form.remote.set_text("http://127.0.0.1:9")
+    assert check(form) == (None, None)
+    assert form.toasts == []
+    message = form.server_message.text
+    assert message.startswith("Could not connect to 127.0.0.1")
+    assert form.remote.has_css_class("error")
+    label = form.server_message.label
+    assert label.get_wrap() and label.has_css_class("caption")
+    # Below the rows, in the Server group.
+    assert label.get_ancestor(Adw.PreferencesGroup) is form.server
+    # Only a local address: the message is about the Home Network.
+    form.remote.set_text("")
+    form.local.set_text("http://127.0.0.1:9")
+    assert check(form) == (None, None)
+    assert form.server_message.text == "" and form.home_message.text
+    assert form.local.has_css_class("error")
+
+
+def test_the_message_is_scrolled_into_view(form):
+    """The Connect button is below the groups; on a phone the Server group
+    is scrolled away when the message appears."""
+    page = Adw.PreferencesPage()
+    top = Adw.PreferencesGroup()
+    top.add(Adw.Bin(height_request=2000))
+    page.add(top)
+    for group in form.groups:
+        page.add(group)
+    bottom = Adw.PreferencesGroup()
+    bottom.add(Adw.Bin(height_request=2000))
+    page.add(bottom)
+    window = Adw.Window(content=page, default_width=360, default_height=720)
+    window.present()
+    viewport = form.server.get_ancestor(Gtk.Viewport)
+    adjustment = viewport.get_vadjustment()
+    run_until(lambda: adjustment.get_upper() > 4000)
+    adjustment.set_value(adjustment.get_upper())
+    form.server_message.show("The server asks for a client certificate.",
+                             form.cert_row)
+    label = form.server_message.label
+
+    def seen():
+        ok, bounds = label.compute_bounds(viewport)
+        return ok and 0 <= bounds.get_y() <= viewport.get_height()
+    try:
+        run_until(seen)
+    finally:
+        window.destroy()
