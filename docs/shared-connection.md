@@ -406,13 +406,23 @@ host list in `apply()`) do not clear it. The line is announced to screen
 readers (a label that appears is not read out, a toast is) and scrolled
 into view, since the button that failed is below the groups and the
 Server group is often scrolled away on a phone. For the proxy's own
-login the form opens "Sign In to the Proxy" without a message. Apps put
+login the form opens "Sign In to the Proxy" without a message; when the
+person goes back without signing in, the form says the proxy asks for its
+own login and calls `done(None, None)`, also when the app replaces its
+pages meanwhile (it waits until the page has no parent; `hidden` comes
+while the page is still in the view). When both addresses are set and
+the check fails, both rows are marked: both failed, or they are
+different servers.
+A first-run page that moves on after a successful `check()` hides the
+Home Network note with the form; it shows `form.home_message.text` on the
+next page itself (Ephyra and Nauta: the Sign In page). Apps put
 their own errors about the address (Ephyra: "That is a different
 server") into `form.server_message.show(text, form.remote)`, and can use
 `FormMessage` on their own forms, such as a sign-in page; toasts stay for
 short confirmations. The `toast` argument of `ConnectionForm` is ignored
 and only kept for older callers. Tests `tests/lib/test_connection_form.py`
-(messages, rows, clearing, the scroll into view).
+(messages, rows, clearing, the scroll into view, back from the proxy's
+login).
 
 # Media proxy and player (`proxy`, `media`)
 

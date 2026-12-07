@@ -161,6 +161,14 @@ class ConnectionForm:
         self.server_message.clear()
         self.home_message.clear()
 
+    def _address_message(self, text, local):
+        """An error about the remote address under Server, or about the
+        local one under Home Network."""
+        if local:
+            self.home_message.show(text, self.local)
+        else:
+            self.server_message.show(text, self.remote)
+
     def _on_edited(self, *_):
         if not self._rewriting:
             self.clear_messages()
@@ -360,10 +368,10 @@ class ConnectionForm:
             remote, local = self.addresses()
             certificate = self.certificate()
         except route.AddressError as e:
-            if self.local.has_css_class("error"):
-                self.home_message.show(str(e), self.local)
-            else:
-                self.server_message.show(str(e), self.remote)
+            # addresses() checks the remote row first and marks the one
+            # that failed; the local row may still carry a mark from apply().
+            self._address_message(str(e),
+                                  not self.remote.has_css_class("error"))
             return False
         except tls.PasswordNeeded as e:
             self.password.set_visible(True)
@@ -395,15 +403,17 @@ class ConnectionForm:
                 done(None, None)
                 return
             if getattr(error, "kind", None) == PROXY_LOGIN and \
-                    self._proxy_login(error, http, remote or local, done):
+                    self._proxy_login(error, http, remote, local, done):
                 return
             if error is not None:
                 if getattr(error, "kind", None) == CERTIFICATE_REQUIRED:
                     self.server_message.show(describe_error(error), self.cert_row)
-                elif remote:
-                    self.server_message.show(describe_error(error), self.remote)
+                elif remote and local:
+                    # Both failed, or they are different servers.
+                    self.server_message.show(describe_error(error),
+                                             self.remote, self.local)
                 else:
-                    self.home_message.show(describe_error(error), self.local)
+                    self._address_message(describe_error(error), not remote)
                 done(None, None)
                 return
             local_answer = answers.get(route.LOCAL)
@@ -415,9 +425,10 @@ class ConnectionForm:
         probe_addresses(self.probe(http), remote, local, probed)
         return True
 
-    def _proxy_login(self, error, http, server, done):
+    def _proxy_login(self, error, http, remote, local, done):
         """Show the proxy's login page; afterwards check() again. False if
         it can't be shown."""
+        server = remote or local
         nav = getattr(self.window, "nav", None)
         if nav is None or not proxy_login.available():
             return False
@@ -431,9 +442,15 @@ class ConnectionForm:
             if not self.check(done):
                 done(None, None)
 
-        def hidden(page):
-            # Swiped back without signing in.
-            if not state["signed_in"] and page.get_parent() is None:
+        def left(page, _):
+            # Popped or replaced: the view drops the page after its
+            # transition. ("hidden" comes while it is still in the view.)
+            if page.get_parent() is not None:
+                return
+            page.disconnect(handler)
+            if not state["signed_in"]:
+                # Back without signing in.
+                self._address_message(describe_error(error), not remote)
                 done(None, None)
 
         # The proxy's login page says itself what it is for.
@@ -442,8 +459,8 @@ class ConnectionForm:
             lambda client, url, timeout: self.probe(client)(url, timeout),
             signed_in, self.trusted,
             certificate_hosts_extra=self.certificate_hosts())
-        page.connect("hidden", hidden)
         nav.push(page)
+        handler = page.connect("notify::parent", left)
         return True
 
     def reachable_url(self, answers):

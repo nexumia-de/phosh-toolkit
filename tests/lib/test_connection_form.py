@@ -14,7 +14,7 @@ from phosh_toolkit import connection_form  # noqa: E402
 from phosh_toolkit.certificate import CertificateFile  # noqa: E402
 from phosh_toolkit.http import HttpError  # noqa: E402
 from phosh_toolkit.keyring import CERTIFICATE_PASSWORD, Keyring  # noqa: E402
-from phosh_toolkit.route import LOCAL, REMOTE  # noqa: E402
+from phosh_toolkit.route import LOCAL, REMOTE, AddressError  # noqa: E402
 from phosh_toolkit.testing import P12_PASSWORD, run_until  # noqa: E402
 
 
@@ -158,12 +158,47 @@ def test_proxy_login_gets_the_other_certificate_hosts(form, monkeypatch):
     assert form.hosts.get_visible()
     form.hosts_entry.set_text("Auth.Example.org, https://id.example.net/x auth.example.org")
     error = HttpError(PROXY_LOGIN, "login", url="https://cloud.example.org/login")
-    assert form._proxy_login(error, None, "https://cloud.example.org", lambda *a: None)
+    assert form._proxy_login(error, None, "https://cloud.example.org", "",
+                             lambda *a: None)
     assert calls[0]["certificate_hosts_extra"] == ["auth.example.org", "id.example.net"]
     form.remote.set_text("https://cloud.example.org")
     form.certificate_data = None
     form.apply(form.account)
     assert form.account.certificate_hosts == ["auth.example.org", "id.example.net"]
+
+
+def test_swiping_back_from_the_proxy_login_says_why(form, monkeypatch):
+    """Back from the proxy's login page without signing in: done() is
+    called and the form says why nothing was connected."""
+    from phosh_toolkit import proxy_login
+    from phosh_toolkit.http import PROXY_LOGIN
+    monkeypatch.setattr(proxy_login, "available", lambda: True)
+    monkeypatch.setattr(proxy_login, "make_page",
+                        lambda *a, **k: Adw.NavigationPage(title="Login"))
+    form.window.nav = Adw.NavigationView()
+    form.window.nav.push(Adw.NavigationPage(title="Setup", tag="setup"))
+    window = Adw.Window(content=form.window.nav)
+    window.present()
+    results = []
+    error = HttpError(PROXY_LOGIN, "login", url="https://cloud.example.org/login")
+    try:
+        assert form._proxy_login(error, None, "https://cloud.example.org", "",
+                                 lambda *a: results.append(a))
+        assert form.server_message.text == ""
+        run_until(lambda: form.window.nav.get_visible_page().get_title() == "Login")
+        form.window.nav.pop()
+        # done() lets the app make its Connect button sensitive again.
+        run_until(lambda: results)
+        assert results == [(None, None)]
+        assert "own login" in form.server_message.text
+        assert form.remote.has_css_class("error")
+        # The app replaces its pages while the login page is open.
+        assert form._proxy_login(error, None, "https://cloud.example.org", "",
+                                 lambda *a: results.append(a))
+        form.window.nav.replace([Adw.NavigationPage(title="Library")])
+        run_until(lambda: len(results) == 2)
+    finally:
+        window.destroy()
 
 
 def test_proxy_basic_fields(tmp_path, monkeypatch, trust):
@@ -258,6 +293,19 @@ def test_certificate_error_is_shown_under_the_group(form):
     assert not form.cert_row.has_css_class("error")
 
 
+def test_address_error_goes_under_the_group_of_its_row(form):
+    # apply() leaves a wrong local address marked without a message.
+    form.remote.set_text("https://media.example.org")
+    form.local.set_text("http://")
+    with pytest.raises(AddressError):
+        form.apply(form.account)
+    assert form.local.has_css_class("error")
+    form._rewrite(form.remote, "http://")
+    assert not form.check(lambda *a: None)
+    assert form.server_message.text and form.home_message.text == ""
+    assert form.remote.has_css_class("error")
+
+
 def test_connection_errors_stay_in_the_form(form):
     """A server that does not answer: the whole reason under the Server
     group, not in a one-line toast (nexumia-de/ephyra#50)."""
@@ -277,6 +325,12 @@ def test_connection_errors_stay_in_the_form(form):
     assert check(form) == (None, None)
     assert form.server_message.text == "" and form.home_message.text
     assert form.local.has_css_class("error")
+    # Both addresses: both rows are in question (both failed, or two
+    # different servers).
+    form.remote.set_text("http://127.0.0.1:9")
+    assert check(form) == (None, None)
+    assert form.server_message.text and form.home_message.text == ""
+    assert form.remote.has_css_class("error") and form.local.has_css_class("error")
 
 
 def test_the_message_is_scrolled_into_view(form):
