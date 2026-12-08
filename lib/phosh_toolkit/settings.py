@@ -20,7 +20,8 @@ def app_dir(kind, app):
 
 class JsonStore:
     """Loads and saves a dataclass `cls` as {"version": …, "account": …}.
-    Unknown keys are dropped; a broken file is kept as .bad and a fresh
+    Unknown keys are dropped; a broken file (not JSON, or JSON whose top
+    level or "account" is not an object) is kept as .bad and a fresh
     object returned. The file is readable by the user only (mode 600): it
     holds no secrets, but addresses and user names."""
 
@@ -40,12 +41,18 @@ class JsonStore:
         except FileNotFoundError:
             return self.cls()
         except (OSError, ValueError):
-            # Keep the broken file for a bug report and start over.
-            self.path.replace(self.path.with_suffix(".bad"))
-            return self.cls()
+            return self._start_over()
+        account = data.get("account", {}) if isinstance(data, dict) else None
+        if not isinstance(account, dict):
+            # Valid JSON, but not a file this class wrote ([], null, 1, …).
+            return self._start_over()
         known = self.cls.__dataclass_fields__
-        return self.cls(**{k: v for k, v in data.get("account", {}).items()
-                           if k in known})
+        return self.cls(**{k: v for k, v in account.items() if k in known})
+
+    def _start_over(self):
+        # Keep the broken file for a bug report and start over.
+        self.path.replace(self.path.with_suffix(".bad"))
+        return self.cls()
 
     def save(self, obj):
         self.path.parent.mkdir(parents=True, exist_ok=True)
