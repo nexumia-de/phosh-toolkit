@@ -101,6 +101,11 @@ on:
         required: false
         type: number
         default: 30
+      tag-prefix:
+        description: Prefix of the app's release tags, as in its release.toml. Change it only for one app of a repository with several (e.g. "emptio-v"); its nightly release is then "<prefix without the v>nightly" (e.g. "emptio-nightly").
+        required: false
+        type: string
+        default: v
       metadata:
         description: Glob of the files among which the Precheck job validates every *.metainfo.xml and *.desktop.
         required: false
@@ -432,15 +437,16 @@ jobs:
           exit $missing
 
       - name: Check release version
-        if: matrix.variant == 'stable' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: matrix.variant == 'stable' && github.event_name == 'push' && startsWith(github.ref, format('refs/tags/{0}', inputs.tag-prefix))
         env:
           APP_ID: ${{ steps.meta.outputs.app-id }}
+          PREFIX: ${{ inputs.tag-prefix }}
         run: |
           version=$(python3 -c '
           import sys, xml.etree.ElementTree as ET
           print(ET.parse(sys.argv[1]).find("releases/release").get("version"))' \
             "build-dir/files/share/metainfo/$APP_ID.metainfo.xml")
-          if [[ v$version != "$GITHUB_REF_NAME" ]]; then
+          if [[ $PREFIX$version != "$GITHUB_REF_NAME" ]]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match the newest metainfo release $version."
             exit 1
           fi
@@ -461,7 +467,7 @@ jobs:
       # A tag release carries the manifest for a Flathub submission: the
       # same build from this tag and commit (docs/flathub.md).
       - name: Flathub manifest
-        if: matrix.variant == 'stable' && matrix.arch == 'x86_64' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: matrix.variant == 'stable' && matrix.arch == 'x86_64' && github.event_name == 'push' && startsWith(github.ref, format('refs/tags/{0}', inputs.tag-prefix))
         env:
           APP_ID: ${{ steps.meta.outputs.app-id }}
           MANIFEST: ${{ steps.manifest.outputs.path }}
@@ -482,7 +488,7 @@ jobs:
           esac
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.variant == 'stable' && matrix.arch == 'x86_64' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: matrix.variant == 'stable' && matrix.arch == 'x86_64' && github.event_name == 'push' && startsWith(github.ref, format('refs/tags/{0}', inputs.tag-prefix))
         with:
           name: ${{ steps.meta.outputs.bundle }}-flathub
           path: flathub/*.json
@@ -497,7 +503,7 @@ jobs:
           APP_ID: ${{ steps.meta.outputs.app-id }}
           RELEASE: ${{ steps.toolkit.outputs.release }}
           ROOT: ${{ steps.toolkit.outputs.root }}
-          TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+          TAG: ${{ github.event_name == 'push' && startsWith(github.ref, format('refs/tags/{0}', inputs.tag-prefix)) }}
           # A pull request takes each shot once (phone, light): the smoke
           # test and every shot's actions, a quarter of the time. Release
           # pull requests keep all of them, the owner reviews their artifact.
@@ -542,7 +548,7 @@ jobs:
   release:
     name: Release bundles
     needs: build
-    if: inputs.release && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: inputs.release && github.event_name == 'push' && startsWith(github.ref, format('refs/tags/{0}', inputs.tag-prefix))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -572,24 +578,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          PREFIX: ${{ inputs.tag-prefix }}
           CONFIG: ${{ inputs.release-config }}
         run: |
           shopt -s nullglob
           files=(bundles/*.flatpak bundles/*.png bundles/*.json)
+          # The version without the tag prefix, which may itself hold a
+          # "-" (emptio-v0.1.0).
+          version=${TAG#"$PREFIX"}
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
           else
-            # A tag with a suffix (v1.0.0-rc.1) becomes a pre-release,
+            # A version with a suffix (v1.0.0-rc.1) becomes a pre-release,
             # which phosh-apps does not publish.
             pre=()
-            if [[ $TAG == *-* ]]; then pre=(--prerelease); fi
+            if [[ $version == *-* ]]; then pre=(--prerelease); fi
             # The notes are the metainfo <release>, as in GNOME Software;
             # GitHub's generated notes for pre-releases and apps without
             # release.toml.
             notes=(--generate-notes)
-            if [[ -f $CONFIG && $TAG != *-* ]]; then
+            if [[ -f $CONFIG && $version != *-* ]]; then
               python3 .phosh-toolkit/scripts/release.py --root "$(dirname "$CONFIG")" \
-                notes "${TAG#v}" > "$RUNNER_TEMP/notes.md"
+                notes "$version" > "$RUNNER_TEMP/notes.md"
               notes=(--notes-file "$RUNNER_TEMP/notes.md")
             fi
             gh release create "$TAG" "${files[@]}" --verify-tag \
@@ -610,7 +620,7 @@ jobs:
     # by the check below. No cancel-in-progress: a stale run arriving
     # later would cancel the upload of the current one.
     concurrency:
-      group: nightly-publish
+      group: nightly-publish-${{ inputs.tag-prefix }}
       cancel-in-progress: false
     outputs:
       published: ${{ steps.publish.outputs.published }}
@@ -627,7 +637,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
+          PREFIX: ${{ inputs.tag-prefix }}
         run: |
+          # "nightly", or "<prefix>nightly" for one app of several in a
+          # repository (tag prefix "emptio-v": "emptio-nightly"), which is
+          # where phosh-apps looks for it.
+          nightly=${PREFIX%v}nightly
           head=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)
           if [[ $head != "$GITHUB_SHA" ]]; then
             echo "::notice::$BRANCH moved on to ${head::7}; its own run publishes it."
@@ -636,21 +651,23 @@ jobs:
           fi
           notes="Nightly build of $BRANCH · ${GITHUB_SHA::7} ($GITHUB_SERVER_URL/$GH_REPO/commit/$GITHUB_SHA). Replaced by every push to $BRANCH."
           files=(bundles/*.flatpak)
-          if gh release view nightly >/dev/null 2>&1; then
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" \
+          title=Nightly
+          if [[ $nightly != nightly ]]; then title="Nightly (${PREFIX%-v})"; fi
+          if gh release view "$nightly" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$nightly" \
               -f sha="$GITHUB_SHA" -F force=true >/dev/null
-            gh release upload nightly "${files[@]}" --clobber
+            gh release upload "$nightly" "${files[@]}" --clobber
             # Drop bundles this build no longer produces (e.g. after an
             # app id rename), so phosh-apps does not publish them.
             keep=$(printf '%s\n' "${files[@]##*/}")
-            gh release view nightly --json assets -q '.assets[].name' |
+            gh release view "$nightly" --json assets -q '.assets[].name' |
               grep -vxF "$keep" | while read -r old; do
-                gh release delete-asset nightly "$old" --yes
+                gh release delete-asset "$nightly" "$old" --yes
               done
-            gh release edit nightly --notes "$notes"
+            gh release edit "$nightly" --notes "$notes"
           else
-            gh release create nightly "${files[@]}" --target "$GITHUB_SHA" \
-              --prerelease --title "Nightly" --notes "$notes"
+            gh release create "$nightly" "${files[@]}" --target "$GITHUB_SHA" \
+              --prerelease --title "$title" --notes "$notes"
           fi
           echo "published=true" >> "$GITHUB_OUTPUT"
 

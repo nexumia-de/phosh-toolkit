@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-11
+* **Update**: [Flatpak workflow](flatpak-workflow.md#release-channels): new input `tag-prefix` (default `v`) of the reusable `flatpak.yml`, for one app of a repository with several or with own `v*` tags. Tags `<prefix><version>` feed the stable channel (version check, release notes and the pre-release test use the version after the prefix, so the `-` in `ludus-v0.1.0` no longer makes a pre-release), the nightly app goes to the pre-release `<prefix without v>nightly`, which phosh-apps already reads for `owner/repo <prefix>v*` lines, and the nightly concurrency group is per prefix. Until now only tags starting with `v` attached bundles, so such a repository needed its own build and upload steps. Checked with actionlint on the workflow; the release path first runs for Ludus in suitably/LocalGameGalaxy. [Releases](releases.md#several-apps-in-one-repository) and [toolkit usage](toolkit-usage.md) name the input.
+
 ## 2026-12-08
 * **Fix**: [Shared code](shared-connection.md#used-by): `settings.JsonStore.load()` treats valid JSON of the wrong shape like a parse error: a top level that is not an object (`[]`, `null`, `1`) or an `account` that is not one is moved to `<name>.bad` and a fresh object returned. Before, it raised `AttributeError`, so a hand-edited file stopped Taberna (map position, read at window creation) and the other apps from starting until the user deleted it. Taberna's row in "Used by" now lists `settings`. Test `test_json_that_is_not_an_object_is_kept` (6 cases, all failed without the fix) (nexumia-de/phosh-toolkit#78).
 
