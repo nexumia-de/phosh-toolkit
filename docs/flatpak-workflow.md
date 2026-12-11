@@ -258,6 +258,19 @@ cancel the current upload), and a run whose commit is no longer the
 branch head publishes nothing, so two quick pushes cannot end with the
 older build in the release.
 
+**One app of several in a repository** (input `tag-prefix`, default
+`v`). A repository whose own releases use `v*` tags, or that holds
+several apps, gives the app the prefix of its `release.toml`
+([releases](releases.md#several-apps-in-one-repository)), e.g.
+`tag-prefix: ludus-v`: the stable channel is then fed by tags
+`ludus-v<version>` (the caller triggers on `tags: ['ludus-v*']`), the
+version check and the release notes use the version after the prefix,
+and the nightly app goes to the pre-release `ludus-nightly` (the prefix
+without its `v`), which is where phosh-apps looks for an
+`owner/repo ludus-v*` line. A version with a suffix
+(`ludus-v1.0.0-rc.1`) is a pre-release; the `-` inside the prefix is
+not.
+
 The caller must grant `permissions: { contents: write }` to the job.
 With `publish-repo` and the secret `PUBLISH_TOKEN`, *Notify the publish
 repository* sends `repository_dispatch` `app-updated` after either
