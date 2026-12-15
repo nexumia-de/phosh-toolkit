@@ -50,6 +50,7 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 | [Mirage](https://github.com/nexumia-de/mirage) (Location Simulator) | `settings`, `style`, `location` and `flatpak/libshumate.yml`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) |
 | [Taberna](https://github.com/nexumia-de/taberna) (Good Places) | `settings` (its settings file); `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`), `release_notes`, from nexumia-de/taberna#50 on; `style` with the style row (nexumia-de/taberna#9), `location` and `flatpak/libshumate.yml` with the map (milestone M1) |
 | [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on |
+| [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on |
 
 A change to a module is adopted in every app listed for it, in the same
 task (`AGENTS.md`, "Shared code"). Keep this table current.
