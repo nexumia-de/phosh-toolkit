@@ -246,9 +246,11 @@ merge, then `git tag v0.2.0 && git push origin v0.2.0` on that commit.
 stable one (`flatpak-builder --show-manifest`, written to
 `nightly-manifest.json` next to it): the app id gets the suffix `.Devel`
 and the app module (the last one) gets
-`-Dprofile=development -Dbuild_label=<branch> · <commit>`. The app's
-meson must therefore define both options and use them for its app id,
-desktop file, metainfo, icon and About dialog (GNOME convention; see
+`-Dprofile=development -Dbuild_label=<branch> · <commit>`, and the same
+values go to the module's build environment as `PROFILE=development` and
+`FLATPAK_BUILD_LABEL=<branch> · <commit>` (`build-options: env`). A meson
+app defines both options and uses them for its app id, desktop file,
+metainfo, icon and About dialog (GNOME convention; see
 Cirro's `meson_options.txt`). The job *Publish nightly* attaches
 `<app id>.Devel-<arch>.flatpak` and its source bundle to the
 pre-release `nightly`, moves its tag to the commit and deletes assets
@@ -257,6 +259,32 @@ group `nightly-publish`, no `cancel-in-progress`, so a stale run cannot
 cancel the current upload), and a run whose commit is no longer the
 branch head publishes nothing, so two quick pushes cannot end with the
 older build in the release.
+
+**Apps without meson** (`buildsystem: simple`, e.g. a Python app).
+`config-opts` mean nothing there, so the app uses the environment and
+the app id instead; the stable manifest keeps working unchanged:
+
+- Name the source files after the stable app id and install them under
+  `${FLATPAK_ID}`, which is `<app id>.Devel` in the nightly build. When
+  `${PROFILE:-}` is `development`, first `sed` the stable id to
+  `$FLATPAK_ID` in the desktop file (`Icon=`) and the metainfo (`<id>`,
+  `<launchable>`) and append " (Nightly)" to their names. The files in
+  the repository stay as they are, so `release.py devel` and the
+  screenshots find them. Working example:
+  [`examples/de.nexumia.PhoshDemo.yml`](../examples/de.nexumia.PhoshDemo.yml).
+- At run time the app takes its id from `FLATPAK_ID` (Flatpak sets it in
+  the sandbox; fall back to the stable id outside it) and calls itself
+  the nightly app when the id ends in `.Devel`: `devel` style class on
+  the window, label in the About dialog.
+- The label does not exist at run time unless the build writes it: in
+  the `development` branch install
+  `${FLATPAK_DEST}/share/${FLATPAK_ID}/build-label` from
+  `$FLATPAK_BUILD_LABEL` and let the app read that file if present.
+
+The nightly build itself cannot run on a pull request, so the example's
+build commands were checked by running them locally with and without
+`PROFILE`; the first real nightly run is a push to the default branch of
+an app using the pattern ([decision](decisions/release-channels.md)).
 
 **One app of several in a repository** (input `tag-prefix`, default
 `v`). A repository whose own releases use `v*` tags, or that holds

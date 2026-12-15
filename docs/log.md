@@ -1,6 +1,9 @@
 # Directory Update Log
 
 ## 2026-12-15
+* **Update**: [Flatpak workflow](flatpak-workflow.md#release-channels): the nightly build also gives the app module the build environment `PROFILE=development` and `FLATPAK_BUILD_LABEL=<branch> · <commit>` (`build-options: env`), next to the meson `-D` options, so apps with `buildsystem: simple` can have an `<app id>.Devel` variant. New paragraph "Apps without meson" with the convention (files named after `${FLATPAK_ID}`, ids swapped by `sed` when `PROFILE=development`, run time id from `FLATPAK_ID`, label file); `examples/` follows it. [App repository](app-repository.md) and the [release channels decision](decisions/release-channels.md) no longer say meson only. Nothing built here: the build commands were run locally in both modes and the manifest edit was checked on a sample; only a push to the default branch runs the nightly job (nexumia-de/phosh-toolkit#109, nexumia-de/reperio#26).
+
+## 2026-12-15
 * **Update**: [Shared code](shared-connection.md#used-by): Reperio uses `http` (with `redirects`).
 
 ## 2026-12-11
