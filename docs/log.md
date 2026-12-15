@@ -5,6 +5,7 @@
 
 ## 2026-12-15
 * **Update**: [Shared code](shared-connection.md#used-by): Reperio uses `http` (with `redirects`).
+* **Update**: [Shared code](shared-connection.md#used-by): Reperio uses `keyring` (nexumia-de/reperio#27).
 
 ## 2026-12-11
 * **Update**: [Flatpak workflow](flatpak-workflow.md#release-channels): new input `tag-prefix` (default `v`) of the reusable `flatpak.yml`, for one app of a repository with several or with own `v*` tags. Tags `<prefix><version>` feed the stable channel (version check, release notes and the pre-release test use the version after the prefix, so the `-` in `ludus-v0.1.0` no longer makes a pre-release), the nightly app goes to the pre-release `<prefix without v>nightly`, which phosh-apps already reads for `owner/repo <prefix>v*` lines, and the nightly concurrency group is per prefix. Until now only tags starting with `v` attached bundles, so such a repository needed its own build and upload steps. Checked with actionlint on the workflow; the release path first runs for Ludus in suitably/LocalGameGalaxy. [Releases](releases.md#several-apps-in-one-repository) and [toolkit usage](toolkit-usage.md) name the input.
