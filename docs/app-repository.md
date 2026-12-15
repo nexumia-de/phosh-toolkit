@@ -102,7 +102,9 @@ app repo (tag v*, push to main)            nexumia-de/phosh-apps
    Trigger it on `push` to `main` and on tags `v*` (see the
    [Flatpak workflow](flatpak-workflow.md#release-channels)); with
    `nightly: true` the app's meson needs the options `profile` and
-   `build_label`.
+   `build_label`; an app without meson reads `PROFILE`, `FLATPAK_ID` and
+   `FLATPAK_BUILD_LABEL` instead ([apps without
+   meson](flatpak-workflow.md#release-channels)).
 2. Push the first tag `v<version>`, then add `owner/repo` to `apps.txt`
    in phosh-apps (an app without a stable release fails the publish run).
 

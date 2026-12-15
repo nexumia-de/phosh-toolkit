@@ -34,8 +34,9 @@
 #   bundles to the GitHub Release of that tag.
 # - Nightly, with "nightly: true": every push to the default branch
 #   also builds the app id <app id>.Devel with -Dprofile=development and
-#   -Dbuild_label="<branch> · <commit>" and attaches it to the
-#   pre-release "nightly".
+#   -Dbuild_label="<branch> · <commit>" (meson) and the build environment
+#   PROFILE=development and FLATPAK_BUILD_LABEL (any build system) and
+#   attaches it to the pre-release "nightly".
 #
 # With a release.toml (docs/releases.md in phosh-toolkit):
 # - The x86_64 stable build takes the screenshots it lists from the built
@@ -317,8 +318,11 @@ jobs:
             exit 0
           fi
           # Nightly: app id <app id>.Devel; the app module (the last one)
-          # gets -Dprofile=development and -Dbuild_label. Written next to
-          # the manifest so relative source paths still resolve.
+          # gets -Dprofile=development and -Dbuild_label (meson apps) and
+          # the build environment PROFILE=development and
+          # FLATPAK_BUILD_LABEL (apps with buildsystem: simple, which
+          # ignore config-opts). Written next to the manifest so relative
+          # source paths still resolve.
           out=$(dirname "$MANIFEST")/nightly-manifest.json
           flatpak-builder --show-manifest "$MANIFEST" | python3 -c '
           import json, sys
@@ -327,6 +331,8 @@ jobs:
           m[key] += ".Devel"
           m["modules"][-1].setdefault("config-opts", []).extend(
               ["-Dprofile=development", "-Dbuild_label=" + sys.argv[1]])
+          m["modules"][-1].setdefault("build-options", {}).setdefault("env", {}).update(
+              {"PROFILE": "development", "FLATPAK_BUILD_LABEL": sys.argv[1]})
           json.dump(m, sys.stdout, indent=2, ensure_ascii=False)' "$BRANCH · ${GITHUB_SHA::7}" > "$out"
           echo "path=$out" >> "$GITHUB_OUTPUT"
 

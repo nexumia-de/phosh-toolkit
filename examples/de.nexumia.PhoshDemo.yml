@@ -26,9 +26,20 @@ modules:
     buildsystem: simple
     build-commands:
       - install -Dm755 adw-demo.py ${FLATPAK_DEST}/bin/phosh-demo
-      - install -Dm644 ${FLATPAK_ID}.desktop -t ${FLATPAK_DEST}/share/applications
-      - install -Dm644 ${FLATPAK_ID}.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo
-      - install -Dm644 ${FLATPAK_ID}.svg -t ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps
+      # Files are named after the stable app id. In the nightly build the
+      # workflow sets FLATPAK_ID to <app id>.Devel and PROFILE=development
+      # (docs/flatpak-workflow.md, "Apps without meson"): rename the files,
+      # swap the id inside them and mark the name.
+      - |
+        stable=de.nexumia.PhoshDemo
+        if [ "${PROFILE:-}" = development ]; then
+          sed -i -e "s/$stable/$FLATPAK_ID/g" -e '/^Name=/s/$/ (Nightly)/' $stable.desktop
+          sed -i -e "s/$stable/$FLATPAK_ID/g" -e '0,/<\/name>/s// (Nightly)<\/name>/' $stable.metainfo.xml
+          install -Dm644 /dev/stdin ${FLATPAK_DEST}/share/${FLATPAK_ID}/build-label <<<"$FLATPAK_BUILD_LABEL"
+        fi
+        install -Dm644 $stable.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
+        install -Dm644 $stable.metainfo.xml ${FLATPAK_DEST}/share/metainfo/${FLATPAK_ID}.metainfo.xml
+        install -Dm644 $stable.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
     sources:
       - type: file
         path: adw-demo.py
