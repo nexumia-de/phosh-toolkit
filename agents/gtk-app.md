@@ -63,8 +63,8 @@ Full guideline and review checklist: [design](../docs/design.md).
   state page leads with one headline state; one kind of row per boxed
   list; settings and the account (Sign Out) in an
   `AdwPreferencesDialog`; problems in an `AdwBanner`, never in a row
-  value; no internal names in primary UI; no trailing period on single
-  sentences; "Sign In / Sign Out".
+  value; no internal names in primary UI; no trailing period on
+  single-sentence texts; "Sign In / Sign Out".
 
 ## Metadata
 

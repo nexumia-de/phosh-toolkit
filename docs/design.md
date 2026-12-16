@@ -234,9 +234,11 @@ Which information goes where on a page. Each rule is checkable on a
   writing style.[^hig-writing]
 - **P9 Account row.** The account is one row in Preferences: username
   as title, server as subtitle, an avatar icon, a destructive "Sign
-  Out" suffix button confirmed in an `AdwAlertDialog`. All apps say
-  "Sign In / Sign Out", never "Log In / Log Out". *Why:* one place and
-  one word for the same thing in every app.[^hig-dialogs][^hig-writing]
+  Out" suffix button confirmed in an `AdwAlertDialog`: signing out
+  drops the session and keys, so a toast cannot undo it (the rule 6
+  exception). All apps say "Sign In / Sign Out", never "Log In / Log
+  Out". *Why:* one place and one word for the same thing in every
+  app.[^hig-dialogs][^hig-writing]
 - **P10 Order by importance or task.** Lists follow importance or the
   order people use things (Locate, Ring, Lock), never code or
   alphabetical sort order. *Why:* the first row is the one most
@@ -245,7 +247,7 @@ Which information goes where on a page. Each rule is checkable on a
   (working, starting, failing, empty, each setting that changes text)
   at 360×720 ([screenshot testing](screenshot-testing.md)). A value
   that collapses to "…" fails the review. *Why:* states nobody looked
-  at are where the layout breaks.
+  at are where the layout breaks. (Project rule, from the Reperio review.)
 
 # Version notes
 
