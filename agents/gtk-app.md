@@ -59,6 +59,12 @@ Full guideline and review checklist: [design](../docs/design.md).
   label. Empty/error/offline states: `AdwStatusPage`, `AdwToast`,
   `AdwBanner`. Header capitalisation for titles and buttons, sentence
   capitalisation for descriptions.
+- Page composition ([design](../docs/design.md#page-composition)): a
+  state page leads with one headline state; one kind of row per boxed
+  list; settings and the account (Sign Out) in an
+  `AdwPreferencesDialog`; problems in an `AdwBanner`, never in a row
+  value; no internal names in primary UI; no trailing period on
+  single-sentence texts; "Sign In / Sign Out".
 
 ## Metadata
 
