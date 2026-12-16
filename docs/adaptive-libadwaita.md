@@ -172,6 +172,10 @@ is covered by [visual design](design.md).
     - Buttons in bottom bars: normal buttons, at least 44 px high
       (`min-height` in the app's CSS); not `pill`, which crashed the
       screenshot server ([screenshot testing](screenshot-testing.md)).
+    - A page without a frequent action (a state page) has no bottom
+      bar; account actions such as Sign Out live in the preferences
+      ([design P3, P9](design.md#page-composition)), not at the end of
+      the main page.
 11. **Touch targets and gestures.**
     - Targets at least 44 × 44 px (WCAG 2.5.5[^wcag-target]; Apple
       44 pt, Material 48 dp): whole rows activatable, standalone icon
