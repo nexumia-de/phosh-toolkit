@@ -33,8 +33,9 @@ Commands:
     release.py tag VERSION                 the release's tag, <tag-prefix><version>
     release.py devel --suffix S            add a development <release> with the
                                            pending fragments (nightly builds)
-    release.py screenshots --out DIR [--check-metainfo FILE] -- COMMAND...
-                                           take every screenshot of every shot
+    release.py screenshots --out DIR [--quick] [--check-metainfo FILE] -- COMMAND...
+                                           take every screenshot of every shot;
+                                           --quick: each shot once (phone, light)
     release.py flathub-manifest MANIFEST_JSON --url URL --tag TAG --commit SHA
                                            the manifest for a Flathub submission
                                            (needs no release.toml; exit code 3
@@ -297,25 +298,33 @@ def shot_file(shot, size, scheme):
     return f"{shot['name']}-{size}-{scheme}.png"
 
 
-def take_screenshots(config, out, command):
+def variants(quick=False):
+    """The (size, scheme) pairs every shot is taken in. Quick: only the
+    first one, enough to see that the app starts and every shot's actions
+    work (pull requests, docs/flatpak-workflow.md)."""
+    pairs = [(size, scheme) for size in SIZES for scheme in SCHEMES]
+    return pairs[:1] if quick else pairs
+
+
+def take_screenshots(config, out, command, quick=False):
     out.mkdir(parents=True, exist_ok=True)
     taken = []
     for shot in config.shots:
-        for size, (width, height, scale) in SIZES.items():
-            for scheme in SCHEMES:
-                path = out / shot_file(shot, size, scheme)
-                args = [str(SCREENSHOT_SH), "-o", str(path), "-W", str(width),
-                        "-H", str(height), "-s", str(scale), "-c", scheme,
-                        "-d", str(shot.get("delay", config.shot_delay))]
-                for key, value in config.shot_env.items():
-                    args += ["-e", f"{key}={value}"]
-                for path_ in config.shot_expose:
-                    args += ["-F", path_]
-                for action in shot.get("actions", []):
-                    args += ["-a", action]
-                print(f"{path.name}: {shot['caption']}", flush=True)
-                run_shot(args + ["--"] + command)
-                taken.append(path)
+        for size, scheme in variants(quick):
+            width, height, scale = SIZES[size]
+            path = out / shot_file(shot, size, scheme)
+            args = [str(SCREENSHOT_SH), "-o", str(path), "-W", str(width),
+                    "-H", str(height), "-s", str(scale), "-c", scheme,
+                    "-d", str(shot.get("delay", config.shot_delay))]
+            for key, value in config.shot_env.items():
+                args += ["-e", f"{key}={value}"]
+            for path_ in config.shot_expose:
+                args += ["-F", path_]
+            for action in shot.get("actions", []):
+                args += ["-a", action]
+            print(f"{path.name}: {shot['caption']}", flush=True)
+            run_shot(args + ["--"] + command)
+            taken.append(path)
     return taken
 
 
@@ -453,7 +462,9 @@ def cmd_screenshots(config, args):
         print("release.toml lists no screenshots.", file=sys.stderr)
         return 0
     out = Path(args.out)
-    take_screenshots(config, out, args.command)
+    if args.quick and args.check_metainfo:
+        raise ReleaseError("--check-metainfo needs every screenshot: leave out --quick")
+    take_screenshots(config, out, args.command, quick=args.quick)
     if args.check_metainfo:
         check_listed(Path(args.check_metainfo).read_text(encoding="utf-8"), out)
     return 0
@@ -502,6 +513,8 @@ def main(argv=None):
     p.set_defaults(func=cmd_devel)
     p = sub.add_parser("screenshots")
     p.add_argument("--out", required=True)
+    p.add_argument("--quick", action="store_true",
+                   help="each shot once, at the first size and colour scheme")
     p.add_argument("--check-metainfo")
     p.add_argument("command", nargs="+")
     p.set_defaults(func=cmd_screenshots)

@@ -62,12 +62,21 @@ class DemoWindow(Adw.ApplicationWindow):
         sidebar_list.connect("row-activated", lambda *_: split.set_show_content(True))
 
 
+# Flatpak sets FLATPAK_ID to the installed app id, which is
+# "<app id>.Devel" in the nightly build (docs/flatpak-workflow.md, "Apps
+# without meson"); outside Flatpak it is unset.
+APP_ID = os.environ.get("FLATPAK_ID", "de.nexumia.PhoshDemo")
+
+
 class DemoApp(Adw.Application):
     def __init__(self):
-        super().__init__(application_id="de.nexumia.PhoshDemo")
+        super().__init__(application_id=APP_ID)
 
     def do_activate(self):
-        (self.props.active_window or DemoWindow(self)).present()
+        window = self.props.active_window or DemoWindow(self)
+        if APP_ID.endswith(".Devel"):
+            window.add_css_class("devel")  # libadwaita's striped header bar
+        window.present()
 
 
 if __name__ == "__main__":

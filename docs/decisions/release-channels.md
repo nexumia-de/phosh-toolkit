@@ -3,7 +3,7 @@ type: Decision Record
 title: Release channels from main and tags
 description: The default branch feeds a nightly app <app id>.Devel, tags v<version> feed the stable app; no long-lived nightly branch.
 tags: [decision, flatpak, release, nightly, ci]
-generated: { by: claude-code/2.1.310, at: 2026-10-25T16:00:00Z }
+generated: { by: claude-code/2.1.310, at: 2026-12-17T08:00:00Z }
 ---
 
 # Status
@@ -43,7 +43,9 @@ same result as a tag.
 - The [Flatpak workflow](../flatpak-workflow.md) has the inputs
   `release` (tags) and `nightly` (default branch); the rolling release
   `latest` is gone. An app with `nightly: true` needs the meson options
-  `profile` and `build_label`.
+  `profile` and `build_label`, or, without meson, reads the build
+  environment `PROFILE` and `FLATPAK_BUILD_LABEL` and its id `FLATPAK_ID`
+  ([apps without meson](../flatpak-workflow.md#release-channels)).
 - Both apps install side by side with separate settings and caches; the
   nightly app is named "<App> (Nightly)", has libadwaita's striped
   header bar and shows its source ("main · 8534d2c") in the About

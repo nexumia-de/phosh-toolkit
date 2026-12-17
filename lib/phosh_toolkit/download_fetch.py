@@ -1,7 +1,8 @@
-"""Download one file: written to "<target>.part", continued with Range
-after a broken connection, checked against its length and renamed when
-complete (phosh-toolkit docs/downloads.md). The caller opens the request,
-so this module never sees an address, credentials or a certificate.
+"""Download one file: written to the hidden ".<name>.part", continued
+with Range after a broken connection, checked against its length and
+renamed when complete (phosh-toolkit docs/downloads.md). The caller
+opens the request, so this module never sees an address, credentials or
+a certificate.
 No GTK."""
 import inspect
 import json
@@ -11,9 +12,16 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 from phosh_toolkit import http
-from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, NETWORK,
-                                PROXY_LOGIN, SERVER, HttpError,
-                                is_certificate_page)
+from phosh_toolkit.download_publish import publish_new
+from phosh_toolkit.http import (
+    AUTH,
+    CERTIFICATE_REQUIRED,
+    NETWORK,
+    PROXY_LOGIN,
+    SERVER,
+    HttpError,
+    is_certificate_page,
+)
 
 CHUNK = 64 * 1024
 
@@ -22,6 +30,7 @@ CANCELLED = "cancelled"
 SPACE = "space"            # no room left; `missing` bytes, if known
 SIZE = "size"              # the server's length is not the expected one
 INCOMPLETE = "incomplete"  # the body ended before its length
+EXISTS = "exists"          # another file is at the target; the part stays
 
 
 class DownloadError(Exception):
@@ -32,11 +41,14 @@ class DownloadError(Exception):
 
 
 def part_path(target):
-    return Path(f"{target}.part")
+    """The unfinished file: hidden (".<name>.part"), so players and
+    scanners that read the user's folder skip it."""
+    target = Path(target)
+    return target.with_name(f".{target.name}.part")
 
 
 def _state_path(target):
-    return Path(f"{target}.part.json")
+    return Path(f"{part_path(target)}.json")
 
 
 def discard(target):
@@ -69,7 +81,7 @@ def call(open_request, cancellable, *args):
 
 
 def fetch(open_request, target, cancellable=None, progress=None, size=None,
-          resumable=True, room=None):
+          resumable=True, room=None, overwrite=True, publishing=None):
     """Download to `target` and return its size in bytes.
 
     `open_request(headers, cancellable=None)` makes the already
@@ -81,7 +93,12 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
     knows it; an answer of another length is refused. `resumable` False
     is for an answer that differs between requests (a live conversion):
     it always starts again. `room()` returns how many bytes may still be
-    written, or None for no limit. `progress(done, total)` is called
+    written, or None for no limit. `overwrite` False (a folder of the
+    user's) never replaces a file at `target`: DownloadError kind
+    `exists`, and the complete part stays, so the file can be
+    published later without a new download. `publishing()` is called
+    right before the part is published, so the caller can record that
+    a file at `target` afterwards is its own. `progress(done, total)` is called
     after every chunk; total is None if the server sends no length.
 
     Raises DownloadError, or http.HttpError for a failed request."""
@@ -101,11 +118,11 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
             # Nothing after the part: it is complete, or it belongs to
             # another version of the file.
             if offset == (size if size is not None else state.get("total")):
-                return _finish(part, state_path, target)
+                return _finish(part, state_path, target, overwrite, publishing)
             stream.close(None)
             discard(target)
             return fetch(open_request, target, cancellable, progress, size,
-                         resumable, room)
+                         resumable, room, overwrite, publishing)
         offset, total = _answer(status, response, stream, offset,
                                 cancellable)
         if total is not None and size is not None and total != size:
@@ -136,7 +153,7 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
         if not resumable:
             discard(target)
         raise DownloadError(INCOMPLETE, f"Got {done} of {expected} bytes")
-    return _finish(part, state_path, target)
+    return _finish(part, state_path, target, overwrite, publishing)
 
 
 def _resume_point(part, state_path, size, resumable):
@@ -279,9 +296,18 @@ def _write_state(path, validator, total):
     tmp.replace(path)
 
 
-def _finish(part, state_path, target):
+def _finish(part, state_path, target, overwrite=True, publishing=None):
     size = part.stat().st_size
-    part.replace(target)
+    if publishing is not None:
+        publishing()
+    if overwrite:
+        part.replace(target)
+    else:
+        try:
+            publish_new(part, target)
+        except FileExistsError:
+            raise DownloadError(
+                EXISTS, f"{target.name} exists already") from None
     state_path.unlink(missing_ok=True)
     _sync_directory(target.parent)
     return size

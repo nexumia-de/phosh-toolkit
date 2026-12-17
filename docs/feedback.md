@@ -14,6 +14,9 @@ sources:
   - id: gh-fine-grained
     resource: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens
     title: GitHub Docs, fine-grained personal access tokens (resource owner)
+  - id: gh-oauth-scopes
+    resource: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps#checking-headers-to-see-what-oauth-scopes-you-have
+    title: GitHub Docs, X-OAuth-Scopes header of classic tokens
 ---
 
 # Report a problem from the app
@@ -42,7 +45,13 @@ fails (wrong token, offline): the banner offers it and the text stays.
   made for[^gh-fine-grained], so it works only for that owner's members
   (for them a fine-grained token for the owner with **Issues: Read and
   write** works too). The token is stored only after GitHub accepted
-  it, and **Forget** removes it.
+  it, and **Forget** removes it. The save icon in the token row stores
+  a typed token at once without sending a report: GitHub is asked who
+  the token belongs to (`GET /user`), and the token is kept only when it
+  accepts it and, for a classic token, its scopes (`X-OAuth-Scopes`[^gh-oauth-scopes])
+  include `public_repo` or `repo`; otherwise the banner says why and
+  nothing is stored. A fine-grained token has no scope header, so its
+  issue rights show only when a report is sent.
 - A text too long for an address (GitHub serves about 8 KiB) is
   shortened in the form with a note; the full text is put on the
   clipboard to paste.

@@ -40,7 +40,7 @@ be installed).
 | `downloads` | `Downloader`: worker threads over the queue; allowed/blocked state, cancel, pause, resume, room check before each file |
 | `download_fetch` | `fetch()`: one file, `*.part`, `Range`/`If-Range`, length check, atomic rename; `discard()`, `part_path()` |
 | `download_queue` | `Queue`, `Job`, `backoff()`: the saved list of files to download; no network, no threads, the clock is passed in |
-| `download_storage` | `file_name()`, `resolve()`, `used()`, `free()`, `room()`, `missing()`, `remove_all()`, `RESERVE` |
+| `download_storage` | `file_name()`, `safe_name()`, `unique_name()`, `resolve()`, `root_problem()`, `used()`, `free()`, `room()`, `missing()`, `remove_all()`, `remove_parts()`, `RESERVE` |
 | `download_network` | `allowed(policy, available, metered, route)`, `metered()` (GLib monitor, then NetworkManager's devices through `network.nm_metered()`), policies `HOME`, `WIFI` (default), `ANY` |
 
 # How an app uses it
@@ -55,7 +55,8 @@ def open_request(job, headers, cancellable=None):
     return connection.open_download(job.id, headers, cancellable)
 
 downloader = Downloader(root, open_request,
-                        notify=lambda job: GLib.idle_add(on_change, job),
+                        notify=lambda job: GLib.idle_add(
+                            on_change, job, priority=GLib.PRIORITY_DEFAULT),
                         workers=2, limit=settings.space_limit)
 downloader.start()
 downloader.set_allowed(download_network.allowed(
@@ -80,7 +81,9 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
   changed; state `done` means the file is complete and the job has
   left the queue, which is when the app writes its own index. `None`
   means `allowed` or `blocked` changed. Pass it on with
-  `GLib.idle_add`.
+  `GLib.idle_add(…, priority=GLib.PRIORITY_DEFAULT)`: at the default
+  idle priority it never runs while slow frames keep the window
+  redrawing (see `tasks` in [shared code](shared-connection.md#modules)).
 - **`set_allowed()`**: nothing is requested before the app called it
   with true, and the app calls it again on every network change
   (`network.Watcher` "changed", route resolved). Turning it off stops
@@ -98,9 +101,11 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
 
 # One file (`download_fetch`)
 
-- Written to `<target>.part` (mode 600), flushed and synced, then
-  renamed over the target and the directory synced: a target that
-  exists is complete. `<target>.part.json` remembers the validator
+- Written to the hidden `.<name>.part` beside the target (mode 600),
+  flushed and synced, then renamed over the target and the directory
+  synced: a target that exists is complete (in the app's own root; in a
+  user's folder see "Never overwrite"). `.<name>.part.json`
+  remembers the validator
   (strong `ETag`, else `Last-Modified`) and the length. When a
   download starts again, the old part is removed before the new
   validator is saved, so a crash in between cannot pair old bytes with
@@ -203,6 +208,51 @@ are `failed` at once. Being stopped from outside (network condition,
   once.
 - `stop()` waits 5 s for the workers; one still inside a request ends
   when that returns, also if `start()` was called meanwhile.
+
+# A folder outside the app
+
+For a download folder the user chose (the microSD card, a folder the
+file manager shows), see [folders](folders.md). What differs from the
+in-app default:
+
+- `queue.json` lives in `state_dir` (the app's data directory), so the
+  folder holds media files only; part files are hidden, so other
+  players and scanners skip them.
+- `external=True`: a missing or read-only `root` blocks the queue with
+  kind `folder` instead of being created; `resume()` tries again, the
+  queue is kept. A write error while the folder is gone ends the same
+  way, not as `failed`; a folder whose `stat()` fails (`EIO`, `ENOTCONN`
+  of a pulled card) counts as gone
+  ([folders](folders.md#on-fat-and-exfat)).
+- **Never overwrite**: with `external=True` a finished part is published
+  with `os.link()` (atomic, refuses a taken name) and then unlinked
+  (`download_publish.publish_new()`). Where the folder has no hard links
+  (FAT/exFAT on a microSD card) `exists()` is checked right before
+  `os.replace()`; a file that appears in that window of microseconds is
+  still replaced. A file at the target, e.g. one the user copied there
+  while the download waited, ends the job `failed` at once with
+  `error` `exists` (no retries); the user's file is untouched and the
+  complete hidden part stays, so `resume(id)` publishes it without a new
+  download once the name is free. The app either asks the user to
+  remove the file, or `cancel(id)` (removes the part) and adds the job
+  again under a new name (`unique_name()`). The app's own root keeps
+  `replace` (hashed names; a complete target is finished without a
+  request). `fetch(..., overwrite=False)` is the same for direct use.
+- **A file at the target is never taken as finished by size** with
+  `external=True`: the job's saved flag `published` (in `queue.json`) is
+  set right before the part is published, and a file at the target is
+  adopted as done, without a request, only if the flag is set, the part
+  is gone and the size fits. So a restart after a genuine publish whose
+  job was not yet removed still counts as done. Any other file there
+  (a user's file of the same size, or one next to a complete part) ends
+  the job `failed` with `exists` at once, no request, the file
+  untouched. The flag is cleared (and saved) whenever the part is
+  discarded (`cancel`, a size mismatch) and after every failed attempt,
+  `exists` or a publish error alike. Apps handle it as above.
+- `used=` lets the app count its own files, since the folder may hold
+  others; `remove_all()` is not for such a folder.
+- `safe_name()` and `unique_name()` build the readable path parts;
+  `resolve()` still refuses everything that leaves `root`.
 
 # Not in it
 

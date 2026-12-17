@@ -11,7 +11,7 @@ from gi.repository import Gio, GLib
 
 from download_server import DownloadServer
 from phosh_toolkit import download_fetch
-from phosh_toolkit.download_fetch import (CANCELLED, INCOMPLETE, SIZE, SPACE,
+from phosh_toolkit.download_fetch import (CANCELLED, EXISTS, INCOMPLETE, SIZE, SPACE,
                                           DownloadError, discard, fetch,
                                           part_path)
 from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, NETWORK,
@@ -431,8 +431,53 @@ def test_a_certificate_page_and_a_basic_challenge_are_recognised(tmp_path):
 def test_the_state_file_is_private(files, tmp_path):
     target = tmp_path / "a.flac"
     broken(files, target)
-    state = Path(f"{target}.part.json")
+    state = Path(f"{part_path(target)}.json")
     assert state.stat().st_mode & 0o777 == 0o600
     Path(f"{state}.tmp").write_text("{}")
     discard(target)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.fixture(params=["link", "no-link"])
+def links(request, monkeypatch):
+    """Both ways to publish: hard link, and a file system without."""
+    if request.param == "no-link":
+        def refuse(*args, **kwargs):
+            raise PermissionError(1, "Operation not permitted")
+        monkeypatch.setattr(os, "link", refuse)
+    return request.param
+
+
+def test_a_free_target_is_published_without_overwrite(files, tmp_path, links):
+    target = tmp_path / "a.flac"
+    assert fetch(opener(files), target, overwrite=False) == len(DATA)
+    assert target.read_bytes() == DATA
+    assert not part_path(target).exists()
+
+
+def test_a_file_at_the_target_is_kept(files, tmp_path, links):
+    target = tmp_path / "a.flac"
+    target.write_bytes(b"the user's own file")
+    with pytest.raises(DownloadError) as e:
+        fetch(opener(files), target, overwrite=False)
+    assert e.value.kind == EXISTS
+    assert target.read_bytes() == b"the user's own file"
+    assert part_path(target).read_bytes() == DATA    # kept, complete
+
+
+def test_the_kept_part_is_published_when_the_name_is_free(files, tmp_path):
+    target = tmp_path / "a.flac"
+    target.write_bytes(b"other")
+    with pytest.raises(DownloadError):
+        fetch(opener(files), target, size=len(DATA), overwrite=False)
+    target.unlink()
+    assert fetch(opener(files), target, size=len(DATA),
+                 overwrite=False) == len(DATA)
+    assert target.read_bytes() == DATA
+
+
+def test_overwrite_is_the_default(files, tmp_path):
+    target = tmp_path / "a.flac"
+    target.write_bytes(b"old")
+    fetch(opener(files), target)
+    assert target.read_bytes() == DATA
