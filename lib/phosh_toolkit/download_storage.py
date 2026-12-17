@@ -80,7 +80,13 @@ def root_problem(root):
     out, a folder that is gone or read-only), or None. Never creates
     `root`: on a removed card that would fill the phone's own storage."""
     root = Path(root)
-    if not root.is_dir():
+    try:
+        there = root.is_dir()
+    except OSError:
+        # A card pulled out during a write: EIO from the kernel driver,
+        # ENOTCONN through FUSE; is_dir() raises those.
+        there = False
+    if not there:
         return "The download folder is not there"
     if not os.access(root, os.W_OK | os.X_OK):
         return "The download folder cannot be written to"

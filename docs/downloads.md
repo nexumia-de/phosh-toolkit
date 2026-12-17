@@ -221,7 +221,9 @@ in-app default:
 - `external=True`: a missing or read-only `root` blocks the queue with
   kind `folder` instead of being created; `resume()` tries again, the
   queue is kept. A write error while the folder is gone ends the same
-  way, not as `failed`.
+  way, not as `failed`; a folder whose `stat()` fails (`EIO`, `ENOTCONN`
+  of a pulled card) counts as gone
+  ([folders](folders.md#on-fat-and-exfat)).
 - **Never overwrite**: with `external=True` a finished part is published
   with `os.link()` (atomic, refuses a taken name) and then unlinked
   (`download_publish.publish_new()`). Where the folder has no hard links
