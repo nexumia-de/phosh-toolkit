@@ -66,7 +66,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `network` | no | `current_ssids()` and `nm_metered()` from NetworkManager, `Watcher` ("changed", debounced 1.5 s, from GLib's network monitor and NetworkManager's signals) |
 | `router` | no | `Router`: base class of an app's connection (state, `base_url`, `resolve()`, `call()`); `probe_addresses()` for setup |
 | `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned |
-| `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes) |
+| `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode) |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
 | `media` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
