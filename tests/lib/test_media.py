@@ -141,6 +141,34 @@ def test_stop_releases_the_pipeline_on_the_main_thread(url):
     thread.join()
 
 
+def test_stop_ends_the_proxy_streams_first(server, monkeypatch):
+    # Stopping with a request in flight crashed libsoup about one run in
+    # five (nexumia-de/nauta#108): stop() closes the proxy's streams and
+    # gives libsoup a moment before it tears the pipeline down.
+    import conftest
+    monkeypatch.setattr(conftest, "MEDIA", tone(60))
+    proxy = MediaProxy(lambda path: (Client("Test/1.0"),
+                                     server.url + path, {}))
+    try:
+        for _ in range(8):
+            media = Media(proxy.url("/media"), video=False, proxy=proxy)
+            sink = Gst.ElementFactory.make("fakesink", None)
+            sink.props.sync = True
+            media.pipeline.props.audio_sink = sink
+            media.play()
+            run_until(lambda: media.is_prepared() or media.get_error(), 15)
+            media.stop()
+            assert media.pipeline is None
+            assert not proxy._active
+    finally:
+        proxy.stop()
+
+
+def test_end_streams_returns_at_once_when_nothing_runs():
+    proxy = MediaProxy(lambda path: None)
+    proxy.end_streams()
+
+
 @pytest.mark.skipif(any(Gst.ElementFactory.find(e) is None
                         for e in ("matroskademux", "vorbisdec")),
                     reason="GStreamer lacks Matroska or Vorbis")

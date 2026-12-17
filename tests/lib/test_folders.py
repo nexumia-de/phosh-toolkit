@@ -154,3 +154,18 @@ def test_folder_row_shows_the_placeholder_and_the_chosen_path(tmp_path):
     assert row.get_subtitle() == f"Not available: {card}"
     row.choose(None)
     assert row.get_subtitle() == "In the App" and seen == [card, None]
+
+
+def test_names_and_paths_with_markup_characters_are_shown_as_text(
+        xdg, tmp_path):
+    card = portal(tmp_path, "Rock & Pop")
+    odd = portal(tmp_path, "<x>")
+    row = FolderRow("Download Folder", path=card)
+    assert not row.get_use_markup()
+    assert row.get_subtitle() == card
+    group = FolderGroup(FolderList(default="MUSIC"))
+    group.add_paths([card, odd])
+    rows = {r.folder.path: r for r in group._rows}
+    for path, name in ((card, "Rock & Pop"), (odd, "<x>")):
+        assert not rows[path].get_use_markup()
+        assert rows[path].get_title() == name

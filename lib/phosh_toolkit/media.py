@@ -15,6 +15,7 @@ Subtitles are never played by GStreamer: an app that shows them draws
 them itself (Ephyra, docs/decisions/subtitles-in-app.md there).
 """
 import logging
+import time
 from urllib.parse import urlsplit
 
 import gi
@@ -74,6 +75,15 @@ def select(streams, audio_position):
     return chosen
 
 
+# Seconds libsoup gets to see the end of a stream the proxy closed before
+# the pipeline is torn down. Setting a pipeline with a request in flight
+# to READY/NULL segfaulted in libsoup (g_input_stream_close in
+# souphttpsrc's thread, nexumia-de/nauta#108); with the connection closed
+# and 30 ms of grace it did not in 64 runs of 150 stops, against about
+# one run in five before (waiting for READY first did not help).
+SETTLE = 0.03
+
+
 class Media(GObject.Object):
     __gtype_name__ = "PhoshToolkitMedia"
 
@@ -85,11 +95,13 @@ class Media(GObject.Object):
     duration = GObject.Property(type=GObject.TYPE_INT64, default=0)
     error = GObject.Property(type=str, default="")
 
-    def __init__(self, uri, video=True, audio_position=None):
+    def __init__(self, uri, video=True, audio_position=None, proxy=None):
         """`video` False plays sound only (music). audio_position: which
         of the file's audio tracks plays, in file order; None: the
-        first."""
+        first. `proxy`: the MediaProxy `uri` points to; stop() ends its
+        streams first (see stop())."""
         super().__init__()
+        self._proxy = proxy
         init()
         self.pipeline = Gst.ElementFactory.make("playbin3", None) or \
             Gst.ElementFactory.make("playbin", None)
@@ -190,6 +202,9 @@ class Media(GObject.Object):
         player (2026-11-04)."""
         if self.pipeline is None:
             return
+        if self._proxy:
+            self._proxy.end_streams()
+            time.sleep(SETTLE)
         if self._tick:
             GLib.source_remove(self._tick)
             self._tick = 0
@@ -198,11 +213,17 @@ class Media(GObject.Object):
             bus.disconnect(self._bus_handler)
             bus.remove_signal_watch()
             self._bus_handler = 0
-        self.pipeline.set_state(Gst.State.NULL)
+        self._shut_down(self.pipeline)
         self.pipeline = None
         self.paintable = None
         if self.playing:
             self.playing = False
+
+    @staticmethod
+    def _shut_down(pipeline):
+        pipeline.set_state(Gst.State.READY)
+        pipeline.get_state(Gst.SECOND)
+        pipeline.set_state(Gst.State.NULL)
 
     # --- bus -----------------------------------------------------------
 

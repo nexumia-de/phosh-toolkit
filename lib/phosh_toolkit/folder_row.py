@@ -15,7 +15,8 @@ class FolderRow(Adw.ActionRow):
 
     def __init__(self, title="Folder", path=None,
                  placeholder="In the App", choose_title="Choose Folder"):
-        super().__init__(title=title, activatable=True, subtitle_lines=2)
+        super().__init__(title=title, activatable=True, subtitle_lines=2,
+                         use_markup=False)
         self.placeholder = placeholder
         self.choose_title = choose_title
         self.path = None

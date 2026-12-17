@@ -48,7 +48,8 @@ class FolderGroup(Adw.PreferencesGroup):
 
     def _row(self, folder):
         row = Adw.ActionRow(title=folder.name, subtitle=folder.path,
-                            subtitle_lines=2, title_lines=1)
+                            subtitle_lines=2, title_lines=1,
+                            use_markup=False)
         row.folder = folder
         if folder.missing:
             row.set_subtitle(f"{MISSING}: {folder.path}")
