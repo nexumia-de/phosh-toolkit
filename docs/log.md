@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-17
+* **Update**: [Flatpak workflow](flatpak-workflow.md#release-channels): the nightly rewrite in `examples/de.nexumia.PhoshDemo.yml` is hardened (first `<id>` only, `<launchable>`, all `<name>` outside `<developer>`, `Name[xx]=`, `printf | install` instead of `<<<`) and its limits are listed under "Apps without meson". Checked on a sample metainfo with `dash` (nexumia-de/phosh-toolkit#111).
+
 ## 2026-12-16
 * **Update**: [Design](design.md#page-composition): new section "Page composition" with rules P1–P11 (headline state first, one kind per boxed list, settings in an `AdwPreferencesDialog`, problems in banners and values stay values, diagnostics only while abnormal, effects not internals, row type by job, no trailing period, one account row with "Sign Out", task order, every state screenshotted), each with a rationale and an HIG or libadwaita source (the HIG has no preferences page: `developer.gnome.org/hig/patterns/containers/preferences.html` answers 404, so P3 cites the primary menu pattern and `AdwPreferencesDialog`). Rules 1, 6, 7 and 8 and the review checklist point to them; [adaptive rule 10](adaptive-libadwaita.md): no bottom bar on a page without a frequent action, Sign Out in the preferences; `agents/gtk-app.md` gets a one-line summary. From the design review of Reperio v0.3.0 (nexumia-de/reperio#48). All links checked to answer 200 on 2026-12-16.
 
