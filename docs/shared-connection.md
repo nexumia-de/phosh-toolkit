@@ -69,7 +69,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes) |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
-| `media` | no | `Media(uri, video=True, audio_position=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
+| `media` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
 | `folders`, `folder_picker`, `folder_group`, `folder_row` | picker, group and row | A list of media folders and a single folder the user chooses through the file chooser portal; `FolderGroup`, `FolderRow` ([folders](folders.md)) |
 | `downloads`, `download_fetch`, `download_queue`, `download_storage`, `download_network` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit and a network condition; a root outside the app with `state_dir`, hidden parts, `safe_name()` ([downloads](downloads.md)) |
 | `redact` | no | `redact(text, secret)`: text for a log line without the media proxy's secret and queries |
@@ -498,6 +498,16 @@ phone, 2026-11-04). `video=False` plays sound only.
   runs). Apps that show subtitles draw them (Ephyra).
 - `position_now()` reads the position from the pipeline, between the
   250 ms `timestamp` updates.
+- **Stopping**: pass the `MediaProxy` as `Media(url, proxy=proxy)`.
+  `stop()` then calls `proxy.end_streams()` (cuts the upstream reads,
+  closes the player's connections, waits for the handlers) and waits
+  30 ms before the pipeline goes READY, NULL. Without that, a pipeline
+  stopped with an HTTP request in flight segfaulted in libsoup
+  (`g_input_stream_close` in souphttpsrc's thread, libsoup 3.4.4,
+  GStreamer 1.24.2): 5 of 40 runs of 150 stops in a test loop, also with
+  READY first and a wait for it; 0 of 64 with the streams closed and the
+  30 ms. `stop()` takes at least 30 ms with a proxy. Apps that build
+  `Media` pass their proxy (nexumia-de/nauta#108).
 - `stop()` releases the pipeline and the paintable on the main thread:
   gtk4paintablesink aborts the process when the garbage collector frees
   it on another thread, e.g. one of the proxy's (Ephyra, 2026-11-04).

@@ -11,6 +11,7 @@ seeking works. No GTK."""
 import hmac
 import logging
 import secrets
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -56,6 +57,7 @@ class MediaProxy:
         self.secret = secrets.token_urlsafe(24)
         self._server = None
         self._lock = threading.Lock()
+        self._idle = threading.Condition(self._lock)
         self._active = set()     # Gio.Cancellable of running upstream reads
         self._router_url = None
         self._following = None
@@ -71,6 +73,15 @@ class MediaProxy:
             active = list(self._active)
         for cancellable in active:
             cancellable.cancel()
+
+    def end_streams(self, timeout=0.5):
+        """Cut the running upstream reads and close the player's
+        connections, and wait (at most `timeout` s) until the handlers
+        are done. `Media.stop()` calls it first: a player that stops with
+        a request in flight crashes libsoup (nexumia-de/nauta#108)."""
+        self.reroute()
+        with self._idle:
+            self._idle.wait_for(lambda: not self._active, timeout)
 
     def follow(self, router):
         """reroute() whenever `router` (router.Router) switches to another
@@ -128,6 +139,12 @@ class _Handler(BaseHTTPRequestHandler):
     def _bad_gateway(self, text):
         # As the body: the status line takes Latin-1 only.
         self.send_error(502, explain=text)
+
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:
+            pass    # the player left between two requests
 
     def do_HEAD(self):
         self._forward("HEAD")
@@ -202,11 +219,16 @@ class _Handler(BaseHTTPRequestHandler):
             # Also reroute(): closing makes the player reconnect.
             log.info("proxy: upstream: %s", e.message)
             self.close_connection = True
+            try:    # the player sees the end now, not after the handler
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
         finally:
             if tee:
                 tee.end(done)
-            with self.owner._lock:
+            with self.owner._idle:
                 self.owner._active.discard(cancellable)
+                self.owner._idle.notify_all()
             try:
                 stream.close(None)
             except GLib.Error:
