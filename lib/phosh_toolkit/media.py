@@ -23,6 +23,7 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, GObject, Gst  # noqa: E402
 
+from phosh_toolkit import proxy as media_proxy  # noqa: E402
 from phosh_toolkit.redact import redact  # noqa: E402
 
 log = logging.getLogger("phosh_toolkit.media")
@@ -98,10 +99,11 @@ class Media(GObject.Object):
     def __init__(self, uri, video=True, audio_position=None, proxy=None):
         """`video` False plays sound only (music). audio_position: which
         of the file's audio tracks plays, in file order; None: the
-        first. `proxy`: the MediaProxy `uri` points to; stop() ends its
-        streams first (see stop())."""
+        first. `proxy`: the MediaProxy `uri` points to; normally left
+        out, the serving proxy whose URLs `uri` is one is found by
+        itself. stop() ends this player's streams first (see stop())."""
         super().__init__()
-        self._proxy = proxy
+        self._proxy = proxy or media_proxy.find(uri)
         init()
         self.pipeline = Gst.ElementFactory.make("playbin3", None) or \
             Gst.ElementFactory.make("playbin", None)
@@ -110,6 +112,11 @@ class Media(GObject.Object):
         parts = urlsplit(uri)
         self._secret = parts.path.split("/")[1] \
             if parts.scheme in ("http", "https") and parts.path.count("/") > 1 else ""
+        # The server paths this player requests: the file with its query
+        # (one stream), else the folder (an HLS playlist and its parts).
+        path = parts.path[len(self._secret) + 1:] if self._secret else ""
+        self._streams = path + "?" + parts.query if parts.query else \
+            path[:path.rfind("/") + 1]
         self.audio_position = audio_position
         self._collection = None
         self._name = self.pipeline.get_name()
@@ -203,7 +210,7 @@ class Media(GObject.Object):
         if self.pipeline is None:
             return
         if self._proxy:
-            self._proxy.end_streams()
+            self._proxy.end_streams(self._streams)
             time.sleep(SETTLE)
         if self._tick:
             GLib.source_remove(self._tick)

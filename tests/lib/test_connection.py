@@ -488,7 +488,7 @@ def test_proxy_error_log_has_no_secret_and_no_query(caplog):
     holder = {}
 
     class Failing:
-        def open(self, method, url, headers, body=None):
+        def open(self, method, url, headers, body=None, cancellable=None):
             raise HttpError(NETWORK, f"failed {holder['url']}")
 
     def forward(path):

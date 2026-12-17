@@ -498,16 +498,27 @@ phone, 2026-11-04). `video=False` plays sound only.
   runs). Apps that show subtitles draw them (Ephyra).
 - `position_now()` reads the position from the pipeline, between the
   250 ms `timestamp` updates.
-- **Stopping**: pass the `MediaProxy` as `Media(url, proxy=proxy)`.
-  `stop()` then calls `proxy.end_streams()` (cuts the upstream reads,
-  closes the player's connections, waits for the handlers) and waits
-  30 ms before the pipeline goes READY, NULL. Without that, a pipeline
+- **Stopping**: nothing to pass: `Media` finds the serving `MediaProxy`
+  whose URLs its `uri` is one of (`proxy.find()`, a weak registry that
+  `start()` fills and `stop()` empties). `Media(url, proxy=proxy)` still
+  overrides it. `stop()` then calls `proxy.end_streams(prefix)`: it cuts
+  the player's requests, also one still waiting for the server's
+  headers (the proxy registers its cancellable before `client.open`,
+  which takes it), closes the connections and waits for the handlers.
+  The player's requests are those whose server path starts with the
+  player's file (path and query, a single stream) or, without a query,
+  with its folder (an HLS playlist and its parts); other players on the
+  same proxy keep playing. `end_streams()` without prefix cuts all.
+  Then `stop()` waits 30 ms before the pipeline goes READY (at most 1 s
+  for it, also without a proxy), NULL. Without that, a pipeline
   stopped with an HTTP request in flight segfaulted in libsoup
   (`g_input_stream_close` in souphttpsrc's thread, libsoup 3.4.4,
   GStreamer 1.24.2): 5 of 40 runs of 150 stops in a test loop, also with
   READY first and a wait for it; 0 of 64 with the streams closed and the
-  30 ms. `stop()` takes at least 30 ms with a proxy. Apps that build
-  `Media` pass their proxy (nexumia-de/nauta#108).
+  30 ms, and 0 of 32 with the proxy found by itself. `stop()` takes at
+  least 30 ms with a proxy (nexumia-de/nauta#108,
+  nexumia-de/phosh-toolkit#119). A route that is not a `MediaProxy`
+  gets no protection.
 - `stop()` releases the pipeline and the paintable on the main thread:
   gtk4paintablesink aborts the process when the garbage collector frees
   it on another thread, e.g. one of the proxy's (Ephyra, 2026-11-04).
