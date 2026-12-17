@@ -26,7 +26,7 @@ def allowed(policy, available, metered, route):
     return not metered
 
 
-def metered(monitor=None, nm=network.nm_metered):
+def metered(monitor=None, nm=None):
     """Whether the system calls the current network metered (mobile
     data, a hotspot marked as such). GLib's monitor (in a Flatpak: the
     network portal) first; when it says "not metered", NetworkManager's
@@ -35,4 +35,4 @@ def metered(monitor=None, nm=network.nm_metered):
     monitor = monitor or Gio.NetworkMonitor.get_default()
     if monitor.get_network_metered():
         return True
-    return bool(nm())
+    return bool((nm or network.nm_metered)())
