@@ -225,6 +225,7 @@ class Downloader:
             cancellable.cancel()
 
     def _discard(self, job):
+        job.published = False   # the part is gone: nothing of ours left
         try:
             fetching.discard(storage.resolve(self.root, job.target))
         except (ValueError, OSError):
@@ -409,12 +410,14 @@ class Downloader:
             if isinstance(result, (HttpError, DownloadError)) and \
                     result.kind in BLOCKING + (FOLDER,):
                 self._blocked = result
+                current.published = False
                 self.queue.requeue(job.id)
                 self._cancel_running()
                 return [replace(current), None]
             kind, retry, missing = _classify(result)
-            if kind == EXISTS:
-                current.published = False   # a foreign file, not ours
+            # Any failure: a foreign file at the target is not ours; saved
+            # by fail().
+            current.published = False
             if kind == SIZE:
                 self._discard(job)
             if kind == ERROR:
