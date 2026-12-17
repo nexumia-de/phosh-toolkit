@@ -184,11 +184,16 @@ are `failed` at once. Being stopped from outside (network condition,
 - **Room** before each file: `size` (or `estimate`) minus what the
   part holds against `download_storage.room()`: the user's `limit`
   minus the bytes used, and never into the last `RESERVE` (500 MB) of
-  the disk. The bytes used are counted once per file, so with two
-  workers the limit can be passed by less than one file; the reserve
-  is checked against the disk before every chunk and holds. During a
-  file its part counts as it is on disk, not the job's `done` (the last
-  attempt's count, whose part may be gone); a part that a restart
+  the disk. The workers share one count (`download_budget.Budget`):
+  `used()` at the start of a job, plus what each running part grew
+  since, plus what each other running job still expects (its `size` or
+  `estimate` minus its part). The start check and every chunk check
+  against it, so two workers together never pass the limit: of two jobs
+  that do not fit side by side, the second fails `space` at once
+  (nexumia-de/phosh-toolkit#129). The reserve is checked against the
+  disk before every chunk. During a file its part counts as it is on
+  disk, not the job's `done` (the last attempt's count, whose part may
+  be gone); a part that a restart
   removes (`resumable` False, a `200` to a `Range` request) is removed
   before the room check, so it takes no room.
 - A target that is already there (with the right `size`, or any when
