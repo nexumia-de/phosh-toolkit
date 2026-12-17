@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 from collections import OrderedDict
 from pathlib import Path
 
@@ -49,13 +50,16 @@ class ImageCache:
             try:
                 data = path.read_bytes()
             except OSError:
-                data = fetch()
-                try:
-                    self.directory.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(data)
-                except OSError as e:
-                    log.info("image cache: %s", e)
-            return Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+                return _decode(self._fetched(path, fetch))
+            try:
+                return _decode(data)
+            except GLib.Error as e:
+                # A cut-short write of an older version, or a damaged
+                # file: drop it and fetch once more.
+                log.info("image cache: %s unreadable (%s), fetching again",
+                         path.name, e)
+                _unlink(path)
+                return _decode(self._fetched(path, fetch))
 
         def finished(texture, error):
             if error is not None:
@@ -69,6 +73,45 @@ class ImageCache:
                 callback(texture)
 
         self.call(work, finished)
+
+    def _fetched(self, path, fetch):
+        """fetch() and store the bytes at `path` (in a worker)."""
+        data = fetch()
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            write_atomically(path, data)
+        except OSError as e:
+            log.info("image cache: %s", e)
+        return data
+
+
+def _decode(data):
+    return Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+
+
+def _unlink(path):
+    try:
+        path.unlink()
+    except OSError as e:
+        log.info("image cache: %s", e)
+
+
+def write_atomically(path, data):
+    """Write `data` to a temporary file next to `path` and rename it, so
+    `path` is either missing or complete. A temporary file left by a
+    crash is not a file_name() hash and goes with remove_old_files()."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp",
+                               dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def file_name(name):
