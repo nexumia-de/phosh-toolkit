@@ -6,7 +6,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk  # noqa: E402
 
-from phosh_toolkit import tasks  # noqa: E402
+from phosh_toolkit import images, tasks  # noqa: E402
 from phosh_toolkit.images import ImageCache, file_name  # noqa: E402
 from phosh_toolkit.testing import run_until  # noqa: E402
 from phosh_toolkit.widgets import (Ratio, error_page, loading_page,  # noqa: E402
@@ -93,6 +93,51 @@ def test_image_cache_reports_failure(tmp_path):
     cache.load("x.png", fetch, results.append)
     run_until(lambda: results)
     assert results == [None]
+
+
+
+def test_image_cache_replaces_a_truncated_file(tmp_path):
+    # A write cut short by an older version left a partial file.
+    path = tmp_path / file_name("cover")
+    path.write_bytes(PNG[:20])
+    fetched = []
+
+    def fetch():
+        fetched.append(1)
+        return PNG
+
+    cache = ImageCache(tmp_path, tasks.run)
+    results = []
+    cache.load("cover", fetch, results.append)
+    run_until(lambda: results)
+    assert fetched == [1] and results[0].get_width() == 1
+    assert path.read_bytes() == PNG
+
+
+def test_image_cache_drops_a_broken_file_when_the_fetch_fails(tmp_path):
+    path = tmp_path / file_name("cover")
+    path.write_bytes(PNG[:20])
+
+    def fetch():
+        raise OSError("offline")
+
+    cache = ImageCache(tmp_path, tasks.run)
+    results = []
+    cache.load("cover", fetch, results.append)
+    run_until(lambda: results)
+    assert results == [None] and not path.exists()
+
+
+def test_a_failed_write_leaves_no_file_under_the_final_name(tmp_path, monkeypatch):
+    def fail(*args):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(images.os, "replace", fail)
+    cache = ImageCache(tmp_path, tasks.run)
+    results = []
+    cache.load("cover", lambda: PNG, results.append)
+    run_until(lambda: results)
+    assert results[0].get_width() == 1      # shown all the same
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.fixture
