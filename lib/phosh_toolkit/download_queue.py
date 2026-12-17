@@ -44,12 +44,13 @@ class Job:
     error: str = ""      # kind of the last failure
     message: str = ""    # its text, for the user
     missing: int = 0     # bytes of room missing (error "space")
+    published: bool = False  # external root: the engine publishes the file
     done: int = 0        # bytes on disk; not saved, the part file knows
     total: int | None = None
 
 
 _SAVED = ("id", "target", "size", "estimate", "resumable", "state",
-          "attempts", "retry_at", "error", "message", "missing")
+          "attempts", "retry_at", "error", "message", "missing", "published")
 
 
 class Queue:

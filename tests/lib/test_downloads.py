@@ -347,6 +347,16 @@ def test_a_file_that_is_already_there_needs_no_request(downloader, events,
     assert files.requests == []
 
 
+def test_the_own_root_takes_a_file_of_the_size_as_done(downloader, events,
+                                                       files):
+    downloader.root.mkdir(parents=True)
+    (downloader.root / "a").write_bytes(b"z" * len(DATA))
+    downloader.add(Job("a", "a", size=len(DATA)))
+    run(downloader)
+    wait_for(lambda: events.done("a"))
+    assert files.requests == []
+
+
 def test_a_target_outside_the_directory_is_refused(downloader, events,
                                                    files, tmp_path):
     with pytest.raises(ValueError):
