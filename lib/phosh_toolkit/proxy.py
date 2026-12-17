@@ -18,6 +18,7 @@ from gi.repository import Gio, GLib
 
 from phosh_toolkit.http import HttpError
 from phosh_toolkit.redact import redact  # noqa: F401 (also for apps)
+from phosh_toolkit.proxy_tee import Tee
 from phosh_toolkit.router import Router
 
 log = logging.getLogger("phosh_toolkit.proxy")
@@ -39,10 +40,19 @@ class MediaProxy:
     When `forward` is a method of a router.Router (the usual
     `MediaProxy(connection.forward)`), the proxy follows that router by
     itself (follow()): a playing stream moves to the new address when the
-    route changes. `router` names it explicitly otherwise."""
+    route changes. `router` names it explicitly otherwise.
 
-    def __init__(self, forward, router=None):
+    `tee(path, status, headers)` (optional, off by default) is asked for
+    each answer to a whole file (a 200 with Content-Length, or a 206 from
+    0 to the end) and returns a sink or None. `path` is the server path
+    without the proxy secret, `headers` the response headers passed on.
+    The sink gets every forwarded chunk as `write(bytes)`, then
+    `finish()` when the whole body reached the player, else `abort()`
+    (seek, stop, reroute, short body). Sink errors never stop playback."""
+
+    def __init__(self, forward, router=None, tee=None):
         self.forward = forward
+        self.tee = tee
         self.secret = secrets.token_urlsafe(24)
         self._server = None
         self._lock = threading.Lock()
@@ -170,6 +180,10 @@ class _Handler(BaseHTTPRequestHandler):
         if method == "HEAD":
             stream.close(None)
             return
+        sent = {name: value for name in FORWARD_RESPONSE
+                if (value := _get(upstream, name)) is not None}
+        tee = Tee.open(self.owner.tee, self.path[len(prefix) - 1:], status, sent)
+        done = False
         cancellable = Gio.Cancellable()
         with self.owner._lock:
             self.owner._active.add(cancellable)
@@ -177,8 +191,11 @@ class _Handler(BaseHTTPRequestHandler):
             while True:
                 data = stream.read_bytes(CHUNK, cancellable).get_data()
                 if not data:
+                    done = True
                     break
                 self.wfile.write(data)
+                if tee:
+                    tee.write(data)
         except (BrokenPipeError, ConnectionResetError):
             pass  # the player seeked or stopped
         except GLib.Error as e:
@@ -186,6 +203,8 @@ class _Handler(BaseHTTPRequestHandler):
             log.info("proxy: upstream: %s", e.message)
             self.close_connection = True
         finally:
+            if tee:
+                tee.end(done)
             with self.owner._lock:
                 self.owner._active.discard(cancellable)
             try:

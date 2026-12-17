@@ -49,7 +49,7 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 | [Cirro](https://github.com/nexumia-de/cirro) (rain radar) | `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/cirro#84 on; `location` and `flatpak/libshumate.yml` once nexumia-de/cirro#49 is done, `release_notes` when it next touches its About dialog (until then its own copies, which the shared ones came from) |
 | [Mirage](https://github.com/nexumia-de/mirage) (Location Simulator) | `settings`, `style`, `location` and `flatpak/libshumate.yml`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) |
 | [Taberna](https://github.com/nexumia-de/taberna) (Good Places) | `settings` (its settings file); `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`), `release_notes`, from nexumia-de/taberna#50 on; `style` with the style row (nexumia-de/taberna#9), `location` and `flatpak/libshumate.yml` with the map (milestone M1) |
-| [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on |
+| [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on; `certificate_rows` instead of its own copy once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#88) |
 | [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on; `keyring` in `fmd/keys.py` (the account's two keys), from nexumia-de/reperio#27 on |
 
 A change to a module is adopted in every app listed for it, in the same
@@ -68,7 +68,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned |
 | `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes) |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
-| `proxy` | no | `MediaProxy(forward)`: local HTTP proxy for GStreamer |
+| `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
 | `media` | no | `Media(uri, video=True, audio_position=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
 | `downloads`, `download_fetch`, `download_queue`, `download_storage`, `download_network` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit and a network condition ([downloads](downloads.md)) |
 | `redact` | no | `redact(text, secret)`: text for a log line without the media proxy's secret and queries |
@@ -77,7 +77,8 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
 | `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
-| `connection_form` | yes | `ConnectionForm`: server address, client certificate, home Wi-Fi groups |
+| `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account)`; `add_to(group)`. For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
+| `connection_form` | yes | `ConnectionForm`: server address, client certificate (through `certificate_rows`), home Wi-Fi groups |
 | `form_message` | yes | `FormMessage(group)`: the wrapping error or note line under a preferences group ([form messages](#form-messages)) |
 | `location` | yes (libportal) | `Location(distance_m)`: own location through the XDG location portal, signals `changed(latitude, longitude, accuracy)` and `failed(message)` ([own location](#own-location-location)) |
 | `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; `find()`, `newest()` without GTK ([What's New](#whats-new-release_notes)) |
@@ -310,6 +311,24 @@ the proxy login switched off everything worked (nexumia-de/phosh-toolkit#28).
   session opens the login page again.
 - Not covered yet: static access-token headers (Pangolin's access
   tokens go into URLs, which the apps never do).
+
+## Play cache hook (`MediaProxy(tee=…)`)
+
+The proxy is the only place that sees the bytes of a played song, so an
+app that keeps played songs on the phone asks it for them instead of
+fetching the song a second time. `tee(path, status, headers)` is called
+for each answer to a whole file: a `200` with `Content-Length`, or a
+`206` whose `Content-Range` is `0-<last>/<total>` and equals the length.
+Partial answers (a seek into the middle) and answers without a length
+are never offered. `path` is the server path without the proxy secret,
+`headers` the response headers passed on to the player. It returns a
+sink or `None` (not wanted). The sink gets every forwarded chunk as
+`write(bytes)`, then `finish()` once the whole body went to the player,
+else `abort()` (player stopped or seeked, `reroute()`, upstream error,
+short body). A sink that raises is aborted and playback goes on. The
+sink writes `*.part` and renames on `finish()`; the app decides what to
+keep and counts it against its cache size. Off by default; apps without
+the hook behave as before (tests: `tests/lib/test_proxy_tee.py`).
 
 ## HTTP Basic auth at the proxy (`ProxyCredentials`)
 
