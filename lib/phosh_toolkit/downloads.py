@@ -14,7 +14,8 @@ from gi.repository import Gio
 
 from phosh_toolkit import download_fetch as fetching
 from phosh_toolkit import download_storage as storage
-from phosh_toolkit.download_fetch import CANCELLED, SIZE, SPACE, DownloadError
+from phosh_toolkit.download_fetch import (CANCELLED, EXISTS, SIZE, SPACE,
+                                          DownloadError)
 from phosh_toolkit.download_queue import DONE, PAUSED, Job, Queue
 from phosh_toolkit.http import (
     AUTH,
@@ -332,7 +333,8 @@ class Downloader:
                                  headers)
 
         return fetching.fetch(open_request, target, cancellable, progress,
-                              job.size, job.resumable, room)
+                              job.size, job.resumable, room,
+                              overwrite=not self.external)
 
     def _part_size(self, job):
         try:
@@ -413,7 +415,7 @@ def _classify(error):
     """(kind, retry, missing bytes) for a failure that does not stop
     the queue."""
     if isinstance(error, DownloadError):
-        return error.kind, error.kind != SPACE, error.missing
+        return error.kind, error.kind not in (SPACE, EXISTS), error.missing
     if isinstance(error, HttpError):
         # The server may recover from 5xx, 408 and 429; another 4xx
         # (not found, not allowed) stays what it is.
