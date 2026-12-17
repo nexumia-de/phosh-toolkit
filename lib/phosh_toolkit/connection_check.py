@@ -5,7 +5,7 @@ connection_form.ConnectionForm.check()."""
 from gi.repository import Adw
 
 from phosh_toolkit import proxy_login, route, tls
-from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, PROXY_LOGIN, Client,
+from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, PROXY_LOGIN,
                                 HttpError, basic_auth, origin)
 from phosh_toolkit.router import probe_addresses
 
@@ -45,7 +45,7 @@ def check(form, done):
         form.server_message.show(str(e), form.cert_row)
         return False
     form.password.remove_css_class("error")
-    http = Client(form.user_agent)
+    http = form._client()
     http.certificate = certificate
     http.certificate_hosts = (
         proxy_login.certificate_hosts(remote, form.certificate_hosts())
@@ -94,7 +94,7 @@ def show_proxy_login(form, error, http, remote, local, done):
     """Show the proxy's login page; afterwards check the form again.
     False if it can't be shown."""
     server = remote or local
-    push_pop = page_stack(form)
+    push_pop = form._page_stack()
     if push_pop is None or not proxy_login.available():
         return False
     push, pop = push_pop

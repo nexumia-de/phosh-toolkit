@@ -9,7 +9,7 @@ from phosh_toolkit.certificate_rows import CertificateRows
 from phosh_toolkit.connection_check import describe_error  # noqa: F401
 from phosh_toolkit.form_message import FormMessage
 from phosh_toolkit.home_networks import HomeNetworks
-from phosh_toolkit.http import HttpError, origin
+from phosh_toolkit.http import Client, HttpError, origin
 
 
 class ConnectionForm:
@@ -210,6 +210,10 @@ class ConnectionForm:
     def add_named(self):
         return self.home_networks.add_named
 
+    def _add(self, ssid):
+        # Ephyra's tests add a network this way.
+        self.home_networks.add(ssid)
+
     def _on_add_current(self, *_):
         self.home_networks.on_add_current()
 
@@ -280,6 +284,10 @@ class ConnectionForm:
         done(None, None) after an error shown in the form. Returns False
         when nothing was sent."""
         return connection_check.check(self, done)
+
+    def _client(self):
+        # Looked up here: apps' tests replace connection_form.Client.
+        return Client(self.user_agent)
 
     def _proxy_login(self, error, http, remote, local, done):
         """Show the proxy's login page; afterwards check() again. False if
