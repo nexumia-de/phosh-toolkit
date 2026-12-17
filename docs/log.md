@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-17
+* **Update**: [Shared code](shared-connection.md#used-by): the client certificate rows (choose and remove buttons, password row, `choose_data`, `certificate()`, saving) moved from `connection_form` into the new module `certificate_rows` (`CertificateRows`), which `ConnectionForm` uses; its attributes `cert_row`, `cert_remove`, `password`, `certificate_data`, `has_certificate` stay as properties, so Ephyra and Nauta need no change. Vestigia can drop its copy in `certificate_group.py` after the next toolkit tag. Tests `test_certificate_rows.py` (nexumia-de/phosh-toolkit#88).
 * **Update**: [Shared code](shared-connection.md#play-cache-hook-mediaproxytee): `MediaProxy(tee=…)` hands a completely streamed answer (200 with length, or 206 from 0 to the end) to an app sink, `write`/`finish`/`abort`, for Nauta's play cache; off by default. New module `proxy_tee`, tests `test_proxy_tee.py` (complete, range, short body, player leaving, reroute, failing sink) (nexumia-de/phosh-toolkit#93).
 
 ## 2026-12-16
