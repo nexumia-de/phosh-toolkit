@@ -221,6 +221,20 @@ in-app default:
   kind `folder` instead of being created; `resume()` tries again, the
   queue is kept. A write error while the folder is gone ends the same
   way, not as `failed`.
+- **Never overwrite**: with `external=True` a finished part is published
+  with `os.link()` (atomic, refuses a taken name) and then unlinked
+  (`download_publish.publish_new()`). Where the folder has no hard links
+  (FAT/exFAT on a microSD card) `exists()` is checked right before
+  `os.replace()`; a file that appears in that window of microseconds is
+  still replaced. A file at the target, e.g. one the user copied there
+  while the download waited, ends the job `failed` at once with
+  `error` `exists` (no retries); the user's file is untouched and the
+  complete hidden part stays, so `resume(id)` publishes it without a new
+  download once the name is free. The app either asks the user to
+  remove the file, or `cancel(id)` (removes the part) and adds the job
+  again under a new name (`unique_name()`). The app's own root keeps
+  `replace` (hashed names; a complete target is finished without a
+  request). `fetch(..., overwrite=False)` is the same for direct use.
 - `used=` lets the app count its own files, since the folder may hold
   others; `remove_all()` is not for such a folder.
 - `safe_name()` and `unique_name()` build the readable path parts;

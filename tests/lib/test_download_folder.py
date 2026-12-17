@@ -224,3 +224,20 @@ def test_the_apps_own_missing_root_is_still_made_on_first_use(files,
         wait_for(lambda: (d.root / "a").is_file())
     finally:
         d.stop()
+
+
+def test_a_file_that_appeared_meanwhile_is_kept(files, tmp_path):
+    d = folder_downloader(files, tmp_path)
+    mine = d.root / "Artist" / "Album" / "01 Song.flac"
+    mine.parent.mkdir(parents=True)
+    mine.write_bytes(b"copied by the user")     # size differs from DATA
+    try:
+        d.add(Job("a", "Artist/Album/01 Song.flac", size=len(DATA)))
+        d.start()
+        d.set_allowed(True)
+        wait_for(lambda: d.queue.get("a").state == "failed")
+    finally:
+        d.stop()
+    job = d.queue.get("a")
+    assert job.error == "exists"
+    assert mine.read_bytes() == b"copied by the user"
