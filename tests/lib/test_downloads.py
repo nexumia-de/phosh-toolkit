@@ -337,6 +337,30 @@ def test_the_space_limit_stops_a_download_before_it_starts(
         downloader.stop()
 
 
+
+@pytest.mark.parametrize("second", [
+    {"size": len(OTHER)}, {"estimate": len(OTHER)}])
+def test_two_workers_share_the_space_limit(files, tmp_path, events, second):
+    # Both start at once; before #129 both saw the same free budget and
+    # together wrote past the limit.
+    files.rate = 2 * 1024 * 1024
+    limit = len(DATA) + 50_000
+    downloader = make(files, tmp_path, events, workers=2, limit=limit)
+    downloader.add(Job("a", "a", size=len(DATA)))
+    downloader.add(Job("b", "b", **second))
+    run(downloader)
+    try:
+        wait_for(lambda: all(events.of(i, DONE) or events.of(i, FAILED)
+                             for i in "ab"), timeout=30)
+        assert downloader.used() <= limit
+        done = [i for i in "ab" if events.of(i, DONE)]
+        assert len(done) == 1
+        failed = downloader.get("b" if done == ["a"] else "a")
+        assert failed.error == SPACE and failed.missing > 0
+    finally:
+        downloader.stop()
+
+
 def test_a_file_that_is_already_there_needs_no_request(downloader, events,
                                                        files):
     downloader.root.mkdir(parents=True)

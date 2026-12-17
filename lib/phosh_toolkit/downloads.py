@@ -14,6 +14,7 @@ from pathlib import Path
 from gi.repository import Gio
 
 from phosh_toolkit import download_fetch as fetching
+from phosh_toolkit.download_budget import Budget
 from phosh_toolkit import download_storage as storage
 from phosh_toolkit.download_fetch import (CANCELLED, EXISTS, SIZE, SPACE,
                                           DownloadError)
@@ -95,6 +96,8 @@ class Downloader:
         self._cancelled = set()  # running jobs whose data is to go
         self._furthest = {}      # job id -> most bytes its part had
         self._threads = []
+        # The space limit, shared by the running jobs (#129).
+        self._budget = Budget(self.used)
 
     # -- state --------------------------------------------------------
 
@@ -306,25 +309,24 @@ class Downloader:
             return target.stat().st_size    # there from an earlier run
         part = fetching.part_path(target)
         have = part.stat().st_size if part.is_file() else 0
-        used = self.used()
-        need = job.size if job.size is not None else job.estimate
-        short = storage.missing(None if need is None else max(need - have, 0),
-                                used, storage.free(self.root), self.limit,
-                                self.reserve)
+        total = job.size if job.size is not None else job.estimate
+        # The other running jobs' remaining bytes count as used, so two
+        # workers never start into the same room.
+        short = self._budget.claim(
+            job.id, part, total,
+            None if total is None else max(total - have, 0),
+            storage.free(self.root), self.limit, self.reserve)
         if short:
             raise DownloadError(SPACE, "Not enough space for this download",
                                 short)
         last = [0.0]
 
         def room():
-            # The part as it is now, not `have` or the job's `done`:
-            # fetch() may have removed it (a restart) since.
-            try:
-                now = part.lstat().st_size
-            except OSError:
-                now = 0
-            return storage.room(used - have + now, storage.free(self.root),
-                                self.limit, self.reserve)
+            # The parts as they are now (not `have` or the job's `done`:
+            # fetch() may have removed it, a restart), this job's and the
+            # others', plus what the others still expect.
+            return self._budget.room(job.id, storage.free(self.root),
+                                     self.limit, self.reserve)
 
         def progress(done, total):
             with self._wake:
@@ -377,6 +379,14 @@ class Downloader:
         """Record how a download ended; the jobs (or None) to notify.
         `grew`: the attempt took a part it can continue further than
         any attempt before."""
+        with self._wake:
+            kept = isinstance(result, int) and job.id not in self._cancelled
+            changed = self._record(job, result, grew)
+            # After _record: a cancelled job's part and file are gone.
+            self._budget.release(job.id, result if kept else 0)
+            return changed
+
+    def _record(self, job, result, grew):
         with self._wake:
             self._running.pop(job.id, None)
             self._wake.notify_all()

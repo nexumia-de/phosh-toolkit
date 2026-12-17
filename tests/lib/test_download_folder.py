@@ -330,7 +330,8 @@ def test_a_publish_error_clears_the_flag_so_a_foreign_file_is_exists(
         d.add(Job("a", "x.flac", size=len(DATA)))
         d.start()
         d.set_allowed(True)
-        wait_for(lambda: d.queue.get("a").state == "failed")
+        # get() takes the engine's lock: the queue is saved by then.
+        wait_for(lambda: d.get("a").state == "failed")
         assert d.queue.get("a").error == "file"
         assert not d.queue.get("a").published
         assert not Queue(tmp_path / "data" / "queue.json").get("a").published
