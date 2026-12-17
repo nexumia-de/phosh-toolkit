@@ -81,7 +81,7 @@ def call(open_request, cancellable, *args):
 
 
 def fetch(open_request, target, cancellable=None, progress=None, size=None,
-          resumable=True, room=None, overwrite=True):
+          resumable=True, room=None, overwrite=True, publishing=None):
     """Download to `target` and return its size in bytes.
 
     `open_request(headers, cancellable=None)` makes the already
@@ -96,7 +96,9 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
     written, or None for no limit. `overwrite` False (a folder of the
     user's) never replaces a file at `target`: DownloadError kind
     `exists`, and the complete part stays, so the file can be
-    published later without a new download. `progress(done, total)` is called
+    published later without a new download. `publishing()` is called
+    right before the part is published, so the caller can record that
+    a file at `target` afterwards is its own. `progress(done, total)` is called
     after every chunk; total is None if the server sends no length.
 
     Raises DownloadError, or http.HttpError for a failed request."""
@@ -116,11 +118,11 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
             # Nothing after the part: it is complete, or it belongs to
             # another version of the file.
             if offset == (size if size is not None else state.get("total")):
-                return _finish(part, state_path, target, overwrite)
+                return _finish(part, state_path, target, overwrite, publishing)
             stream.close(None)
             discard(target)
             return fetch(open_request, target, cancellable, progress, size,
-                         resumable, room, overwrite)
+                         resumable, room, overwrite, publishing)
         offset, total = _answer(status, response, stream, offset,
                                 cancellable)
         if total is not None and size is not None and total != size:
@@ -151,7 +153,7 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
         if not resumable:
             discard(target)
         raise DownloadError(INCOMPLETE, f"Got {done} of {expected} bytes")
-    return _finish(part, state_path, target, overwrite)
+    return _finish(part, state_path, target, overwrite, publishing)
 
 
 def _resume_point(part, state_path, size, resumable):
@@ -294,8 +296,10 @@ def _write_state(path, validator, total):
     tmp.replace(path)
 
 
-def _finish(part, state_path, target, overwrite=True):
+def _finish(part, state_path, target, overwrite=True, publishing=None):
     size = part.stat().st_size
+    if publishing is not None:
+        publishing()
     if overwrite:
         part.replace(target)
     else:

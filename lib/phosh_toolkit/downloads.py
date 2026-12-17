@@ -5,6 +5,7 @@ docs/downloads.md). The app says what to download and opens the
 requests; this module never sees an address or credentials. No GTK."""
 import errno
 import logging
+import os
 import threading
 import time
 from dataclasses import replace
@@ -290,7 +291,16 @@ class Downloader:
         """The size of the finished file. Raises what went wrong."""
         self._check_root()
         target = storage.resolve(self.root, job.target)
-        if target.is_file() and job.size in (None, target.stat().st_size):
+        if self.external:
+            # A user folder: a file here is the engine's own only if the
+            # job recorded that it published it (and the part is gone).
+            if os.path.lexists(target):
+                if self._is_published(job, target):
+                    return target.stat().st_size
+                raise DownloadError(
+                    EXISTS, f"{target.name} exists already")
+        elif target.is_file() and job.size in (None,
+                                               target.stat().st_size):
             fetching.discard(target)        # an older attempt's leftovers
             return target.stat().st_size    # there from an earlier run
         part = fetching.part_path(target)
@@ -332,9 +342,28 @@ class Downloader:
             return fetching.call(self.open_request, cancellable, job,
                                  headers)
 
+        def publishing():
+            # Saved before the part is published: a file at the target
+            # after a crash here is the engine's own.
+            with self._wake:
+                current = self.queue.get(job.id)
+                if current is not None and not current.published:
+                    current.published = True
+                    self.queue.save()
+
         return fetching.fetch(open_request, target, cancellable, progress,
                               job.size, job.resumable, room,
-                              overwrite=not self.external)
+                              overwrite=not self.external,
+                              publishing=publishing if self.external
+                              else None)
+
+    def _is_published(self, job, target):
+        with self._wake:
+            current = self.queue.get(job.id)
+        return (current is not None and current.published
+                and target.is_file() and not target.is_symlink()
+                and not fetching.part_path(target).exists()
+                and job.size in (None, target.stat().st_size))
 
     def _part_size(self, job):
         try:
@@ -384,6 +413,8 @@ class Downloader:
                 self._cancel_running()
                 return [replace(current), None]
             kind, retry, missing = _classify(result)
+            if kind == EXISTS:
+                current.published = False   # a foreign file, not ours
             if kind == SIZE:
                 self._discard(job)
             if kind == ERROR:

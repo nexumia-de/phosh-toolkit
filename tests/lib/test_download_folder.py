@@ -126,7 +126,7 @@ def folder_downloader(files, tmp_path, **kwargs):
     events = Events()
     state = tmp_path / "data"
     root = tmp_path / "run" / "media" / "CARD" / "Music"
-    root.mkdir(parents=True)
+    root.mkdir(parents=True, exist_ok=True)
     queue = Queue(state / "queue.json", backoff=lambda attempts: 0.05)
     downloader = Downloader(
         root, lambda job, headers, cancellable=None: http.open(
@@ -241,3 +241,75 @@ def test_a_file_that_appeared_meanwhile_is_kept(files, tmp_path):
     job = d.queue.get("a")
     assert job.error == "exists"
     assert mine.read_bytes() == b"copied by the user"
+
+
+def _no_request(job, headers, cancellable=None):
+    raise AssertionError("no request expected")
+
+
+def test_a_user_file_of_the_expected_size_is_exists_not_done(files,
+                                                            tmp_path):
+    d = folder_downloader(files, tmp_path)
+    mine = d.root / "Artist" / "01 Song.flac"
+    mine.parent.mkdir(parents=True)
+    mine.write_bytes(b"x" * len(DATA))      # the expected size
+    d.open_request = _no_request
+    try:
+        d.add(Job("a", "Artist/01 Song.flac", size=len(DATA)))
+        d.start()
+        d.set_allowed(True)
+        wait_for(lambda: d.queue.get("a").state == "failed")
+    finally:
+        d.stop()
+    job = d.queue.get("a")
+    assert job.error == "exists" and not job.published
+    assert d.events.of("a", "done") == []
+    assert mine.read_bytes() == b"x" * len(DATA)
+    assert not part_path(mine).exists()
+
+
+def test_a_finished_publish_still_counts_after_a_restart(files, tmp_path):
+    d = folder_downloader(files, tmp_path)
+    d.queue.remove = lambda job_id: None    # the app dies before this
+    target = d.root / "A" / "x.flac"
+    try:
+        d.add(Job("a", "A/x.flac", size=len(DATA)))
+        d.start()
+        d.set_allowed(True)
+        wait_for(lambda: d.events.done("a"))
+    finally:
+        d.stop()
+    assert target.read_bytes() == DATA
+    queue = Queue(tmp_path / "data" / "queue.json")
+    assert queue.get("a").published
+    d2 = folder_downloader(files, tmp_path)
+    d2.open_request = _no_request
+    try:
+        d2.start()
+        d2.set_allowed(True)
+        wait_for(lambda: d2.events.done("a"))
+    finally:
+        d2.stop()
+    assert target.read_bytes() == DATA
+    assert d2.queue.get("a") is None
+
+
+def test_a_crash_before_the_publish_does_not_adopt_a_foreign_file(
+        files, tmp_path):
+    d = folder_downloader(files, tmp_path)
+    target = d.root / "x.flac"
+    target.write_bytes(b"y" * len(DATA))
+    part_path(target).write_bytes(DATA)     # complete, not published
+    d.queue.add(Job("a", "x.flac", size=len(DATA)))
+    d.queue.get("a").published = True       # crash after the flag
+    d.queue.save()
+    d.open_request = _no_request
+    try:
+        d.start()
+        d.set_allowed(True)
+        wait_for(lambda: d.queue.get("a").state == "failed")
+    finally:
+        d.stop()
+    assert d.queue.get("a").error == "exists"
+    assert target.read_bytes() == b"y" * len(DATA)
+    assert part_path(target).read_bytes() == DATA

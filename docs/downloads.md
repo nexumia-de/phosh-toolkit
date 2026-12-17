@@ -103,7 +103,8 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
 
 - Written to the hidden `.<name>.part` beside the target (mode 600),
   flushed and synced, then renamed over the target and the directory
-  synced: a target that exists is complete. `.<name>.part.json`
+  synced: a target that exists is complete (in the app's own root; in a
+  user's folder see "Never overwrite"). `.<name>.part.json`
   remembers the validator
   (strong `ETag`, else `Last-Modified`) and the length. When a
   download starts again, the old part is removed before the new
@@ -235,6 +236,15 @@ in-app default:
   again under a new name (`unique_name()`). The app's own root keeps
   `replace` (hashed names; a complete target is finished without a
   request). `fetch(..., overwrite=False)` is the same for direct use.
+- **A file at the target is never taken as finished by size** with
+  `external=True`: the job's saved flag `published` (in `queue.json`) is
+  set right before the part is published, and a file at the target is
+  adopted as done, without a request, only if the flag is set, the part
+  is gone and the size fits. So a restart after a genuine publish whose
+  job was not yet removed still counts as done. Any other file there
+  (a user's file of the same size, or one next to a complete part) ends
+  the job `failed` with `exists` at once, no request, the file
+  untouched; the flag is cleared then. Apps handle it as above.
 - `used=` lets the app count its own files, since the folder may hold
   others; `remove_all()` is not for such a folder.
 - `safe_name()` and `unique_name()` build the readable path parts;
