@@ -244,7 +244,9 @@ in-app default:
   job was not yet removed still counts as done. Any other file there
   (a user's file of the same size, or one next to a complete part) ends
   the job `failed` with `exists` at once, no request, the file
-  untouched; the flag is cleared then. Apps handle it as above.
+  untouched. The flag is cleared (and saved) whenever the part is
+  discarded (`cancel`, a size mismatch) and after every failed attempt,
+  `exists` or a publish error alike. Apps handle it as above.
 - `used=` lets the app count its own files, since the folder may hold
   others; `remove_all()` is not for such a folder.
 - `safe_name()` and `unique_name()` build the readable path parts;

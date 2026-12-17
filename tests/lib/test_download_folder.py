@@ -313,3 +313,47 @@ def test_a_crash_before_the_publish_does_not_adopt_a_foreign_file(
     assert d.queue.get("a").error == "exists"
     assert target.read_bytes() == b"y" * len(DATA)
     assert part_path(target).read_bytes() == DATA
+
+
+def test_a_publish_error_clears_the_flag_so_a_foreign_file_is_exists(
+        files, tmp_path, monkeypatch):
+    from phosh_toolkit import download_fetch
+    real = download_fetch.publish_new
+
+    def broken(part, target):
+        raise OSError(5, "I/O error")
+
+    monkeypatch.setattr(download_fetch, "publish_new", broken)
+    d = folder_downloader(files, tmp_path)
+    target = d.root / "x.flac"
+    try:
+        d.add(Job("a", "x.flac", size=len(DATA)))
+        d.start()
+        d.set_allowed(True)
+        wait_for(lambda: d.queue.get("a").state == "failed")
+        assert d.queue.get("a").error == "file"
+        assert not d.queue.get("a").published
+        assert not Queue(tmp_path / "data" / "queue.json").get("a").published
+        d.cancel("a")                       # the part is discarded
+        assert not part_path(target).exists()
+        monkeypatch.setattr(download_fetch, "publish_new", real)
+        d.add(Job("a", "x.flac", size=len(DATA)))
+        target.write_bytes(b"y" * len(DATA))    # a foreign file appears
+        d.open_request = _no_request
+        wait_for(lambda: d.queue.get("a").state == "failed")
+    finally:
+        d.stop()
+    assert d.queue.get("a").error == "exists"
+    assert target.read_bytes() == b"y" * len(DATA)
+
+
+def test_cancel_clears_the_flag_of_the_job(files, tmp_path):
+    d = folder_downloader(files, tmp_path)
+    job = Job("a", "x.flac", size=len(DATA))
+    d.add(job)
+    queued = d.queue.get("a")
+    queued.published = True
+    assert d.cancel("a")
+    assert not queued.published
+    d.add(queued)
+    assert not d.queue.get("a").published
