@@ -331,6 +331,14 @@ sink writes `*.part` and renames on `finish()`; the app decides what to
 keep and counts it against its cache size. Off by default; apps without
 the hook behave as before (tests: `tests/lib/test_proxy_tee.py`).
 
+Threads: `tee` and every sink call run on the proxy's request thread,
+not on the GTK main loop, so a sink must not touch widgets (use
+`GLib.idle_add`). Two requests for the same `path` can be live at once
+(for example the player and a second element), and each gets its own
+sink, so the part file names must be unique per sink. `write()` is
+synchronous: slow disk I/O delays the stream to the player, so keep it a
+plain file write.
+
 ## HTTP Basic auth at the proxy (`ProxyCredentials`)
 
 A login page every 30 days (Pangolin's default `resource_session_length_hours`

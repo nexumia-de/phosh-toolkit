@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-17
+* **Update**: [Shared code](shared-connection.md#play-cache-hook-mediaproxytee): the hook and sink run on the proxy's request thread, can be live twice for one path, and `write()` is synchronous. `FolderRow` and `FolderGroup` show names and paths as plain text (`use_markup=False`), so `Rock & Pop` and `<x>` work; test added (nexumia-de/phosh-toolkit#117).
 * **Creation**: [Installing apt packages in CI](ci-apt-install.md): `scripts/apt-install.sh` and the composite action `.github/actions/apt-install` (lock timeout, `Acquire::Retries=5`); `flatpak.yml`, `selftest.yml` and `update-check.yml` use it (nexumia-de/phosh-toolkit#84). Checked with actionlint and shellcheck and a stubbed `apt-get`; the CI run is the first real use.
 * **Update**: [Adaptive libadwaita](adaptive-libadwaita.md) rule 9: no fixed tag on pages that can be pushed twice (`AdwNavigationView` ignores a duplicate tag; nexumia-de/nauta#85, nexumia-de/phosh-toolkit#94).
 * **Update**: [Flatpak workflow](flatpak-workflow.md#release-channels): the nightly rewrite in `examples/de.nexumia.PhoshDemo.yml` is hardened (first `<id>` only, `<launchable>`, all `<name>` outside `<developer>`, `Name[xx]=`, `printf | install` instead of `<<<`) and its limits are listed under "Apps without meson". Checked on a sample metainfo with `dash` (nexumia-de/phosh-toolkit#111).
