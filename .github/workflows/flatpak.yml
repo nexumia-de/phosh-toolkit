@@ -165,9 +165,7 @@ jobs:
         env:
           METADATA: ${{ inputs.metadata }}
         run: |
-          apt=(sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120)
-          "${apt[@]}" update -q
-          "${apt[@]}" install -y -q --no-install-recommends appstream desktop-file-utils
+          .phosh-toolkit/scripts/apt-install.sh appstream desktop-file-utils
           shopt -s nullglob
           # Unquoted on purpose: the input is a glob.
           # shellcheck disable=SC2206
@@ -207,9 +205,7 @@ jobs:
 
       - name: Install the linter
         run: |
-          apt=(sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120)
-          "${apt[@]}" update -q
-          "${apt[@]}" install -y -q --no-install-recommends flatpak
+          .phosh-toolkit/scripts/apt-install.sh flatpak
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y --noninteractive flathub org.flatpak.Builder
 
@@ -293,13 +289,11 @@ jobs:
 
       - name: Install Flatpak tooling
         run: |
-          apt=(sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120)
-          "${apt[@]}" update -q
           # librsvg2-common provides the SVG pixbuf loader; without it
           # "appstreamcli compose" cannot read SVG icons (file-read-error).
           # elfutils provides eu-strip, which flatpak-builder runs on every
           # ELF file it installs; both are only Recommends.
-          "${apt[@]}" install -y -q --no-install-recommends \
+          "$RUNNER_TEMP/phosh-toolkit/scripts/apt-install.sh" \
             flatpak flatpak-builder librsvg2-common elfutils
           # Ubuntu 24.04 restricts unprivileged user namespaces, which
           # bubblewrap needs for the build sandbox.
@@ -515,8 +509,7 @@ jobs:
           # pull requests keep all of them, the owner reviews their artifact.
           QUICK: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') }}
         run: |
-          apt=(sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120)
-          "${apt[@]}" install -y -q --no-install-recommends libgtk-4-bin dbus-daemon libglib2.0-bin
+          "$(dirname "$RELEASE")/apt-install.sh" libgtk-4-bin dbus-daemon libglib2.0-bin
           scripts=$(dirname "$RELEASE")
           npm install --prefix "$scripts" --no-audit --no-fund
           (cd "$scripts" && npx playwright install --with-deps chromium)
