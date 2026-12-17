@@ -80,6 +80,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
 | `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account)`; `add_to(group)`. For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
 | `connection_form` | yes | `ConnectionForm`: server address, client certificate (through `certificate_rows`), home Wi-Fi groups |
+| `home_networks`, `connection_check` | yes | parts of `ConnectionForm`: `HomeNetworks` is the home Wi-Fi list (saved networks, Add Current Wi-Fi, Add Wi-Fi by Name); `connection_check` is `check()` with the proxy's login page and `describe_error()`. Apps keep importing `ConnectionForm` and `describe_error` from `connection_form` |
 | `form_message` | yes | `FormMessage(group)`: the wrapping error or note line under a preferences group ([form messages](#form-messages)) |
 | `location` | yes (libportal) | `Location(distance_m)`: own location through the XDG location portal, signals `changed(latitude, longitude, accuracy)` and `failed(message)` ([own location](#own-location-location)) |
 | `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; `find()`, `newest()` without GTK ([What's New](#whats-new-release_notes)) |
@@ -405,7 +406,11 @@ certificate password) and the "Home Network" group (local address, home
 Wi-Fi list with "Add Current Wi-Fi"). Apps use it on their first-run
 page and in the preferences. `check(done)` validates the addresses,
 loads the certificate and probes both addresses; `apply(account)`
-writes the addresses and keeps or deletes the certificate. The account
+writes the addresses and keeps or deletes the certificate.
+The form owns its parts: `certificate_rows`, `home_networks`
+(`form.home_networks`; `form.networks`, `add_current`, `add_named` and
+`network_rows` stay as properties) and `connection_check` (the check and
+the proxy's login page). The account
 object needs `remote_url`, `local_url`, `home_networks` and
 `certificate`.
 
