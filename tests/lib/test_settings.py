@@ -2,6 +2,8 @@ import os
 import stat
 from dataclasses import dataclass, field
 
+import pytest
+
 from phosh_toolkit.settings import JsonStore, app_dir
 
 
@@ -31,6 +33,18 @@ def test_broken_file_is_kept(tmp_path):
     store.path.write_text("{broken")
     assert store.load() == Account()
     assert (tmp_path / "account.bad").read_text() == "{broken"
+
+
+@pytest.mark.parametrize("text", ["[]", "null", "1", '"x"',
+                                  '{"account": []}', '{"account": null}'])
+def test_json_that_is_not_an_object_is_kept(tmp_path, text):
+    """Valid JSON of the wrong shape (hand-edited, truncated and rewritten)
+    is a broken file too: it must not stop the app from starting."""
+    store = JsonStore(tmp_path / "account.json", Account)
+    store.path.write_text(text)
+    assert store.load() == Account()
+    assert (tmp_path / "account.bad").read_text() == text
+    assert not store.path.exists()
 
 
 def test_account_file_is_private(tmp_path):

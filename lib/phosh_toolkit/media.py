@@ -15,6 +15,7 @@ Subtitles are never played by GStreamer: an app that shows them draws
 them itself (Ephyra, docs/decisions/subtitles-in-app.md there).
 """
 import logging
+import time
 from urllib.parse import urlsplit
 
 import gi
@@ -22,6 +23,7 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, GObject, Gst  # noqa: E402
 
+from phosh_toolkit import proxy as media_proxy  # noqa: E402
 from phosh_toolkit.redact import redact  # noqa: E402
 
 log = logging.getLogger("phosh_toolkit.media")
@@ -74,6 +76,17 @@ def select(streams, audio_position):
     return chosen
 
 
+# Seconds libsoup gets to see the end of a stream the proxy closed before
+# the pipeline is torn down. Setting a pipeline with a request in flight
+# to READY/NULL segfaulted in libsoup (g_input_stream_close in
+# souphttpsrc's thread, nexumia-de/nauta#108); with the connection closed
+# and 30 ms of grace it did not in 64 runs of 150 stops, against about
+# one run in five before (waiting for READY first did not help).
+SETTLE = 0.03
+# Paths that are playlists: their segments lie in the same folder.
+PLAYLISTS = (".m3u8", ".m3u", ".mpd")
+
+
 class Media(GObject.Object):
     __gtype_name__ = "PhoshToolkitMedia"
 
@@ -85,11 +98,14 @@ class Media(GObject.Object):
     duration = GObject.Property(type=GObject.TYPE_INT64, default=0)
     error = GObject.Property(type=str, default="")
 
-    def __init__(self, uri, video=True, audio_position=None):
+    def __init__(self, uri, video=True, audio_position=None, proxy=None):
         """`video` False plays sound only (music). audio_position: which
         of the file's audio tracks plays, in file order; None: the
-        first."""
+        first. `proxy`: the MediaProxy `uri` points to; normally left
+        out, the serving proxy whose URLs `uri` is one is found by
+        itself. stop() ends this player's streams first (see stop())."""
         super().__init__()
+        self._proxy = proxy or media_proxy.find(uri)
         init()
         self.pipeline = Gst.ElementFactory.make("playbin3", None) or \
             Gst.ElementFactory.make("playbin", None)
@@ -98,6 +114,14 @@ class Media(GObject.Object):
         parts = urlsplit(uri)
         self._secret = parts.path.split("/")[1] \
             if parts.scheme in ("http", "https") and parts.path.count("/") > 1 else ""
+        # The server paths this player requests: for a playlist (HLS,
+        # DASH) its folder, which holds the playlist and its segments,
+        # whatever query the playlist has; else the file with its query.
+        path = parts.path[len(self._secret) + 1:] if self._secret else ""
+        if path.lower().endswith(PLAYLISTS):
+            self._streams = path[:path.rfind("/") + 1]
+        else:
+            self._streams = path + "?" + parts.query if parts.query else path
         self.audio_position = audio_position
         self._collection = None
         self._name = self.pipeline.get_name()
@@ -190,6 +214,9 @@ class Media(GObject.Object):
         player (2026-11-04)."""
         if self.pipeline is None:
             return
+        if self._proxy:
+            self._proxy.end_streams(self._streams)
+            time.sleep(SETTLE)
         if self._tick:
             GLib.source_remove(self._tick)
             self._tick = 0
@@ -198,11 +225,17 @@ class Media(GObject.Object):
             bus.disconnect(self._bus_handler)
             bus.remove_signal_watch()
             self._bus_handler = 0
-        self.pipeline.set_state(Gst.State.NULL)
+        self._shut_down(self.pipeline)
         self.pipeline = None
         self.paintable = None
         if self.playing:
             self.playing = False
+
+    @staticmethod
+    def _shut_down(pipeline):
+        pipeline.set_state(Gst.State.READY)
+        pipeline.get_state(Gst.SECOND)
+        pipeline.set_state(Gst.State.NULL)
 
     # --- bus -----------------------------------------------------------
 

@@ -124,7 +124,10 @@ with its own `changelog.d/` and a `tag-prefix` (`tag-prefix =
 (`release.py tag <version>`), the release branch `release/<tag>` and the
 pull request "Release <tag>", so the apps release on their own. The
 caller runs the reusable workflow once per app with `release-config:
-apps/emptio/packages/linux/release.toml` and so on. In *Changelog*,
+apps/emptio/packages/linux/release.toml` and so on. The Flatpak
+workflow takes the same prefix as its input `tag-prefix`
+([release channels](flatpak-workflow.md#release-channels)), so it
+publishes that app from its own tags and nightly release. In *Changelog*,
 paths outside the `release.toml`'s directory need no fragment of that
 app; a change to code the app imports from elsewhere in the repository
 therefore asks for no fragment, and its author adds one by hand when

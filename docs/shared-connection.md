@@ -46,9 +46,11 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 | [Ephyra](https://github.com/nexumia-de/ephyra) (Jellyfin) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` off; `release_notes` from nexumia-de/ephyra#7 on; `downloads` with `download_*` not yet, from nexumia-de/ephyra#42 on |
 | [Nauta](https://github.com/nexumia-de/nauta) (Navidrome, MeTube) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` on; `downloads` with `download_*` not yet, from nexumia-de/nauta#54 on |
 | [Pulsus](https://github.com/nexumia-de/pulsus) (Amazfish's data, display only) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on |
-| [Cirro](https://github.com/nexumia-de/cirro) (rain radar) | `location` and `flatpak/libshumate.yml` once nexumia-de/cirro#49 is done, `release_notes` when it next touches its About dialog (until then its own copies, which the shared ones came from) |
-| [Taberna](https://github.com/nexumia-de/taberna) (Good Places) | `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`), `release_notes`, from nexumia-de/taberna#50 on; `style` with the style row (nexumia-de/taberna#9), `location` and `flatpak/libshumate.yml` with the map (milestone M1) |
-| [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on |
+| [Cirro](https://github.com/nexumia-de/cirro) (rain radar) | `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/cirro#84 on; `location` and `flatpak/libshumate.yml` once nexumia-de/cirro#49 is done, `release_notes` when it next touches its About dialog (until then its own copies, which the shared ones came from) |
+| [Mirage](https://github.com/nexumia-de/mirage) (Location Simulator) | `settings`, `style`, `location` and `flatpak/libshumate.yml`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) |
+| [Taberna](https://github.com/nexumia-de/taberna) (Good Places) | `settings` (its settings file); `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`), `release_notes`, from nexumia-de/taberna#50 on; `style` with the style row (nexumia-de/taberna#9), `location` and `flatpak/libshumate.yml` with the map (milestone M1) |
+| [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on; `certificate_rows` instead of its own copy once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#88) |
+| [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on; `keyring` in `fmd/keys.py` (the account's two keys), from nexumia-de/reperio#27 on |
 
 A change to a module is adopted in every app listed for it, in the same
 task (`AGENTS.md`, "Shared code"). Keep this table current.
@@ -63,19 +65,22 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `route` | no | `normalize(text)` (no scheme → `https://`; user info is refused), `candidates(remote, local, home_networks, ssids)`, probe `TIMEOUT` |
 | `network` | no | `current_ssids()` from NetworkManager, `Watcher` ("changed", debounced 1.5 s, from GLib's network monitor and NetworkManager's signals) |
 | `router` | no | `Router`: base class of an app's connection (state, `base_url`, `resolve()`, `call()`); `probe_addresses()` for setup |
-| `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600) |
+| `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned |
 | `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode) |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
-| `proxy` | no | `MediaProxy(forward)`: local HTTP proxy for GStreamer |
-| `media` | no | `Media(uri, video=True, audio_position=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
-| `downloads`, `download_fetch`, `download_queue`, `download_storage`, `download_network` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit and a network condition ([downloads](downloads.md)) |
+| `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
+| `media` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
+| `folders`, `folder_picker`, `folder_group`, `folder_row` | picker, group and row | A list of media folders and a single folder the user chooses through the file chooser portal; `FolderGroup`, `FolderRow` ([folders](folders.md)) |
+| `downloads`, `download_fetch`, `download_queue`, `download_storage`, `download_network` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit and a network condition; a root outside the app with `state_dir`, hidden parts, `safe_name()` ([downloads](downloads.md)) |
 | `redact` | no | `redact(text, secret)`: text for a log line without the media proxy's secret and queries |
-| `tasks` | no | `run(fn, done)`: worker thread, result on the main loop |
+| `tasks` | no | `run(fn, done)`: worker thread, result on the main loop at `GLib.PRIORITY_DEFAULT` (an idle source waits behind every redraw and never runs while slow frames keep a spinner or video redrawing; apps hand their own worker results over the same way) |
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed) |
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
 | `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
-| `connection_form` | yes | `ConnectionForm`: server address, client certificate, home Wi-Fi groups |
+| `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account)`; `add_to(group)`. For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
+| `connection_form` | yes | `ConnectionForm`: server address, client certificate (through `certificate_rows`), home Wi-Fi groups |
+| `form_message` | yes | `FormMessage(group)`: the wrapping error or note line under a preferences group ([form messages](#form-messages)) |
 | `location` | yes (libportal) | `Location(distance_m)`: own location through the XDG location portal, signals `changed(latitude, longitude, accuracy)` and `failed(message)` ([own location](#own-location-location)) |
 | `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; `find()`, `newest()` without GTK ([What's New](#whats-new-release_notes)) |
 | `feedback`, `feedback_dialog`, `feedback_report`, `feedback_github` | dialog only | `install(app, repo=…, app_name=…, version=…)`: action `app.report-problem` with the Report a Problem dialog; `issue_url(repo, version)` for the About dialog; `feedback_dialog` is the dialog, `feedback_report` and `feedback_github` (no GTK) build the issue and send it ([feedback](feedback.md)) |
@@ -199,8 +204,8 @@ the server id check keeps safe.
   a photo or an empty file, which keep "Not a certificate file". A
   PKCS #12 file refused for another reason (damaged, no key in it) gets
   the same advice. When the form's check fails on the certificate, the
-  certificate row also shows "Can't be used: <reason>", as the toast is
-  cut off at 360 px (errors in the form in general: nexumia-de/ephyra#50).
+  reason is shown under the Server group and the certificate row is
+  marked ([form messages](#form-messages)).
   Tests `tests/lib/test_tls.py`, `test_connection_form.py`; checked with
   a real refused file. The owner chose this on 2026-12-05 instead of parsing
   PKCS #12 in the toolkit.
@@ -287,7 +292,12 @@ the proxy login switched off everything worked (nexumia-de/phosh-toolkit#28).
   keyring (kind `proxy-cookies`); `http.Client.cookies` sends them only to
   that origin, also for the media proxy's upstream requests.
 - The connection form shows the login page when its check meets a proxy
-  login and checks again afterwards; `apply()` stores the cookies. It
+  login and checks again afterwards; `apply()` stores the cookies. The
+  page opens where the form is: as a subpage of the
+  `Adw.PreferencesDialog` the form's groups are in (the Connection page
+  of the preferences), otherwise on `window.nav` (the first-run page);
+  on `window.nav` it would open behind the dialog (#102, test
+  `test_proxy_login_opens_in_the_preferences_dialog`). It
   also owns the hosts: "Other Certificate Hosts" (an expander in the
   server group, shown while a certificate is chosen or saved) is filled
   from `account.certificate_hosts`, parsed with `parse_hosts()` (commas
@@ -302,6 +312,32 @@ the proxy login switched off everything worked (nexumia-de/phosh-toolkit#28).
   session opens the login page again.
 - Not covered yet: static access-token headers (Pangolin's access
   tokens go into URLs, which the apps never do).
+
+## Play cache hook (`MediaProxy(tee=…)`)
+
+The proxy is the only place that sees the bytes of a played song, so an
+app that keeps played songs on the phone asks it for them instead of
+fetching the song a second time. `tee(path, status, headers)` is called
+for each answer to a whole file: a `200` with `Content-Length`, or a
+`206` whose `Content-Range` is `0-<last>/<total>` and equals the length.
+Partial answers (a seek into the middle) and answers without a length
+are never offered. `path` is the server path without the proxy secret,
+`headers` the response headers passed on to the player. It returns a
+sink or `None` (not wanted). The sink gets every forwarded chunk as
+`write(bytes)`, then `finish()` once the whole body went to the player,
+else `abort()` (player stopped or seeked, `reroute()`, upstream error,
+short body). A sink that raises is aborted and playback goes on. The
+sink writes `*.part` and renames on `finish()`; the app decides what to
+keep and counts it against its cache size. Off by default; apps without
+the hook behave as before (tests: `tests/lib/test_proxy_tee.py`).
+
+Threads: `tee` and every sink call run on the proxy's request thread,
+not on the GTK main loop, so a sink must not touch widgets (use
+`GLib.idle_add`). Two requests for the same `path` can be live at once
+(for example the player and a second element), and each gets its own
+sink, so the part file names must be unique per sink. `write()` is
+synchronous: slow disk I/O delays the stream to the player, so keep it a
+plain file write.
 
 ## HTTP Basic auth at the proxy (`ProxyCredentials`)
 
@@ -379,6 +415,49 @@ shown in the form. `apply()` forgets the proxy's Basic credentials and
 session cookies of every origin that is no longer the remote or local
 address, also when the remote address is only cleared.
 
+## Form messages
+
+The form shows no toasts. A toast is one line: at 360 px "Could not
+connect to 127.0.0.1: C…" lost its reason, and the certificate and proxy
+explanations lost their instruction; it also went away while the person
+was still typing the fix (nexumia-de/ephyra#50). Instead `check()` puts
+the whole reason in a `FormMessage` under the group it concerns, a
+`GtkLabel` with `caption` and `error` that wraps (also inside long host
+names), and marks the row with `error`:
+
+| Error | Group | Row |
+|---|---|---|
+| No or invalid address, server does not answer | Server (Home Network if only the local address is set or wrong) | Server Address (Local Address) |
+| Certificate file unreadable or refused | Server | Client Certificate |
+| Certificate password needed or wrong | Server | Certificate Password |
+| Proxy asks for HTTP Basic | Server | Proxy Login and its two fields |
+
+The local address not answering while the remote one does is a note
+(`dim-label`, not an error) under Home Network. A message stays until
+the person edits a field of the form, chooses or removes a certificate,
+or checks again; the form's own rewrites (the normalized address, the
+host list in `apply()`) do not clear it. The line is announced to screen
+readers (a label that appears is not read out, a toast is) and scrolled
+into view, since the button that failed is below the groups and the
+Server group is often scrolled away on a phone. For the proxy's own
+login the form opens "Sign In to the Proxy" without a message; when the
+person goes back without signing in, the form says the proxy asks for its
+own login and calls `done(None, None)`, also when the app replaces its
+pages meanwhile (it waits until the page has no parent; `hidden` comes
+while the page is still in the view). When both addresses are set and
+the check fails, both rows are marked: both failed, or they are
+different servers.
+A first-run page that moves on after a successful `check()` hides the
+Home Network note with the form; it shows `form.home_message.text` on the
+next page itself (Ephyra and Nauta: the Sign In page). Apps put
+their own errors about the address (Ephyra: "That is a different
+server") into `form.server_message.show(text, form.remote)`, and can use
+`FormMessage` on their own forms, such as a sign-in page; toasts stay for
+short confirmations. The `toast` argument of `ConnectionForm` is ignored
+and only kept for older callers. Tests `tests/lib/test_connection_form.py`
+(messages, rows, clearing, the scroll into view, back from the proxy's
+login).
+
 # Media proxy and player (`proxy`, `media`)
 
 GStreamer's HTTP source and HLS downloader can't present a client
@@ -419,6 +498,29 @@ phone, 2026-11-04). `video=False` plays sound only.
   runs). Apps that show subtitles draw them (Ephyra).
 - `position_now()` reads the position from the pipeline, between the
   250 ms `timestamp` updates.
+- **Stopping**: nothing to pass: `Media` finds the serving `MediaProxy`
+  whose URLs its `uri` is one of (`proxy.find()`, a weak registry that
+  `start()` fills and `stop()` empties). `Media(url, proxy=proxy)` still
+  overrides it. `stop()` then calls `proxy.end_streams(prefix)`: it cuts
+  the player's requests, also one still waiting for the server's
+  headers (the proxy registers its cancellable before `client.open`,
+  which takes it), closes the connections and waits for the handlers.
+  The player's requests are those whose server path starts with the
+  playlist's folder when the player plays a playlist (`.m3u8`, `.m3u`,
+  `.mpd`, with or without a query, as Jellyfin's transcoded
+  `master.m3u8?…`: the segments lie below it), else with the player's
+  file (path and query, a single stream); other players on the same
+  proxy keep playing. `end_streams()` without prefix cuts all.
+  Then `stop()` waits 30 ms before the pipeline goes READY (at most 1 s
+  for it, also without a proxy), NULL. Without that, a pipeline
+  stopped with an HTTP request in flight segfaulted in libsoup
+  (`g_input_stream_close` in souphttpsrc's thread, libsoup 3.4.4,
+  GStreamer 1.24.2): 5 of 40 runs of 150 stops in a test loop, also with
+  READY first and a wait for it; 0 of 64 with the streams closed and the
+  30 ms, and 0 of 32 with the proxy found by itself. `stop()` takes at
+  least 30 ms with a proxy (nexumia-de/nauta#108,
+  nexumia-de/phosh-toolkit#119). A route that is not a `MediaProxy`
+  gets no protection.
 - `stop()` releases the pipeline and the paintable on the main thread:
   gtk4paintablesink aborts the process when the garbage collector frees
   it on another thread, e.g. one of the proxy's (Ephyra, 2026-11-04).

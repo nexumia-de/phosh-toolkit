@@ -1,0 +1,22 @@
+# Installs apt packages on a runner with the firm's retry settings
+# (docs/ci-apt-install.md). Use it pinned like any action:
+#   - uses: nexumia-de/phosh-toolkit/.github/actions/apt-install@<commit of the tag> # v0.x.y
+#     with:
+#       packages: python3-pytest xvfb
+name: Install apt packages
+description: apt-get update and install with lock timeout and download retries.
+inputs:
+  packages:
+    description: Space-separated package names.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install ${{ inputs.packages }}
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # Unquoted on purpose: the input is a list of words.
+        # shellcheck disable=SC2086
+        "$GITHUB_ACTION_PATH/../../../scripts/apt-install.sh" $PACKAGES

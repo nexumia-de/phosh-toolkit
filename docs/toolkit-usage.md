@@ -90,7 +90,9 @@ Precheck job validates, default `data/*`; see
 (a tag `v<version>` attaches the bundles to its GitHub Release),
 `nightly` (every push to `main` also builds `<app id>.Devel` and
 attaches it to the pre-release `nightly`; see
-[release channels](flatpak-workflow.md#release-channels)) and
+[release channels](flatpak-workflow.md#release-channels)), `tag-prefix`
+(default `v`; the release tag prefix of one app in a repository with
+several) and
 `publish-repo` (repository to notify afterwards; needs the secret
 `PUBLISH_TOKEN`). Details in the [Flatpak workflow](flatpak-workflow.md);
 publishing to the phone through GNOME Software is described in
