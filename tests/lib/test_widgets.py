@@ -95,7 +95,6 @@ def test_image_cache_reports_failure(tmp_path):
     assert results == [None]
 
 
-
 def test_image_cache_replaces_a_truncated_file(tmp_path):
     # A write cut short by an older version left a partial file.
     path = tmp_path / file_name("cover")
