@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-17
+* **Add**: [Folders](folders.md): `folders` (`FolderList`), `folder_picker`, `folder_group` (`FolderGroup`) and `folder_row` (`FolderRow`) for media folders and one download folder chosen through the file chooser portal; missing folders stay listed. [Downloads](downloads.md#a-folder-outside-the-app): `Downloader(state_dir=, external=, used=)`, hidden part files (`.<name>.part`, **changed name**, no app uses the engine yet), `download_storage.safe_name()`/`unique_name()`/`root_problem()`/`remove_parts()`, blocked kind `folder`. Tests for the pure logic and the widgets; no screenshot (no broadway) and nothing on a real card (nexumia-de/phosh-toolkit#114).
+
 ## 2026-12-16
 * **Update**: [Design](design.md#page-composition): new section "Page composition" with rules P1–P11 (headline state first, one kind per boxed list, settings in an `AdwPreferencesDialog`, problems in banners and values stay values, diagnostics only while abnormal, effects not internals, row type by job, no trailing period, one account row with "Sign Out", task order, every state screenshotted), each with a rationale and an HIG or libadwaita source (the HIG has no preferences page: `developer.gnome.org/hig/patterns/containers/preferences.html` answers 404, so P3 cites the primary menu pattern and `AdwPreferencesDialog`). Rules 1, 6, 7 and 8 and the review checklist point to them; [adaptive rule 10](adaptive-libadwaita.md): no bottom bar on a page without a frequent action, Sign Out in the preferences; `agents/gtk-app.md` gets a one-line summary. From the design review of Reperio v0.3.0 (nexumia-de/reperio#48). All links checked to answer 200 on 2026-12-16.
 

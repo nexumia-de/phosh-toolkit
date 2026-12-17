@@ -40,7 +40,7 @@ be installed).
 | `downloads` | `Downloader`: worker threads over the queue; allowed/blocked state, cancel, pause, resume, room check before each file |
 | `download_fetch` | `fetch()`: one file, `*.part`, `Range`/`If-Range`, length check, atomic rename; `discard()`, `part_path()` |
 | `download_queue` | `Queue`, `Job`, `backoff()`: the saved list of files to download; no network, no threads, the clock is passed in |
-| `download_storage` | `file_name()`, `resolve()`, `used()`, `free()`, `room()`, `missing()`, `remove_all()`, `RESERVE` |
+| `download_storage` | `file_name()`, `safe_name()`, `unique_name()`, `resolve()`, `root_problem()`, `used()`, `free()`, `room()`, `missing()`, `remove_all()`, `remove_parts()`, `RESERVE` |
 | `download_network` | `allowed(policy, available, metered, route)`, `metered()` (GLib monitor, then NetworkManager's devices through `network.nm_metered()`), policies `HOME`, `WIFI` (default), `ANY` |
 
 # How an app uses it
@@ -101,9 +101,10 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
 
 # One file (`download_fetch`)
 
-- Written to `<target>.part` (mode 600), flushed and synced, then
-  renamed over the target and the directory synced: a target that
-  exists is complete. `<target>.part.json` remembers the validator
+- Written to the hidden `.<name>.part` beside the target (mode 600),
+  flushed and synced, then renamed over the target and the directory
+  synced: a target that exists is complete. `.<name>.part.json`
+  remembers the validator
   (strong `ETag`, else `Last-Modified`) and the length. When a
   download starts again, the old part is removed before the new
   validator is saved, so a crash in between cannot pair old bytes with
@@ -206,6 +207,24 @@ are `failed` at once. Being stopped from outside (network condition,
   once.
 - `stop()` waits 5 s for the workers; one still inside a request ends
   when that returns, also if `start()` was called meanwhile.
+
+# A folder outside the app
+
+For a download folder the user chose (the microSD card, a folder the
+file manager shows), see [folders](folders.md). What differs from the
+in-app default:
+
+- `queue.json` lives in `state_dir` (the app's data directory), so the
+  folder holds media files only; part files are hidden, so other
+  players and scanners skip them.
+- `external=True`: a missing or read-only `root` blocks the queue with
+  kind `folder` instead of being created; `resume()` tries again, the
+  queue is kept. A write error while the folder is gone ends the same
+  way, not as `failed`.
+- `used=` lets the app count its own files, since the folder may hold
+  others; `remove_all()` is not for such a folder.
+- `safe_name()` and `unique_name()` build the readable path parts;
+  `resolve()` still refuses everything that leaves `root`.
 
 # Not in it
 

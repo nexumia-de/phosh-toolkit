@@ -1,0 +1,226 @@
+"""safe_name() and a download folder outside the app: queue.json in a
+state directory, hidden parts, a folder that is gone. The file system
+behind a microSD card (exFAT) is not tested here, see
+docs/downloads.md#on-fat-and-exfat."""
+import os
+
+import pytest
+from download_server import DownloadServer
+from phosh_toolkit import download_storage as storage
+from phosh_toolkit.download_fetch import part_path
+from phosh_toolkit.download_queue import Queue
+from phosh_toolkit.downloads import FOLDER, Downloader, Job
+from phosh_toolkit.http import Client
+from test_downloads import DATA, Events, wait_for
+
+# -- safe_name ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Song", "Song"),
+    ("AC/DC", "AC_DC"),
+    ('What? <Now>: "A|B*C\\D"', "What_ _Now__ _A_B_C_D_"),
+    ("..hidden", "hidden"),
+    ("...", "Unknown"),
+    ("", "Unknown"),
+    (None, "Unknown"),
+    ("a\x00b\x1fc\x7fd\ne", "a b c d e"),
+    ("Title. . ", "Title"),
+    ("  two   spaces ", "two spaces"),
+    ("Café", "Café"),
+    ("Cafe\u0301", "Café"),
+])
+def test_safe_name_makes_a_name_every_file_system_accepts(text, expected):
+    assert storage.safe_name(text) == expected
+
+
+def test_safe_name_never_returns_a_path_that_leaves_a_folder(tmp_path):
+    for text in ("..", "../x", "/etc/passwd", "a/../../b", "\\..\\x"):
+        name = storage.safe_name(text)
+        assert "/" not in name and not name.startswith(".")
+        assert storage.resolve(tmp_path, name).parent == tmp_path.resolve()
+
+
+def test_safe_name_is_at_most_255_bytes_with_room_for_the_part_file():
+    for text in ("a" * 1000, "é" * 1000, "日本語" * 200, "😀" * 300):
+        for suffix in ("", "flac", ".opus", "no dot!"):
+            name = storage.safe_name(text, suffix)
+            assert len(name.encode()) <= storage.NAME_LIMIT
+            hidden = f".{name}.part.json.tmp"
+            assert len(hidden.encode()) <= storage.MAX_NAME
+            name.encode().decode("utf-8")      # cut on a character
+    assert storage.safe_name("a" * 1000, "flac").endswith("a.flac")
+    assert storage.safe_name("x", "no dot!") == "x"
+
+
+def test_safe_name_cut_does_not_leave_a_trailing_dot_or_space():
+    text = "a" * (storage.NAME_LIMIT - 1) + ". b"
+    assert not storage.safe_name(text).endswith((".", " "))
+
+
+def test_unique_name_numbers_collisions_and_ignores_case():
+    assert storage.unique_name("A.flac", []) == "A.flac"
+    taken = ["A.flac", "a (2).FLAC"]
+    assert storage.unique_name("a.flac", taken) == "a (3).flac"
+    assert storage.unique_name("Title", ["title"]) == "Title (2)"
+    assert storage.unique_name("a.b c", {"a.b c"}) == "a.b c (2)"
+    assert storage.unique_name("x.flac", lambda n: n != "x (4).flac") == \
+        "x (4).flac"
+    long = storage.safe_name("a" * 300, "flac")
+    again = storage.unique_name(long, {long})
+    assert again != long and len(again.encode()) <= storage.NAME_LIMIT
+
+
+def test_resolve_still_refuses_what_leaves_the_root(tmp_path):
+    root = tmp_path / "Music"
+    root.mkdir()
+    (tmp_path / "out").mkdir()
+    (root / "link").symlink_to(tmp_path / "out")
+    for target in ("../x", "/etc/x", "link/x", "a/../../x", "."):
+        with pytest.raises(ValueError):
+            storage.resolve(root, target)
+
+
+def test_hidden_parts(tmp_path):
+    target = tmp_path / "A" / "B" / "01 Song.flac"
+    assert part_path(target).name == ".01 Song.flac.part"
+    assert part_path(target).parent == target.parent
+
+
+def test_remove_parts_keeps_everything_else(tmp_path):
+    (tmp_path / "A").mkdir()
+    keep = [tmp_path / "A" / "x.flac", tmp_path / "A" / "a.part",
+            tmp_path / "other.txt"]
+    for path in keep:
+        path.write_text("x")
+    for name in (".x.flac.part", ".x.flac.part.json"):
+        (tmp_path / "A" / name).write_text("x")
+    storage.remove_parts(tmp_path)
+    assert sorted(p.name for p in tmp_path.rglob("*") if p.is_file()) == \
+        ["a.part", "other.txt", "x.flac"]
+
+
+def test_root_problem(tmp_path):
+    assert storage.root_problem(tmp_path) is None
+    assert "not there" in storage.root_problem(tmp_path / "card")
+    assert not (tmp_path / "card").exists()
+    if os.geteuid() != 0:
+        tmp_path.chmod(0o500)
+        try:
+            assert "written" in storage.root_problem(tmp_path)
+        finally:
+            tmp_path.chmod(0o700)
+
+# -- Downloader with a folder of the user's -----------------------------
+
+
+@pytest.fixture
+def files():
+    s = DownloadServer({"/a": DATA}).start()
+    yield s
+    s.stop()
+
+
+def folder_downloader(files, tmp_path, **kwargs):
+    http = Client("Test/1.0 (+https://example.org)")
+    events = Events()
+    state = tmp_path / "data"
+    root = tmp_path / "run" / "media" / "CARD" / "Music"
+    root.mkdir(parents=True)
+    queue = Queue(state / "queue.json", backoff=lambda attempts: 0.05)
+    downloader = Downloader(
+        root, lambda job, headers, cancellable=None: http.open(
+            "GET", files.url + "/" + job.id, headers,
+            cancellable=cancellable),
+        events, queue=queue, reserve=0, state_dir=state, external=True,
+        **kwargs)
+    downloader.events = events
+    return downloader
+
+
+def test_queue_json_stays_out_of_the_users_folder(files, tmp_path):
+    d = folder_downloader(files, tmp_path)
+    try:
+        d.add(Job("a", "Artist/Album/01 Song.flac", size=len(DATA)))
+        d.start()
+        d.set_allowed(True)
+        wait_for(lambda: d.events.done("a"))
+    finally:
+        d.stop()
+    names = sorted(str(p.relative_to(d.root)) for p in d.root.rglob("*"))
+    assert names == ["Artist", "Artist/Album",
+                     "Artist/Album/01 Song.flac"]
+    assert (tmp_path / "data" / "queue.json").is_file()
+
+
+def test_the_default_keeps_queue_json_in_the_root(tmp_path):
+    d = Downloader(tmp_path / "offline", lambda *a: None)
+    assert d.queue.path == tmp_path / "offline" / "queue.json"
+
+
+def test_a_part_is_hidden_while_downloading(files, tmp_path):
+    d = folder_downloader(files, tmp_path)
+    target = d.root / "A" / "x.flac"
+    part_path(target).parent.mkdir()
+    part_path(target).write_bytes(DATA[:10])
+    assert [p.name for p in target.parent.iterdir()] == [".x.flac.part"]
+
+
+def test_a_missing_folder_blocks_the_queue_and_resume_goes_on(files,
+                                                              tmp_path):
+    d = folder_downloader(files, tmp_path)
+    gone = d.root.with_name("Gone")
+    d.root.rename(gone)         # the card is out
+    try:
+        d.add(Job("a", "A/x.flac", size=len(DATA)))
+        d.start()
+        d.set_allowed(True)
+        wait_for(lambda: d.blocked is not None)
+        assert d.blocked.kind == FOLDER
+        assert not d.root.exists()          # never created
+        assert [j.id for j in d.jobs()] == ["a"]    # queue kept
+        assert d.events.of("a", "failed") == []
+        gone.rename(d.root)                 # card back
+        d.resume()
+        assert d.blocked is None
+        wait_for(lambda: d.events.done("a"))
+        assert (d.root / "A" / "x.flac").read_bytes() == DATA
+    finally:
+        d.stop()
+
+
+def test_a_write_error_after_the_card_went_blocks(files, tmp_path):
+    d = folder_downloader(files, tmp_path)
+    gone = d.root.with_name("Gone")
+    job = Job("a", "x.flac")
+    d.queue.add(job)
+    d.queue.start("a")
+    d.root.rename(gone)
+    changed = d._finished(job, OSError(5, "I/O error"))
+    assert d.blocked.kind == FOLDER
+    assert d.jobs()[0].state == "queued"
+    assert changed[-1] is None
+
+
+def test_used_can_count_the_apps_own_files_only(tmp_path):
+    (tmp_path / "other.mp3").write_bytes(b"x" * 1000)
+    d = Downloader(tmp_path, lambda *a: None, used=lambda: 42)
+    assert d.used() == 42
+    assert Downloader(tmp_path, lambda *a: None).used() >= 1000
+
+
+def test_the_apps_own_missing_root_is_still_made_on_first_use(files,
+                                                              tmp_path):
+    http = Client("Test/1.0 (+https://example.org)")
+    d = Downloader(tmp_path / "new" / "offline",
+                   lambda job, h, cancellable=None: http.open(
+                       "GET", files.url + "/" + job.id, h,
+                       cancellable=cancellable),
+                   Events(), reserve=0)
+    try:
+        d.add(Job("a", "a", size=len(DATA)))
+        d.start()
+        d.set_allowed(True)
+        wait_for(lambda: (d.root / "a").is_file())
+    finally:
+        d.stop()

@@ -14,11 +14,16 @@ from gi.repository import Gio
 
 from phosh_toolkit import download_fetch as fetching
 from phosh_toolkit import download_storage as storage
-from phosh_toolkit.download_fetch import (CANCELLED, SIZE, SPACE,
-                                          DownloadError)
+from phosh_toolkit.download_fetch import CANCELLED, SIZE, SPACE, DownloadError
 from phosh_toolkit.download_queue import DONE, PAUSED, Job, Queue
-from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, NETWORK,
-                                PROXY_LOGIN, TLS, HttpError)
+from phosh_toolkit.http import (
+    AUTH,
+    CERTIFICATE_REQUIRED,
+    NETWORK,
+    PROXY_LOGIN,
+    TLS,
+    HttpError,
+)
 
 log = logging.getLogger("phosh_toolkit.downloads")
 
@@ -29,6 +34,7 @@ __all__ = ["Downloader", "Job"]
 BLOCKING = (AUTH, CERTIFICATE_REQUIRED, PROXY_LOGIN, TLS)
 # Other DownloadError/Job.error kinds of this module.
 TARGET = "target"
+FOLDER = "folder"   # the download folder is gone or read-only: blocked
 FILE = "file"
 ERROR = "error"
 # Seconds between two progress notifications of a job.
@@ -53,20 +59,31 @@ class Downloader:
     priority=GLib.PRIORITY_DEFAULT (an idle source never runs while slow
     frames keep the window redrawing, see tasks.py).
 
+    `state_dir` holds queue.json (default `root`): with a folder the
+    user chose, `root` holds only media files. `external=True` marks
+    such a root: a missing `root` (card removed) is never created but
+    blocks the queue with kind FOLDER, as does one that cannot be
+    written to; `resume()` tries again. `used()` (bytes the app's
+    downloads take, default: everything below `root`) lets the app
+    count only its own files in a folder that holds other things too.
+
     Nothing runs before start() and while `allowed` is false: the app
     sets it from download_network.allowed() and again on every network
     change. `limit` is the user's space limit in bytes (None: none)."""
 
     def __init__(self, root, open_request, notify=None, workers=1,
-                 limit=None, reserve=storage.RESERVE, queue=None):
+                 limit=None, reserve=storage.RESERVE, queue=None,
+                 state_dir=None, external=False, used=None):
         self.root = Path(root)
         self.open_request = open_request
         self.notify = notify
         self.workers = workers
         self.limit = limit
         self.reserve = reserve
-        self.queue = Queue(self.root / "queue.json") if queue is None \
-            else queue
+        self.external = external
+        self._used = used
+        self.queue = Queue(Path(state_dir or self.root) / "queue.json") \
+            if queue is None else queue
         self._wake = threading.Condition(threading.RLock())
         self._allowed = False
         self._blocked = None
@@ -86,7 +103,9 @@ class Downloader:
     @property
     def blocked(self):
         """The http.HttpError that stopped the queue (signed out,
-        certificate, proxy login), or None. resume() clears it."""
+        certificate, proxy login) or the DownloadError of kind FOLDER
+        (download folder gone or read-only), or None. resume() clears
+        it."""
         return self._blocked
 
     def jobs(self):
@@ -100,7 +119,7 @@ class Downloader:
 
     def used(self):
         """Bytes the downloads take on disk."""
-        return storage.used(self.root)
+        return self._used() if self._used else storage.used(self.root)
 
     # -- control ------------------------------------------------------
 
@@ -268,13 +287,14 @@ class Downloader:
 
     def _download(self, job, cancellable):
         """The size of the finished file. Raises what went wrong."""
+        self._check_root()
         target = storage.resolve(self.root, job.target)
         if target.is_file() and job.size in (None, target.stat().st_size):
             fetching.discard(target)        # an older attempt's leftovers
             return target.stat().st_size    # there from an earlier run
         part = fetching.part_path(target)
         have = part.stat().st_size if part.is_file() else 0
-        used = storage.used(self.root)
+        used = self.used()
         need = job.size if job.size is not None else job.estimate
         short = storage.missing(None if need is None else max(need - have, 0),
                                 used, storage.free(self.root), self.limit,
@@ -352,7 +372,11 @@ class Downloader:
             if isinstance(result, DownloadError) and result.kind == CANCELLED:
                 self.queue.requeue(job.id)   # network condition, stop
                 return [replace(current)]
-            if isinstance(result, HttpError) and result.kind in BLOCKING:
+            if isinstance(result, OSError) and self._root_problem():
+                # The card went away while a file was written.
+                result = DownloadError(FOLDER, self._root_problem())
+            if isinstance(result, (HttpError, DownloadError)) and \
+                    result.kind in BLOCKING + (FOLDER,):
                 self._blocked = result
                 self.queue.requeue(job.id)
                 self._cancel_running()
@@ -367,6 +391,16 @@ class Downloader:
             failed = self.queue.fail(job.id, kind, str(result), retry,
                                      missing, grew and kind != SIZE)
             return [replace(failed)]
+
+    def _root_problem(self):
+        if self.external or self.root.exists():
+            return storage.root_problem(self.root)
+        return None     # the app's own directory is made on first use
+
+    def _check_root(self):
+        problem = self._root_problem()
+        if problem:
+            raise DownloadError(FOLDER, problem)
 
     def _remove_target(self, job):
         try:
