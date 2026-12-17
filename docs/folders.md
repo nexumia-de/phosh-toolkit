@@ -4,7 +4,7 @@ title: Folders the user chooses
 description: The folder list preferences group, the single folder row and the download folder outside the app that Nauta and Ephyra share - file chooser portal, saved paths, missing folders, readable names that every file system accepts.
 tags: [shared-code, folders, downloads, portal, flatpak, gtk, python]
 resource: ../lib/phosh_toolkit/folders.py
-generated: { by: claude-code/2.1.332, at: 2026-12-17T12:00:00Z }
+generated: { by: claude-code/2.1.332, at: 2026-12-17T18:00:00Z }
 sources:
   - id: issue-114
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/114
@@ -26,7 +26,7 @@ and the engine parts are here, once ([code reuse](decisions/code-reuse.md)).
 | `folders` | no (GLib) | `FolderList(paths, default, default_on)`: the default XDG folder (`"MUSIC"`, `"VIDEOS"`, …) first, switched off but not removed; added folders; `add()`, `remove()`/`restore()` for Undo, `active()`, `Folder.missing`; `is_missing()` |
 | `folder_picker` | yes | `choose_folders(parent, title, done, multiple=True)`: `Gtk.FileDialog`, in the Flatpak the file chooser portal |
 | `folder_group` | yes | `FolderGroup(folders, title, description)`: an `Adw.PreferencesGroup` with a row per folder, **Add Folder…**, remove with an Undo toast, signal `changed` |
-| `folder_row` | yes | `FolderRow(title, path, placeholder="In the App")`: one folder (the download folder); signal `changed`, `path` |
+| `folder_row` | yes | `FolderRow(title, path, placeholder="In the App")`: one folder (the download folder); signal `changed`, `path`; a reset button back to the placeholder with an Undo toast |
 
 # How an app uses it
 
@@ -40,7 +40,10 @@ scan(music.active())
 
 - The app saves `paths` (a list of strings) and `default_on`; nothing
   else. `FolderRow` for a single folder: `row.path` is None for "In the
-  App", the app saves it and passes it as `Downloader(root, …)`.
+  App", the app saves it and passes it as `Downloader(root, …)`. While
+  a folder is set, the row has a reset button (**Use App Folder**,
+  `reset_label`) that goes back to the placeholder with an Undo toast,
+  e.g. when the card is gone for good.
 - Paths are kept exactly as the chooser gave them. In the Flatpak that
   is a document portal path (`/run/user/<uid>/doc/<id>/<name>`), which
   stays valid after a restart; it is never resolved to another path.
@@ -87,9 +90,39 @@ Details of the engine: [downloads](downloads.md#a-folder-outside-the-app).
   symlinks are made (`O_NOFOLLOW` only refuses them).
 - The rename of the finished file over the target and the directory sync
   (errors ignored) are POSIX calls that the kernel's vfat/exfat drivers
-  implement; **not verified on a card** from the cloud container
-  (nexumia-de/phosh-toolkit#114, task "On the phone": download to the
-  card, take it out during a download, put it back).
+  implement. Checked on an exFAT image through FUSE (below); **not yet on
+  a card in the phone** with the kernel driver (nexumia-de/phosh-toolkit#114,
+  task "On the phone").
+- A card pulled out during a write makes `stat()` on the folder fail
+  with `EIO` (kernel) or `ENOTCONN` (FUSE), not `ENOENT`; `Path.is_dir()`
+  raises those. `root_problem()` takes any such error as "not there", so
+  the queue blocks with kind `folder` instead of ending the worker thread
+  with the job left running (found by the FUSE check below).
+
+## Check on an exFAT image (2026-12-17, cloud container)
+
+The container's kernel has no vfat or exfat driver, so the images were
+mounted through FUSE: `exfat-fuse` 1.4.0 on a loop device
+(`mkfs.exfat`), `fusefat` for FAT16. This exercises the engine on the
+file system's rules (no hard links, no symbolic links, no modes), not
+the phone's kernel driver.
+
+- exFAT: `test_download_folder.py`, `test_download_fetch.py`,
+  `test_downloads.py` and `test_download_queue.py` with `--basetemp` on
+  the image: 117 passed, 6 failed, all expected: four tests cannot make
+  their symbolic link (`ENOSYS`; the engine never makes one) and two
+  check mode `0600`, which exFAT does not store (the files show `0777`).
+  `queue.json` is in `state_dir` in the app's data, so it stays private.
+- Card pulled during a download (a script, not in the suite): a 4 MiB
+  download at 512 KiB/s, the FUSE daemon killed after 3 s. Result:
+  `blocked` kind `folder`, queue kept, no `failed` event; `fsck.exfat`
+  clean; after remounting, `resume()` continued with `Range:
+  bytes=1572840-` and the file was complete and equal, with no part
+  left. Before the `root_problem()` fix the worker thread died.
+- `fusefat` is not usable for this: it refuses `ftruncate()` and writes
+  at an offset into an existing file (`EPERM`) and returned corrupted
+  data after a resume, so its failures say nothing about the kernel's
+  vfat driver.
 
 # Verified (2026-12-17, cloud container, Python 3.12)
 
@@ -98,4 +131,6 @@ Details of the engine: [downloads](downloads.md#a-folder-outside-the-app).
   collisions, hidden parts, state directory, missing folder, write error
   after the card went), the existing download tests with the new part
   names.
-- No screenshot: `gtk4-broadwayd` is not installed in the container.
+- Screenshot of `FolderGroup` and `FolderRow` in an `AdwPreferencesPage`
+  at 360×720 (scale 1): no horizontal scrolling, missing folders marked,
+  the reset button only on a row with a folder. Not at desktop size.

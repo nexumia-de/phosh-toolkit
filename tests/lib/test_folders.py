@@ -169,3 +169,29 @@ def test_names_and_paths_with_markup_characters_are_shown_as_text(
     for path, name in ((card, "Rock & Pop"), (odd, "<x>")):
         assert not rows[path].get_use_markup()
         assert rows[path].get_title() == name
+
+
+def test_folder_row_resets_to_the_placeholder_with_undo(tmp_path,
+                                                        monkeypatch):
+    toasts = []
+    monkeypatch.setattr(folder_group, "toast_target",
+                        lambda widget: type("T", (), {
+                            "add_toast": staticmethod(toasts.append)}))
+    card = portal(tmp_path)
+    row = FolderRow("Download Folder", path=card)
+    seen = []
+    row.connect("changed", lambda *_: seen.append(row.path))
+    assert row.reset_button.get_visible()
+    os.rmdir(card)                          # the card is gone for good
+    row.set_path(card)
+    assert row.has_css_class("warning")
+    row.reset_button.emit("clicked")
+    assert row.path is None and row.get_subtitle() == "In the App"
+    assert not row.reset_button.get_visible()
+    assert not row.has_css_class("warning")
+    assert toasts[0].get_button_label() == "Undo"
+    toasts[0].emit("button-clicked")
+    assert row.path == card and seen == [None, card]
+    row.reset()
+    row.reset()                             # nothing to reset: no toast
+    assert len(toasts) == 2
