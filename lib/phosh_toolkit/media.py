@@ -83,6 +83,8 @@ def select(streams, audio_position):
 # and 30 ms of grace it did not in 64 runs of 150 stops, against about
 # one run in five before (waiting for READY first did not help).
 SETTLE = 0.03
+# Paths that are playlists: their segments lie in the same folder.
+PLAYLISTS = (".m3u8", ".m3u", ".mpd")
 
 
 class Media(GObject.Object):
@@ -112,11 +114,14 @@ class Media(GObject.Object):
         parts = urlsplit(uri)
         self._secret = parts.path.split("/")[1] \
             if parts.scheme in ("http", "https") and parts.path.count("/") > 1 else ""
-        # The server paths this player requests: the file with its query
-        # (one stream), else the folder (an HLS playlist and its parts).
+        # The server paths this player requests: for a playlist (HLS,
+        # DASH) its folder, which holds the playlist and its segments,
+        # whatever query the playlist has; else the file with its query.
         path = parts.path[len(self._secret) + 1:] if self._secret else ""
-        self._streams = path + "?" + parts.query if parts.query else \
-            path[:path.rfind("/") + 1]
+        if path.lower().endswith(PLAYLISTS):
+            self._streams = path[:path.rfind("/") + 1]
+        else:
+            self._streams = path + "?" + parts.query if parts.query else path
         self.audio_position = audio_position
         self._collection = None
         self._name = self.pipeline.get_name()

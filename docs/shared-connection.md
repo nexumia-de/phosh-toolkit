@@ -506,9 +506,11 @@ phone, 2026-11-04). `video=False` plays sound only.
   headers (the proxy registers its cancellable before `client.open`,
   which takes it), closes the connections and waits for the handlers.
   The player's requests are those whose server path starts with the
-  player's file (path and query, a single stream) or, without a query,
-  with its folder (an HLS playlist and its parts); other players on the
-  same proxy keep playing. `end_streams()` without prefix cuts all.
+  playlist's folder when the player plays a playlist (`.m3u8`, `.m3u`,
+  `.mpd`, with or without a query, as Jellyfin's transcoded
+  `master.m3u8?…`: the segments lie below it), else with the player's
+  file (path and query, a single stream); other players on the same
+  proxy keep playing. `end_streams()` without prefix cuts all.
   Then `stop()` waits 30 ms before the pipeline goes READY (at most 1 s
   for it, also without a proxy), NULL. Without that, a pipeline
   stopped with an HTTP request in flight segfaulted in libsoup

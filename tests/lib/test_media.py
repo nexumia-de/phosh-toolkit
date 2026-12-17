@@ -173,6 +173,14 @@ def test_media_finds_its_proxy_by_itself(server):
         assert media._proxy is proxy
         assert media._streams == "/media?id=1"
         assert Media(proxy.url("/a/b.m3u8"), video=False)._streams == "/a/"
+        # Jellyfin's transcoded HLS: the playlist has a query, and its
+        # segments lie below the playlist's folder with their own query.
+        hls = Media(proxy.url("/videos/abc/master.m3u8?MediaSourceId=abc"
+                              "&PlaySessionId=s"), video=False)._streams
+        assert hls == "/videos/abc/"
+        assert "/videos/abc/hls1/main/0.ts?PlaySessionId=s".startswith(hls)
+        assert Media(proxy.url("/song.flac"), video=False)._streams == \
+            "/song.flac"
         assert Media(TRACKS.as_uri(), video=False)._proxy is None
         explicit = Media(proxy.url("/x"), video=False, proxy=other)
         assert explicit._proxy is other
