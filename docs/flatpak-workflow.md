@@ -90,8 +90,13 @@ App repositories call the reusable workflow; see
 (x86_64) and `ubuntu-24.04-arm` (aarch64), installs `flatpak` and
 `flatpak-builder` from apt, lifts Ubuntu's AppArmor restriction on
 unprivileged user namespaces (needed by bubblewrap), caches
-`.flatpak-builder` (one cache entry per architecture and manifest hash;
-it is refreshed when the manifest changes), builds with
+`.flatpak-builder` (one cache entry per architecture, variant and hash
+of the resolved manifest, `flatpak-builder --show-manifest`, which
+inlines included module files such as `toolkit/flatpak/libshumate.yml`
+and source JSON such as cargo sources; the entry is refreshed when any
+of them changes. Local files a source names by `path:` (patches) are not
+in the hash, so a changed patch alone rebuilds its module without a new
+entry), builds with
 `--bundle-sources` and uploads `<bundle>-<arch>.flatpak` plus the source
 bundle `<bundle>-sources-<arch>.flatpak` (runtime `<app id>.Sources`) as
 an artifact named `<bundle>-<arch>`.
