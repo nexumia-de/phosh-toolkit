@@ -341,14 +341,22 @@ jobs:
         id: meta
         env:
           MANIFEST: ${{ steps.manifest.outputs.path }}
+          SOURCE_MANIFEST: ${{ inputs.manifest }}
           BUNDLE: ${{ inputs.bundle }}
           VARIANT: ${{ matrix.variant }}
         run: |
-          # The resolved manifest inlines every included module file and
-          # source JSON (toolkit/flatpak/*.yml, cargo sources), so its hash
-          # keys the cache below (nexumia-de/phosh-toolkit#131).
           resolved=$RUNNER_TEMP/resolved-manifest.json
           flatpak-builder --show-manifest "$MANIFEST" > "$resolved"
+          # The resolved manifest inlines every included module file and
+          # source JSON (toolkit/flatpak/*.yml, cargo sources), so its hash
+          # keys the cache below (nexumia-de/phosh-toolkit#131). Hashed from
+          # the caller's manifest: the nightly one carries the commit in
+          # its build label and would save a new entry on every push.
+          if [[ $MANIFEST == "$SOURCE_MANIFEST" ]]; then
+            manifest_hash=$(sha256sum < "$resolved" | cut -d' ' -f1)
+          else
+            manifest_hash=$(flatpak-builder --show-manifest "$SOURCE_MANIFEST" | sha256sum | cut -d' ' -f1)
+          fi
           app_id=$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m.get("id") or m["app-id"])' "$resolved")
           bundle=${BUNDLE:-$app_id}
           if [[ -n $BUNDLE && $VARIANT == nightly ]]; then bundle+=.Devel; fi
@@ -357,7 +365,7 @@ jobs:
           {
             echo "app-id=$app_id"
             echo "bundle=$bundle"
-            echo "manifest-hash=$(sha256sum < "$resolved" | cut -d' ' -f1)"
+            echo "manifest-hash=$manifest_hash"
             echo 'modules<<EOF'
             python3 -c '
           import json, sys

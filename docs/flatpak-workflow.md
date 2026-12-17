@@ -91,7 +91,8 @@ App repositories call the reusable workflow; see
 `flatpak-builder` from apt, lifts Ubuntu's AppArmor restriction on
 unprivileged user namespaces (needed by bubblewrap), caches
 `.flatpak-builder` (one cache entry per architecture, variant and hash
-of the resolved manifest, `flatpak-builder --show-manifest`, which
+of the caller's resolved manifest, `flatpak-builder --show-manifest`
+(not the nightly one, whose build label changes with every commit), which
 inlines included module files such as `toolkit/flatpak/libshumate.yml`
 and source JSON such as cargo sources; the entry is refreshed when any
 of them changes. Local files a source names by `path:` (patches) are not
