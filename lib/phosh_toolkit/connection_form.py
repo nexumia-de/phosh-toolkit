@@ -1,30 +1,15 @@
 """Where the server is: its address, the client certificate and the home
 network (phosh-toolkit docs/shared-connection.md). The same groups serve
 the first-run setup page and the "Connection" page of the preferences."""
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gtk
 
-from phosh_toolkit import network, proxy_login, route, tls
+from phosh_toolkit import connection_check, network, proxy_login, route
 from phosh_toolkit.certificate_rows import CertificateRows
+# describe_error is imported from here by apps.
+from phosh_toolkit.connection_check import describe_error  # noqa: F401
 from phosh_toolkit.form_message import FormMessage
-from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, PROXY_LOGIN, Client,
-                                HttpError, basic_auth, origin)
-from phosh_toolkit.router import probe_addresses
-
-
-def describe_error(error):
-    """The reason a connection failed, for the form's message line."""
-    if isinstance(error, HttpError):
-        if error.kind == CERTIFICATE_REQUIRED:
-            return "The server asks for a client certificate. Choose yours above."
-        if error.kind == AUTH:
-            return "Wrong user name or password"
-        if error.kind == PROXY_LOGIN and error.wants_basic:
-            return ("The proxy in front of the server asks for its user name "
-                    "and password. Enter them under Proxy Login.")
-        if error.kind == PROXY_LOGIN:
-            return "The proxy in front of the server asks for its own login"
-        return str(error)
-    return str(error) or "Something went wrong"
+from phosh_toolkit.home_networks import HomeNetworks
+from phosh_toolkit.http import HttpError, origin
 
 
 class ConnectionForm:
@@ -68,7 +53,6 @@ class ConnectionForm:
         self.certificates = certificates
         self.probe = probe
         self.user_agent = user_agent
-        self.networks = list(account.home_networks)
         # Proxy login (proxy_login.py): the stored cookies, plus new ones
         # from a login in this form, saved by apply().
         self.cookies = proxy_login.CookieJar(certificates.keyring)
@@ -125,26 +109,15 @@ class ConnectionForm:
         self.local = Adw.EntryRow(title="Local Address", text=account.local_url,
                                   input_purpose=Gtk.InputPurpose.URL)
         self.home.add(self.local)
-        self.network_rows = []
-        self.add_current = Adw.ActionRow(title="Add Current Wi-Fi",
-                                         activatable=True)
-        self.add_current.add_prefix(Gtk.Image(icon_name="list-add-symbolic"))
-        self.add_current.connect("activated", self._on_add_current)
-        self.home.add(self.add_current)
-        self.add_named = Adw.EntryRow(title="Add Wi-Fi by Name",
-                                      show_apply_button=True)
-        self.add_named.connect("apply", self._on_add_named)
-        self.home.add(self.add_named)
         self.home_message = FormMessage(self.home)
+        self.home_networks = HomeNetworks(self.home, account.home_networks,
+                                          network.current_ssids())
         self._rewriting = False
         for entry in (self.remote, self.password, self.hosts_entry, self.local):
             entry.connect("changed", self._on_edited)
         if self.proxy is not None:
             self.proxy_user.connect("changed", self._on_edited)
             self.proxy_password.connect("changed", self._on_edited)
-        self._refresh_networks()
-        self._current_ssids = network.current_ssids()
-        self._refresh_current()
 
     @property
     def groups(self):
@@ -219,57 +192,27 @@ class ConnectionForm:
         tls.CertificateError or OSError."""
         return self.certificate_rows.certificate()
 
-    # --- home networks ---------------------------------------------------
+    # --- home networks (home_networks.py) -------------------------------
 
-    def _refresh_networks(self):
-        for row in self.network_rows:
-            self.home.remove(row)
-        self.network_rows = []
-        for ssid in self.networks:
-            row = Adw.ActionRow(title=GLib.markup_escape_text(ssid))
-            row.add_prefix(Gtk.Image(icon_name="network-wireless-symbolic"))
-            remove = Gtk.Button(icon_name="list-remove-symbolic",
-                                valign=Gtk.Align.CENTER,
-                                tooltip_text="Remove Network")
-            remove.add_css_class("flat")
-            remove.update_property([Gtk.AccessibleProperty.LABEL],
-                                   [f"Remove {ssid}"])
-            remove.connect("clicked", self._on_remove_network, ssid)
-            row.add_suffix(remove)
-            self.home.add(row)
-            self.network_rows.append(row)
-        # Keep the add rows last.
-        for row in (self.add_current, self.add_named):
-            self.home.remove(row)
-            self.home.add(row)
+    @property
+    def networks(self):
+        return self.home_networks.networks
 
-    def _refresh_current(self):
-        ssids = sorted((self._current_ssids or set()) - set(self.networks))
-        self.add_current.set_sensitive(bool(ssids))
-        self.add_current.set_subtitle(
-            GLib.markup_escape_text(", ".join(ssids)) if ssids else
-            "Not connected to a Wi-Fi network" if self._current_ssids is not None
-            else "Wi-Fi name not available")
+    @property
+    def network_rows(self):
+        return self.home_networks.rows
 
-    def _add(self, ssid):
-        ssid = ssid.strip()
-        if ssid and ssid not in self.networks:
-            self.networks.append(ssid)
-            self._refresh_networks()
-            self._refresh_current()
+    @property
+    def add_current(self):
+        return self.home_networks.add_current
+
+    @property
+    def add_named(self):
+        return self.home_networks.add_named
 
     def _on_add_current(self, *_):
-        for ssid in sorted((self._current_ssids or set()) - set(self.networks)):
-            self._add(ssid)
+        self.home_networks.on_add_current()
 
-    def _on_add_named(self, row):
-        self._add(row.get_text())
-        row.set_text("")
-
-    def _on_remove_network(self, button, ssid):
-        self.networks.remove(ssid)
-        self._refresh_networks()
-        self._refresh_current()
 
     # --- values ------------------------------------------------------------
 
@@ -329,124 +272,23 @@ class ConnectionForm:
             self._remote_at_start = account.remote_url
         self.certificate_rows.apply(account)
 
+    # --- check (connection_check.py) --------------------------------------
+
     def check(self, done):
         """Validate, load the certificate and ask the server(s).
         done(answers, http) on success (see router.probe_addresses), or
         done(None, None) after an error shown in the form. Returns False
         when nothing was sent."""
-        self.clear_messages()
-        try:
-            remote, local = self.addresses()
-            certificate = self.certificate()
-        except route.AddressError as e:
-            # addresses() checks the remote row first and marks the one
-            # that failed; the local row may still carry a mark from apply().
-            self._address_message(str(e),
-                                  not self.remote.has_css_class("error"))
-            return False
-        except tls.PasswordNeeded as e:
-            self.password.set_visible(True)
-            self.server_message.show(str(e), self.password)
-            return False
-        except (tls.CertificateError, OSError) as e:
-            self.server_message.show(str(e), self.cert_row)
-            return False
-        self.password.remove_css_class("error")
-        http = Client(self.user_agent)
-        http.certificate = certificate
-        http.certificate_hosts = (
-            proxy_login.certificate_hosts(remote, self.certificate_hosts())
-            | proxy_login.certificate_hosts(local))
-        http.cookies = dict(self.proxy_cookies)
-        user, proxy_password = self.proxy_credentials()
-        if self.proxy is not None:
-            self.proxy_user.remove_css_class("error")
-            self.proxy_password.remove_css_class("error")
-        if user and remote:
-            http.proxy_auth = {origin(remote): basic_auth(user, proxy_password)}
-
-        def probed(answers, error):
-            if getattr(error, "kind", None) == PROXY_LOGIN and error.wants_basic \
-                    and self.proxy is not None:
-                self.proxy.set_expanded(True)
-                self.server_message.show(describe_error(error), self.proxy,
-                                         self.proxy_user, self.proxy_password)
-                done(None, None)
-                return
-            if getattr(error, "kind", None) == PROXY_LOGIN and \
-                    self._proxy_login(error, http, remote, local, done):
-                return
-            if error is not None:
-                if getattr(error, "kind", None) == CERTIFICATE_REQUIRED:
-                    self.server_message.show(describe_error(error), self.cert_row)
-                elif remote and local:
-                    # Both failed, or they are different servers.
-                    self.server_message.show(describe_error(error),
-                                             self.remote, self.local)
-                else:
-                    self._address_message(describe_error(error), not remote)
-                done(None, None)
-                return
-            local_answer = answers.get(route.LOCAL)
-            if isinstance(local_answer, HttpError) and route.REMOTE in answers:
-                self.home_message.note("The local address does not answer "
-                                       "from here; it is tried again at home.")
-            done(answers, http)
-
-        probe_addresses(self.probe(http), remote, local, probed)
-        return True
+        return connection_check.check(self, done)
 
     def _proxy_login(self, error, http, remote, local, done):
         """Show the proxy's login page; afterwards check() again. False if
         it can't be shown."""
-        server = remote or local
-        push_pop = self._page_stack()
-        if push_pop is None or not proxy_login.available():
-            return False
-        push, pop = push_pop
-
-        state = {"signed_in": False}
-
-        def signed_in(cookies):
-            state["signed_in"] = True
-            self.proxy_cookies[origin(server)] = cookies
-            pop()
-            if not self.check(done):
-                done(None, None)
-
-        def left(page, _):
-            # Popped or replaced: the view drops the page after its
-            # transition. ("hidden" comes while it is still in the view.)
-            if page.get_parent() is not None:
-                return
-            page.disconnect(handler)
-            if not state["signed_in"]:
-                # Back without signing in.
-                self._address_message(describe_error(error), not remote)
-                done(None, None)
-
-        # The proxy's login page says itself what it is for.
-        page = proxy_login.make_page(
-            server, error.url or server, http,
-            lambda client, url, timeout: self.probe(client)(url, timeout),
-            signed_in, self.trusted,
-            certificate_hosts_extra=self.certificate_hosts())
-        push(page)
-        handler = page.connect("notify::parent", left)
-        return True
+        return connection_check.show_proxy_login(self, error, http, remote,
+                                                 local, done)
 
     def _page_stack(self):
-        """(push, pop) for a page shown where the form is: the
-        Adw.PreferencesDialog's subpages when the form is in one (the
-        window's pages lie behind the dialog), else the window's `nav`.
-        None if there is neither."""
-        dialog = self.server.get_ancestor(Adw.PreferencesDialog)
-        if dialog is not None:
-            return dialog.push_subpage, dialog.pop_subpage
-        nav = getattr(self.window, "nav", None)
-        if nav is None:
-            return None
-        return nav.push, nav.pop
+        return connection_check.page_stack(self)
 
     def reachable_url(self, answers):
         """The address that answered, local preferred, after check()."""
