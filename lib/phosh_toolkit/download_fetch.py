@@ -1,7 +1,8 @@
-"""Download one file: written to "<target>.part", continued with Range
-after a broken connection, checked against its length and renamed when
-complete (phosh-toolkit docs/downloads.md). The caller opens the request,
-so this module never sees an address, credentials or a certificate.
+"""Download one file: written to the hidden ".<name>.part", continued
+with Range after a broken connection, checked against its length and
+renamed when complete (phosh-toolkit docs/downloads.md). The caller
+opens the request, so this module never sees an address, credentials or
+a certificate.
 No GTK."""
 import inspect
 import json
@@ -11,9 +12,15 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 from phosh_toolkit import http
-from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, NETWORK,
-                                PROXY_LOGIN, SERVER, HttpError,
-                                is_certificate_page)
+from phosh_toolkit.http import (
+    AUTH,
+    CERTIFICATE_REQUIRED,
+    NETWORK,
+    PROXY_LOGIN,
+    SERVER,
+    HttpError,
+    is_certificate_page,
+)
 
 CHUNK = 64 * 1024
 
@@ -32,11 +39,14 @@ class DownloadError(Exception):
 
 
 def part_path(target):
-    return Path(f"{target}.part")
+    """The unfinished file: hidden (".<name>.part"), so players and
+    scanners that read the user's folder skip it."""
+    target = Path(target)
+    return target.with_name(f".{target.name}.part")
 
 
 def _state_path(target):
-    return Path(f"{target}.part.json")
+    return Path(f"{part_path(target)}.json")
 
 
 def discard(target):

@@ -431,7 +431,7 @@ def test_a_certificate_page_and_a_basic_challenge_are_recognised(tmp_path):
 def test_the_state_file_is_private(files, tmp_path):
     target = tmp_path / "a.flac"
     broken(files, target)
-    state = Path(f"{target}.part.json")
+    state = Path(f"{part_path(target)}.json")
     assert state.stat().st_mode & 0o777 == 0o600
     Path(f"{state}.tmp").write_text("{}")
     discard(target)

@@ -3,7 +3,7 @@ type: Decision Record
 title: Release channels from main and tags
 description: The default branch feeds a nightly app <app id>.Devel, tags v<version> feed the stable app; no long-lived nightly branch.
 tags: [decision, flatpak, release, nightly, ci]
-generated: { by: claude-code/2.1.310, at: 2026-10-25T16:00:00Z }
+generated: { by: claude-code/2.1.310, at: 2026-12-17T08:00:00Z }
 ---
 
 # Status

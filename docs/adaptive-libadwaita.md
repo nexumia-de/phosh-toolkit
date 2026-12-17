@@ -3,7 +3,7 @@ type: Guideline
 title: Adaptive libadwaita UI
 description: Rules for GTK4/libadwaita UIs that work at 360×720 on Phosh and scale up to the desktop.
 tags: [ui, gtk4, libadwaita, adaptive, guideline]
-generated: { by: claude-code/2.1.318, at: 2026-11-05T07:30:00Z }
+generated: { by: claude-code/2.1.318, at: 2026-12-17T08:30:00Z }
 sources:
   - id: adw-adaptive
     resource: https://gnome.pages.gitlab.gnome.org/libadwaita/doc/1-latest/adaptive-layouts.html
@@ -135,6 +135,13 @@ is covered by [visual design](design.md).
      disables the gesture and the back button[^adw-navview-src]; use it
      only where leaving would lose work, and ask in an
      `AdwAlertDialog` instead where possible.
+   - **No fixed tag on pages that can be pushed twice.**
+     `AdwNavigationView` refuses a page whose tag is already on the
+     stack: it only logs `Adwaita-CRITICAL: Duplicate page tag` and the
+     tap does nothing. A page type the user can open from itself (an
+     artist under "Fans Also Like", a related item) carries no tag, or
+     a unique one such as `artist-<id>`; tags are for pages that exist
+     once (Nauta, nexumia-de/nauta#85).[^adw-navview-src]
    - **Widgets that take horizontal drags** (maps, sliders, horizontal
      scrolling) can keep the gesture from starting on top of them. Check
      on the phone that a page with such a widget still swipes back from

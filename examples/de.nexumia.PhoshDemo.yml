@@ -33,9 +33,11 @@ modules:
       - |
         stable=de.nexumia.PhoshDemo
         if [ "${PROFILE:-}" = development ]; then
-          sed -i -e "s/$stable/$FLATPAK_ID/g" -e '/^Name=/s/$/ (Nightly)/' $stable.desktop
-          sed -i -e "s/$stable/$FLATPAK_ID/g" -e '0,/<\/name>/s// (Nightly)<\/name>/' $stable.metainfo.xml
-          install -Dm644 /dev/stdin ${FLATPAK_DEST}/share/${FLATPAK_ID}/build-label <<<"$FLATPAK_BUILD_LABEL"
+          sed -i -e "s/$stable/$FLATPAK_ID/g" -e '/^Name\(\[[^]]*\]\)\?=/s/$/ (Nightly)/' $stable.desktop
+          sed -i -e "0,/<id>$stable<\/id>/s//<id>$FLATPAK_ID<\/id>/" \
+            -e "s|\(<launchable[^>]*>\)$stable.desktop<|\1$FLATPAK_ID.desktop<|" \
+            -e '/<developer/,/<\/developer>/!s|</name>| (Nightly)</name>|' $stable.metainfo.xml
+          printf '%s\n' "$FLATPAK_BUILD_LABEL" | install -Dm644 /dev/stdin ${FLATPAK_DEST}/share/${FLATPAK_ID}/build-label
         fi
         install -Dm644 $stable.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
         install -Dm644 $stable.metainfo.xml ${FLATPAK_DEST}/share/metainfo/${FLATPAK_ID}.metainfo.xml

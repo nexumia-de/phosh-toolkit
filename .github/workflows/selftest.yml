@@ -28,8 +28,7 @@ jobs:
         run: pre-commit run --all-files --show-diff-on-failure
       - name: Test the release script
         run: |
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 \
-            install -y -q --no-install-recommends python3-pytest
+          scripts/apt-install.sh python3-pytest
           python3 -m pytest -v tests --ignore=tests/lib
           python3 scripts/release.py --root examples check
       - name: Screenshot demo at 360x720
@@ -53,9 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install dependencies
         run: |
-          apt=(sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120)
-          "${apt[@]}" update -q
-          "${apt[@]}" install -y -q --no-install-recommends \
+          scripts/apt-install.sh \
             python3-pytest python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
             gir1.2-soup-3.0 gir1.2-secret-1 glib-networking \
             gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base \

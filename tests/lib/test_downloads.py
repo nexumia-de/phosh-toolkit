@@ -504,7 +504,7 @@ def test_a_file_that_is_there_loses_old_part_files(downloader, events,
     downloader.root.mkdir(parents=True)
     (downloader.root / "a").write_bytes(DATA)
     part_path(downloader.root / "a").write_bytes(DATA[:10])
-    (downloader.root / "a.part.json").write_text("{}")
+    (downloader.root / ".a.part.json").write_text("{}")
     downloader.add(Job("a", "a"))
     run(downloader)
     wait_for(lambda: events.done("a"))

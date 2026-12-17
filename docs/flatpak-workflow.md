@@ -267,8 +267,9 @@ the app id instead; the stable manifest keeps working unchanged:
 - Name the source files after the stable app id and install them under
   `${FLATPAK_ID}`, which is `<app id>.Devel` in the nightly build. When
   `${PROFILE:-}` is `development`, first `sed` the stable id to
-  `$FLATPAK_ID` in the desktop file (`Icon=`) and the metainfo (`<id>`,
-  `<launchable>`) and append " (Nightly)" to their names. The files in
+  `$FLATPAK_ID` in the desktop file (`Icon=`) and the metainfo (the
+  first `<id>` and the `<launchable>`) and append " (Nightly)" to their
+  names, translated ones included. The files in
   the repository stay as they are, so `release.py devel` and the
   screenshots find them. Working example:
   [`examples/de.nexumia.PhoshDemo.yml`](../examples/de.nexumia.PhoshDemo.yml).
@@ -280,6 +281,17 @@ the app id instead; the stable manifest keeps working unchanged:
   the `development` branch install
   `${FLATPAK_DEST}/share/${FLATPAK_ID}/build-label` from
   `$FLATPAK_BUILD_LABEL` and let the app read that file if present.
+
+Limits of the example's `sed` rewrite (POSIX `sh`, no bash needed):
+
+- The first `<id>` must be the app id; `<provides>` and URLs keep the
+  stable id.
+- Every `<name>` outside a `<developer>` element gets " (Nightly)"; the
+  `<developer>` start and end tags must be on their own lines.
+- The `.desktop` file gets the suffix on `Name=` and `Name[xx]=`; `Icon=`
+  and other mentions of the stable id are swapped.
+- An app that needs more (several components, other elements) rewrites
+  the files with a small script instead.
 
 The nightly build itself cannot run on a pull request, so the example's
 build commands were checked by running them locally with and without

@@ -76,6 +76,12 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The scripts of this workflow's own commit (docs/decisions/toolkit-version-pins.md).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nexumia-de/phosh-toolkit
+          ref: ${{ job.workflow_sha }}
+          path: .phosh-toolkit
 
       - name: Compare runtime-version with Flathub
         env:
@@ -92,9 +98,7 @@ jobs:
               print(re.search(r"^runtime-version:\s*['\"]?([^'\"\s]+)", text, re.M).group(1))
           EOF
           )
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update -q
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 \
-            install -y -q --no-install-recommends flatpak
+          .phosh-toolkit/scripts/apt-install.sh flatpak
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           # Stable GNOME runtime branches are plain numbers ("51"); this
           # skips the nightly "master" branch.

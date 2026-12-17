@@ -4,6 +4,7 @@ the first-run setup page and the "Connection" page of the preferences."""
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from phosh_toolkit import network, proxy_login, route, tls
+from phosh_toolkit.certificate_rows import CertificateRows
 from phosh_toolkit.form_message import FormMessage
 from phosh_toolkit.http import (AUTH, CERTIFICATE_REQUIRED, PROXY_LOGIN, Client,
                                 HttpError, basic_auth, origin)
@@ -67,8 +68,6 @@ class ConnectionForm:
         self.certificates = certificates
         self.probe = probe
         self.user_agent = user_agent
-        self.certificate_data = None     # newly chosen file
-        self.has_certificate = account.certificate
         self.networks = list(account.home_networks)
         # Proxy login (proxy_login.py): the stored cookies, plus new ones
         # from a login in this form, saved by apply().
@@ -83,22 +82,12 @@ class ConnectionForm:
                                    text=account.remote_url,
                                    input_purpose=Gtk.InputPurpose.URL)
         self.server.add(self.remote)
-        self.cert_row = Adw.ActionRow(title="Client Certificate")
-        choose = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER)
-        choose.add_css_class("flat")
-        choose.connect("clicked", self._on_choose)
-        self.cert_remove = Gtk.Button(icon_name="user-trash-symbolic",
-                                      valign=Gtk.Align.CENTER,
-                                      tooltip_text="Remove Certificate")
-        self.cert_remove.add_css_class("flat")
-        self.cert_remove.update_property([Gtk.AccessibleProperty.LABEL],
-                                         ["Remove Certificate"])
-        self.cert_remove.connect("clicked", self._on_remove_certificate)
-        self.cert_row.add_suffix(self.cert_remove)
-        self.cert_row.add_suffix(choose)
-        self.server.add(self.cert_row)
-        self.password = Adw.PasswordEntryRow(title="Certificate Password")
-        self.server.add(self.password)
+        self.certificate_rows = CertificateRows(
+            window, certificates, account.certificate,
+            on_edit=self.clear_messages,
+            on_refresh=self._certificate_changed,
+            on_error=lambda text, row: self.server_message.show(text, row))
+        self.certificate_rows.add_to(self.server)
         self.credentials = proxy_login.ProxyCredentials(certificates.keyring)
         self.proxy = None
         if proxy_basic:
@@ -127,6 +116,7 @@ class ConnectionForm:
         self.hosts.add_row(self.hosts_entry)
         self.hosts.set_expanded(bool(hosts))
         self.server.add(self.hosts)
+        self.hosts.set_visible(self.certificate_rows.has)
         self.server_message = FormMessage(self.server)
         self._remote_at_start = account.remote_url
 
@@ -152,7 +142,6 @@ class ConnectionForm:
         if self.proxy is not None:
             self.proxy_user.connect("changed", self._on_edited)
             self.proxy_password.connect("changed", self._on_edited)
-        self._refresh_certificate(account.certificate and certificates.describe())
         self._refresh_networks()
         self._current_ssids = network.current_ssids()
         self._refresh_current()
@@ -186,65 +175,49 @@ class ConnectionForm:
         finally:
             self._rewriting = False
 
-    # --- certificate ---------------------------------------------------
+    # --- certificate (certificate_rows.py) -----------------------------
 
-    def _refresh_certificate(self, subtitle=None):
-        has = self.has_certificate or self.certificate_data is not None
-        self.cert_row.set_subtitle(GLib.markup_escape_text(
-            subtitle or ("Chosen" if has else
-                         "None, only needed if the server asks for one")))
-        self.cert_remove.set_visible(has)
-        needs_password = (self.certificate_data is not None
-                          and not tls.is_pem(self.certificate_data))
-        self.password.set_visible(needs_password)
-        self.hosts.set_visible(has)
+    def _certificate_changed(self, has):
+        # Also called while the rows are built, before the hosts exist.
+        if hasattr(self, "hosts"):
+            self.hosts.set_visible(has)
 
-    def _on_choose(self, *_):
-        dialog = Gtk.FileDialog(title="Choose Client Certificate")
-        certs = Gtk.FileFilter(name="Certificates (.p12, .pfx, .pem)")
-        for pattern in ("*.p12", "*.pfx", "*.pem", "*.crt"):
-            certs.add_pattern(pattern)
-        filters = Gio.ListStore.new(Gtk.FileFilter)
-        filters.append(certs)
-        dialog.set_filters(filters)
-        dialog.open(self.window, None, self._on_chosen)
+    @property
+    def cert_row(self):
+        return self.certificate_rows.row
 
-    def _on_chosen(self, dialog, result):
-        try:
-            file = dialog.open_finish(result)
-        except GLib.Error:
-            return  # cancelled
-        try:
-            data = file.load_bytes(None)[0].get_data()
-        except GLib.Error as e:
-            self.server_message.show(e.message, self.cert_row)
-            return
-        self.choose_data(data, file.get_basename())
+    @property
+    def cert_remove(self):
+        return self.certificate_rows.remove_button
+
+    @property
+    def password(self):
+        return self.certificate_rows.password
+
+    @property
+    def certificate_data(self):
+        """The newly chosen certificate file, or None."""
+        return self.certificate_rows.data
+
+    @certificate_data.setter
+    def certificate_data(self, data):
+        self.certificate_rows.data = data
+
+    @property
+    def has_certificate(self):
+        return self.certificate_rows.has_certificate
 
     def choose_data(self, data, name):
         """Use the certificate file `data` (also for tests)."""
-        self.certificate_data = data
-        self.cert_row.remove_css_class("error")
-        self.clear_messages()
-        self._refresh_certificate(name)
-        if self.password.get_visible():
-            self.password.grab_focus()
+        self.certificate_rows.choose_data(data, name)
 
     def _on_remove_certificate(self, *_):
-        self.certificate_data = None
-        self.has_certificate = False
-        self.password.set_text("")
-        self.clear_messages()
-        self._refresh_certificate()
+        self.certificate_rows.remove()
 
     def certificate(self):
         """The chosen Gio.TlsCertificate, the saved one, or None. Raises
         tls.CertificateError or OSError."""
-        if self.certificate_data is not None:
-            return tls.load(self.certificate_data, self.password.get_text())
-        if self.has_certificate:
-            return self.certificates.load()
-        return None
+        return self.certificate_rows.certificate()
 
     # --- home networks ---------------------------------------------------
 
@@ -354,13 +327,7 @@ class ConnectionForm:
             if account.remote_url:
                 self.credentials.set(account.remote_url, *self.proxy_credentials())
             self._remote_at_start = account.remote_url
-        if self.certificate_data is not None:
-            self.certificates.save(self.certificate_data,
-                                   self.password.get_text())
-            account.certificate = True
-        elif not self.has_certificate:
-            self.certificates.delete()
-            account.certificate = False
+        self.certificate_rows.apply(account)
 
     def check(self, done):
         """Validate, load the certificate and ask the server(s).

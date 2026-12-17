@@ -31,6 +31,7 @@ links between concepts. Change history is in [log.md](log.md).
 * [Flatpak build and install](flatpak-workflow.md) - Build Flatpak bundles locally and in CI, publish the stable (tags) and nightly (main) channels, and install them on the phone.
 * [Shared app repository](app-repository.md) - Publish all apps as one Flatpak repository that GNOME Software on the phone installs and updates from.
 * [Dependency updates](dependency-updates.md) - Pinned versions kept current by the update-check workflow (Flatpak modules, GNOME runtime) and Dependabot (GitHub Actions).
+* [Installing apt packages in CI](ci-apt-install.md) - One script and composite action for apt installs with lock timeout and retries, used by all workflows.
 * [Licensing](licensing.md) - REUSE for own files, licence inventory, licence texts and source bundles for bundled code, data attribution.
 * [Branch protection](branch-protection.md) - Ruleset files that keep main behind pull requests with green CI, and how to import them.
 * [Toolkit usage](toolkit-usage.md) - How an app repository consumes this toolkit.
@@ -40,6 +41,7 @@ links between concepts. Change history is in [log.md](log.md).
 
 * [Shared connection and playback](shared-connection.md) - The `phosh_toolkit` Python package: HTTP with client certificates, home/local and remote route with server id check, keyring, connection form, media proxy and playbin player, image cache, own location, release notes for the About dialog.
 * [Downloads for offline use](downloads.md) - The download engine Nauta and Ephyra share: saved queue, resumable files written atomically, room accounting, cancel, retry, network condition; the app opens the requests.
+* [Folders the user chooses](folders.md) - The folder list preferences group, the single folder row and the download folder outside the app: file chooser portal, saved paths, missing folders, `safe_name()`, blocked kind `folder`.
 * [Dependencies of the shared Flatpak modules](dependencies.md) - libshumate and protobuf-c in `flatpak/`, with version, licence and how they are kept current.
 * [Security review of phosh_toolkit](security-review.md) - Findings of the 2026-11 review of the shared package with severity, fix and test, what was decided without a change and what apps adopt with the pin bump.
 
