@@ -381,10 +381,12 @@ class Downloader:
         any attempt before."""
         with self._wake:
             kept = isinstance(result, int) and job.id not in self._cancelled
-            changed = self._record(job, result, grew)
-            # After _record: a cancelled job's part and file are gone.
-            self._budget.release(job.id, result if kept else 0)
-            return changed
+            try:
+                return self._record(job, result, grew)
+            finally:
+                # After _record: a cancelled job's part and file are
+                # gone. Also when _record raised: a claim never leaks.
+                self._budget.release(job.id, result if kept else 0)
 
     def _record(self, job, result, grew):
         with self._wake:
