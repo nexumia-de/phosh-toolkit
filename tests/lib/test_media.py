@@ -164,6 +164,80 @@ def test_stop_ends_the_proxy_streams_first(server, monkeypatch):
         proxy.stop()
 
 
+def test_media_finds_its_proxy_by_itself(server):
+    proxy = MediaProxy(lambda path: (Client("Test/1.0"),
+                                     server.url + path, {}))
+    other = MediaProxy(lambda path: None)
+    try:
+        media = Media(proxy.url("/media?id=1"), video=False)
+        assert media._proxy is proxy
+        assert media._streams == "/media?id=1"
+        assert Media(proxy.url("/a/b.m3u8"), video=False)._streams == "/a/"
+        # Jellyfin's transcoded HLS: the playlist has a query, and its
+        # segments lie below the playlist's folder with their own query.
+        hls = Media(proxy.url("/videos/abc/master.m3u8?MediaSourceId=abc"
+                              "&PlaySessionId=s"), video=False)._streams
+        assert hls == "/videos/abc/"
+        assert "/videos/abc/hls1/main/0.ts?PlaySessionId=s".startswith(hls)
+        assert Media(proxy.url("/song.flac"), video=False)._streams == \
+            "/song.flac"
+        assert Media(TRACKS.as_uri(), video=False)._proxy is None
+        explicit = Media(proxy.url("/x"), video=False, proxy=other)
+        assert explicit._proxy is other
+    finally:
+        proxy.stop()
+        other.stop()
+    # A stopped proxy is no longer found.
+    assert Media("http://127.0.0.1:1/s/x", video=False)._proxy is None
+
+
+def test_end_streams_cuts_only_the_prefix_and_waiting_requests():
+    from gi.repository import Gio
+    proxy = MediaProxy(lambda path: None)
+    mine, theirs = Gio.Cancellable(), Gio.Cancellable()
+    proxy._active = {mine: "/Videos/1/a?x=1", theirs: "/Videos/2/a"}
+    proxy.end_streams("/Videos/1/", timeout=0.01)
+    assert mine.is_cancelled() and not theirs.is_cancelled()
+    proxy.end_streams(timeout=0.01)
+    assert theirs.is_cancelled()
+
+
+def test_request_waiting_for_headers_is_cut(server):
+    # forward() answers at once, the upstream never answers the headers.
+    import threading
+    import time as _time
+    import socket as _socket
+    silent = _socket.socket()
+    silent.bind(("127.0.0.1", 0))
+    silent.listen(5)
+    url = f"http://127.0.0.1:{silent.getsockname()[1]}"
+    proxy = MediaProxy(lambda path: (Client("Test/1.0"), url + path, {}))
+    try:
+        result = []
+
+        def ask():
+            c = _socket.create_connection(
+                ("127.0.0.1", int(proxy.url("/").split(":")[2].split("/")[0])))
+            c.sendall(f"GET /{proxy.secret}/x HTTP/1.1\r\nHost: a\r\n\r\n".encode())
+            result.append(c.recv(100))
+
+        t = threading.Thread(target=ask)
+        t.start()
+        deadline = _time.monotonic() + 5
+        while not proxy._active and _time.monotonic() < deadline:
+            _time.sleep(0.01)
+        assert proxy._active
+        started = _time.monotonic()
+        proxy.end_streams()
+        assert _time.monotonic() - started < 0.4
+        assert not proxy._active
+        t.join(5)
+        assert result == [b""]
+    finally:
+        proxy.stop()
+        silent.close()
+
+
 def test_end_streams_returns_at_once_when_nothing_runs():
     proxy = MediaProxy(lambda path: None)
     proxy.end_streams()
