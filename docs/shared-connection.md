@@ -68,7 +68,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned |
 | `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes) |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
-| `proxy` | no | `MediaProxy(forward)`: local HTTP proxy for GStreamer |
+| `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
 | `media` | no | `Media(uri, video=True, audio_position=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
 | `downloads`, `download_fetch`, `download_queue`, `download_storage`, `download_network` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit and a network condition ([downloads](downloads.md)) |
 | `redact` | no | `redact(text, secret)`: text for a log line without the media proxy's secret and queries |
@@ -310,6 +310,24 @@ the proxy login switched off everything worked (nexumia-de/phosh-toolkit#28).
   session opens the login page again.
 - Not covered yet: static access-token headers (Pangolin's access
   tokens go into URLs, which the apps never do).
+
+## Play cache hook (`MediaProxy(tee=…)`)
+
+The proxy is the only place that sees the bytes of a played song, so an
+app that keeps played songs on the phone asks it for them instead of
+fetching the song a second time. `tee(path, status, headers)` is called
+for each answer to a whole file: a `200` with `Content-Length`, or a
+`206` whose `Content-Range` is `0-<last>/<total>` and equals the length.
+Partial answers (a seek into the middle) and answers without a length
+are never offered. `path` is the server path without the proxy secret,
+`headers` the response headers passed on to the player. It returns a
+sink or `None` (not wanted). The sink gets every forwarded chunk as
+`write(bytes)`, then `finish()` once the whole body went to the player,
+else `abort()` (player stopped or seeked, `reroute()`, upstream error,
+short body). A sink that raises is aborted and playback goes on. The
+sink writes `*.part` and renames on `finish()`; the app decides what to
+keep and counts it against its cache size. Off by default; apps without
+the hook behave as before (tests: `tests/lib/test_proxy_tee.py`).
 
 ## HTTP Basic auth at the proxy (`ProxyCredentials`)
 
