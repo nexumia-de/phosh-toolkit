@@ -88,8 +88,11 @@ dialog.present(window)
 
 A search result without a name of its own (a house) is titled with its
 street and number. The log names the endpoint and the size of an answer,
-never the query or a position. A cut-off answer from the server is a
-`ValueError` like any other bad answer.
+never the query or a position. A cut-off answer from the server, or
+one nested too deep to read, is a `ValueError` like any other bad
+answer. A locale Python cannot read asks for English names. The
+dialog drops the answer, and also the failure, of a search that a
+newer one replaced.
 
 # Verified
 

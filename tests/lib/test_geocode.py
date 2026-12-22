@@ -116,6 +116,21 @@ def test_a_cut_off_answer_is_a_bad_answer(asked, monkeypatch):
         geocoder().search("Freiburg")
 
 
+def test_a_too_deeply_nested_answer_is_a_bad_answer(asked, monkeypatch):
+    nested = b"[" * 100000 + b"]" * 100000
+    monkeypatch.setattr(geocode.urllib.request, "urlopen",
+                        lambda *_args, **_kwargs: io.BytesIO(nested))
+    with pytest.raises(ValueError):
+        geocoder().search("Freiburg")
+
+
+def test_an_unknown_locale_asks_in_english(monkeypatch):
+    def unknown(_category):
+        raise ValueError("unknown locale: xx")
+    monkeypatch.setattr(geocode.locale, "getlocale", unknown)
+    assert geocode.language() == "en"
+
+
 def test_no_request_without_an_address(asked):
     def off():
         raise OSError("switched off")

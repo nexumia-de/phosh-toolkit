@@ -104,3 +104,19 @@ def test_a_late_answer_of_an_earlier_search_is_dropped():
     assert dialog.stack.get_visible_child_name() == "results"
     assert dialog.results.get_row_at_index(0).get_title() == "Freiburg"
     assert dialog.results.get_row_at_index(1) is None
+
+
+def test_a_late_bug_of_an_earlier_search_is_dropped():
+    places = Places({"old": RuntimeError("bug"), "new": [FREIBURG]})
+    places.gates["old"] = threading.Event()
+    dialog = SearchDialog(places)
+    done = []
+    finish = dialog._on_done
+    dialog._on_done = lambda *args: (finish(*args), done.append(1))
+    search(dialog, "old")
+    search(dialog, "new")
+    run_until(lambda: len(done) == 1)
+    places.gates["old"].set()
+    run_until(lambda: len(done) == 2)
+    assert dialog.stack.get_visible_child_name() == "results"
+    assert dialog.results.get_row_at_index(0).get_title() == "Freiburg"

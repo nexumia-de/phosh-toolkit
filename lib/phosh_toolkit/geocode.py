@@ -34,7 +34,10 @@ _last = -MIN_INTERVAL
 
 def language():
     """Preferred language for names, e.g. "de,en", from the locale."""
-    code = locale.getlocale(locale.LC_MESSAGES)[0] or ""
+    try:
+        code = locale.getlocale(locale.LC_MESSAGES)[0] or ""
+    except ValueError:  # a locale name Python cannot parse
+        code = ""
     code = code.split("_")[0]
     return f"{code},en" if code and code not in ("C", "en") else "en"
 
@@ -142,4 +145,8 @@ class Geocoder:
                 _last = time.monotonic()
         # Never the query: it says where the user is or wants to go.
         log.debug("%s: %d bytes", path, len(body))
-        return json.loads(body)
+        try:
+            return json.loads(body)
+        except RecursionError as error:
+            # Nested too deep: a bad answer like any other.
+            raise ValueError(f"{path}: bad answer: {error}") from error

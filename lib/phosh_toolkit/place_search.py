@@ -89,22 +89,27 @@ class SearchDialog(Adw.Dialog):
             return
         # A slower answer to an earlier search is dropped.
         self._generation += 1
+        generation = self._generation
         self.stack.set_visible_child_name("loading")
-        tasks.run(self._search, self._on_done, query, self._generation)
+        # The generation goes with the search, so that a bug in an
+        # earlier one is dropped like its answer.
+        tasks.run(self._search,
+                  lambda answer, bug: self._on_done(generation, answer, bug),
+                  query)
 
-    def _search(self, query, generation):
-        """In a worker: (generation, results, error). Being offline is
-        no bug that tasks.run should log with a traceback."""
+    def _search(self, query):
+        """In a worker: (results, error). Being offline is no bug that
+        tasks.run should log with a traceback."""
         try:
-            return generation, self._geocoder.search(query), None
+            return self._geocoder.search(query), None
         except (OSError, ValueError) as error:
-            return generation, [], error
+            return [], error
 
-    def _on_done(self, answer, bug):
-        generation, found, error = answer or (self._generation, [],
-                                              ValueError(str(bug)))
-        if generation == self._generation:
-            self._show(found, error)
+    def _on_done(self, generation, answer, bug):
+        if generation != self._generation:
+            return
+        found, error = answer or ([], ValueError(str(bug)))
+        self._show(found, error)
 
     def _show(self, found, error):
         self.results.remove_all()
