@@ -65,7 +65,11 @@ request, not asked of the owner:
 - Names of apps are picked by the agent, with the alternatives on the
   issue ([app names](app-names.md)); the owner can still change one.
 - A repository whose own `AGENTS.md` says the owner tags releases keeps
-  that rule until it is changed there.
+  that rule until it is changed there. quest-arc and tabularium had such a
+  rule; since nexumia-de/quest-arc#241 and nexumia-de/tabularium#15 the
+  firm tags their releases too: first the pull request that sets the
+  manifest's version, then the tag on its merge commit. Rules that still
+  leave merges to the owner: nexumia-de/phosh-toolkit#156.
 
 # Consequences
 
