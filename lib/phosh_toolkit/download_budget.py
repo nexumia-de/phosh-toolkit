@@ -39,6 +39,8 @@ class Budget:
                     seen = {}
                     for k, claim in self._claims.items():
                         seen[k] = claim.low = _size(claim.part)
+                        claim.gone = seen[k] < claim.last
+                        claim.last = max(claim.last, seen[k])
                 base = self._used()
                 with self._lock:
                     if self._claims.keys() != seen.keys():
@@ -48,10 +50,10 @@ class Budget:
                         continue
                     if any(min(c.low, _size(c.part)) < seen[k]
                            for k, c in self._claims.items()):
-                        # A restart removed a part meanwhile: the count
-                        # may miss bytes that `seen` still holds. A job
-                        # restarts before its first byte only, so this
-                        # ends as well.
+                        # A restart removed a part meanwhile (or the job
+                        # published it): the count may miss bytes that
+                        # `seen` still holds. A job restarts before its
+                        # first byte only, so this ends as well.
                         continue
                     for k, claim in self._claims.items():
                         claim.seen = seen[k]
@@ -70,7 +72,9 @@ class Budget:
         with self._lock:
             claim = self._claims.get(key)
             if claim is not None:
-                claim.low = min(claim.low, _size(claim.part))
+                claim.last = _size(claim.part)
+                claim.low = min(claim.low, claim.last)
+                claim.gone = False      # a restart, not published
             return storage.room(self._estimate() + self._pending(key),
                                 free, limit, reserve)
 
@@ -80,6 +84,8 @@ class Budget:
         with self._lock:
             claim = self._claims.pop(key, None)
             if claim is not None:
+                if claim.gone:
+                    published = 0       # the last count saw the file
                 self._base += _size(claim.part) - claim.seen + published
 
     def _estimate(self):
@@ -94,13 +100,15 @@ class Budget:
 
 
 class _Claim:
-    __slots__ = ("part", "total", "seen", "low")
+    __slots__ = ("part", "total", "seen", "low", "last", "gone")
 
     def __init__(self, part, total, seen):
         self.part = part
         self.total = total
         self.seen = seen        # part size when _base was counted
         self.low = seen         # smallest size since the last count began
+        self.last = seen        # size when the job last asked for room
+        self.gone = False       # the part had vanished before that count
 
 
 def _size(path):

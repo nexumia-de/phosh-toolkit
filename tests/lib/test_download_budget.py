@@ -1,6 +1,8 @@
 """The space limit shared by running downloads (no network)."""
 import threading
 
+import pytest
+
 from phosh_toolkit.download_budget import Budget
 from phosh_toolkit.download_storage import used
 
@@ -124,3 +126,40 @@ def test_a_part_that_grows_during_the_count_is_not_counted_again(tmp_path):
     # Its 100 new bytes count twice until the next count, never missed.
     assert counts == [100, 200]
     assert budget.room("b", FREE, 1000, 0) == 1000 - 300 - 200
+
+
+@pytest.mark.parametrize("during", [True, False])
+def test_a_file_published_before_its_release_is_counted_once(tmp_path, during):
+    # a's part becomes its file during b's count (or just before it), and
+    # the engine releases a only after b started.
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+
+    def publish():
+        a.replace(tmp_path / "a")
+    budget, counts = _count_during(tmp_path, publish if during else int)
+    assert budget.claim("a", a, None, None, FREE, 1000, 0) == 0
+    a.write_bytes(b"x" * 300)
+    assert budget.room("a", FREE, 1000, 0) == 700
+    a.write_bytes(b"x" * 400)
+    if not during:
+        publish()
+    assert budget.claim("b", b, 500, 500, FREE, 1000, 0) == 0
+    budget.release("a", 400)
+    assert set(counts[1:]) == {400}
+    assert budget.room("b", FREE, 1000, 0) == 600
+
+
+def test_a_restarted_job_that_publishes_after_the_count_is_counted(tmp_path):
+    # The part a restart removed is not a published file: once the job
+    # asked for room again, release() adds what it published.
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    a.write_bytes(b"x" * 300)
+    budget, counts = _count_during(tmp_path, a.unlink)
+    assert budget.claim("a", a, 400, 100, FREE, 1000, 0) == 0
+    assert budget.claim("b", b, 500, 500, FREE, 1000, 0) == 0
+    assert budget.room("a", FREE, 1000, 0) == 500
+    a.write_bytes(b"x" * 400)
+    a.replace(tmp_path / "a")
+    budget.release("a", 400)
+    assert counts == [300, 0, 0]
+    assert budget.room("b", FREE, 1000, 0) == 600

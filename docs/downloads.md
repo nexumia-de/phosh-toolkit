@@ -196,8 +196,9 @@ are `failed` at once. Being stopped from outside (network condition,
   (nexumia-de/phosh-toolkit#129). An app's `used()` may call
   `Downloader.jobs()`: it runs without the budget's lock, and a job that
   ends during the count, or whose part a restart removes, makes it count
-  again (nexumia-de/phosh-toolkit#143). The reserve is checked
-  against the disk before every chunk. During a file its part counts as it is on
+  again (nexumia-de/phosh-toolkit#143). A file that was published before
+  the count but whose job is released after it counts once. The reserve
+  is checked against the disk before every chunk. During a file its part counts as it is on
   disk, not the job's `done` (the last attempt's count, whose part may
   be gone); a part that a restart
   removes (`resumable` False, a `200` to a `Range` request) is removed
