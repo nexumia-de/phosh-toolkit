@@ -44,7 +44,7 @@ contains:
 |---|---|
 | phosh-toolkit | `validate`, `lib`, `flatpak / Flatpak OK` |
 | an app | its own test job (e.g. `test`), `flatpak / Flatpak OK`, `release / Changelog` if it uses the release workflow |
-| phosh-apps | none: *Publish* checks pull requests with its `build` job (throwaway signing key, no deploy), not required yet ([phosh-apps#29](https://github.com/nexumia-de/phosh-apps/issues/29)) |
+| phosh-apps | `build` (job of *Publish*; on pull requests it signs with a throwaway key and never deploys) |
 
 Rulesets written before 2026-11-22 list `flatpak / REUSE compliance`,
 `flatpak / Build (x86_64)` and `flatpak / Build (aarch64)` instead.
