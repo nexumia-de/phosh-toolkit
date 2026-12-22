@@ -1,0 +1,107 @@
+"""scripts/publish-update.sh against a local origin and a stand-in gh."""
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "publish-update.sh"
+
+# Logs every call; "existing" holds the answer to the pull request lookup.
+GH = """\
+#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+case "$*" in
+    *"state=all"*) cat "$GH_DIR/existing" 2>/dev/null ;;
+    *"state=open"*) echo "3 update-main-1234567"; echo "4 update-other"; echo "5 update-main-abcdef0" ;;
+    *pulls/5/commits*) echo deadbeef ;;
+    *"-f title="*) echo "9 bot https://example.invalid/pull/9" ;;
+esac
+exit 0
+"""
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", *args], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repos(tmp_path, monkeypatch):
+    for key in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{key}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{key}_EMAIL", "t@example.invalid")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    seed = tmp_path / "seed"
+    git(tmp_path, "init", "-q", "-b", "main", str(seed))
+    (seed / "app.yml").write_text("version: 1\n")
+    (seed / ".github").mkdir()
+    (seed / ".github" / "ci.yml").write_text("on: push\n")
+    git(seed, "add", "-A")
+    git(seed, "commit", "-qm", "first")
+    git(tmp_path, "clone", "-q", "--bare", str(seed), "origin.git")
+    for name in ("checker", "publisher"):
+        git(tmp_path, "clone", "-q", "--depth=1",
+            f"file://{tmp_path}/origin.git", name)
+    (tmp_path / "bin").mkdir()
+    gh = tmp_path / "bin" / "gh"
+    gh.write_text(GH)
+    gh.chmod(0o755)
+    return tmp_path
+
+
+def publish(root, change):
+    checker = root / "checker"
+    base = git(checker, "rev-parse", "HEAD")
+    change(checker)
+    git(checker, "add", "-A")
+    git(checker, "commit", "-qm", "app: Update to 2")
+    git(checker, "bundle", "create", str(root / "update.bundle"), f"{base}..HEAD")
+    env = dict(os.environ, BUNDLE=str(root / "update.bundle"), BASE="main",
+               BASE_SHA=base, GITHUB_REPOSITORY="o/app", GH_TOKEN="x",
+               RUN_URL="https://example.invalid/run", GH_DIR=str(root),
+               GH_LOG=str(root / "gh.log"),
+               PATH=f"{root / 'bin'}:{os.environ['PATH']}")
+    return subprocess.run([str(SCRIPT)], cwd=root / "publisher", env=env,
+                          capture_output=True, text=True)
+
+
+def branches(root):
+    return git(root / "origin.git", "branch", "--format=%(refname:short)").split()
+
+
+def bump(repo):
+    (repo / "app.yml").write_text("version: 2\n")
+
+
+def test_opens_pull_request_and_closes_superseded(repos):
+    result = publish(repos, bump)
+    assert result.returncode == 0, result.stdout + result.stderr
+    tree = git(repos / "checker", "rev-parse", "HEAD^{tree}")
+    assert f"update-main-{tree[:7]}" in branches(repos)
+    log = (repos / "gh.log").read_text()
+    assert "title=app: Update to 2" in log
+    assert "PATCH repos/o/app/pulls/3 " in log
+    assert "pulls/4" not in log  # not a checker branch
+    assert "PATCH repos/o/app/pulls/5" not in log  # someone else committed
+
+
+def test_existing_pull_request_is_left_alone(repos):
+    (repos / "existing").write_text("https://example.invalid/pull/1\n")
+    result = publish(repos, bump)
+    assert result.returncode == 0, result.stderr
+    assert branches(repos) == ["main"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda repo: (repo / ".github" / "ci.yml").write_text("on: workflow_dispatch\n"),
+    lambda repo: (repo / "new.sh").write_text("true\n"),
+    lambda repo: (repo / "app.yml").unlink(),
+    lambda repo: (repo / "app.yml").chmod(0o755),
+])
+def test_refuses_other_changes(repos, change):
+    result = publish(repos, change)
+    assert result.returncode == 1
+    assert "Refusing" in result.stdout
+    assert branches(repos) == ["main"]
