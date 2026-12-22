@@ -14,3 +14,10 @@ path = "examples/*.metainfo.xml"
 precedence = "override"
 SPDX-FileCopyrightText = "2026 suitably"
 SPDX-License-Identifier = "CC0-1.0"
+
+# Nominatim answers recorded for the tests on 2026-10-26 (from Cirro).
+[[annotations]]
+path = "tests/lib/data/nominatim/**"
+precedence = "override"
+SPDX-FileCopyrightText = "OpenStreetMap contributors"
+SPDX-License-Identifier = "ODbL-1.0"
