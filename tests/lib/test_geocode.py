@@ -1,5 +1,6 @@
 """Nominatim answers recorded on 2026-10-26 (data/nominatim); requests
 go to a stand-in for urlopen."""
+import http.client
 import io
 import json
 import logging
@@ -103,6 +104,16 @@ def test_a_failed_search_is_not_cached(asked, monkeypatch):
         places.search("Freiburg")
     monkeypatch.setattr(geocode.urllib.request, "urlopen", urlopen)
     assert places.search("Freiburg")
+
+
+def test_a_cut_off_answer_is_a_bad_answer(asked, monkeypatch):
+    class CutOff(io.BytesIO):
+        def read(self, *_args):
+            raise http.client.IncompleteRead(b"[")
+    monkeypatch.setattr(geocode.urllib.request, "urlopen",
+                        lambda *_args, **_kwargs: CutOff())
+    with pytest.raises(ValueError):
+        geocoder().search("Freiburg")
 
 
 def test_no_request_without_an_address(asked):

@@ -55,8 +55,8 @@ paused alone:
 - Read only right before a request to the service, at most once a day
   (age of the copy in `$XDG_CACHE_HOME/<app>/services.json`), after a
   failure at most once an hour. No request at start-up.
-- Offline, on a server error or with a malformed file the last good copy
-  counts, else the built-in address. A missing entry, or a deleted file
+- Offline, on a server error, a cut-off answer or a malformed file the
+  last good copy counts, else the built-in address. A missing entry, or a deleted file
   (`404`), gives the built-in address back.
 - `"off": true` stops every request: `url()` raises `ServiceOff` (an
   `OSError`), and the dialog says the search is paused.
@@ -88,7 +88,8 @@ dialog.present(window)
 
 A search result without a name of its own (a house) is titled with its
 street and number. The log names the endpoint and the size of an answer,
-never the query or a position.
+never the query or a position. A cut-off answer from the server is a
+`ValueError` like any other bad answer.
 
 # Verified
 

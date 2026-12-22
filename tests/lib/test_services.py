@@ -1,5 +1,6 @@
 """The switch file for the endpoints of public services. The network is
 a stand-in for urlopen."""
+import http.client
 import io
 import json
 import os
@@ -107,11 +108,15 @@ def test_offline_uses_the_built_in_address_and_retries(path, remote,
 
 @pytest.mark.parametrize("error", [
     OSError("offline"),
-    urllib.error.HTTPError(FILE_URL, 500, "error", {}, None)])
+    urllib.error.HTTPError(FILE_URL, 500, "error", {}, None),
+    http.client.IncompleteRead(b'{"geo')])
 def test_a_failure_keeps_the_last_good_copy(path, remote, error):
     cached(path, switch_file(), age=services.MAX_AGE + 1)
-    remote(error=error)
-    assert new_switch().url("geocoder") == OTHER
+    fake = remote(error=error)
+    switch = new_switch()
+    assert switch.url("geocoder") == OTHER
+    # Tried again only after RETRY_AFTER, not on every request.
+    assert switch.url("geocoder") == OTHER and fake.calls == 1
 
 
 @pytest.mark.parametrize("body", [

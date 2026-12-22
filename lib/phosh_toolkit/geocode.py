@@ -2,6 +2,7 @@
 data), within the usage policy of the public one (docs/place-search.md):
 at most one request per second, an identifying User-Agent, results
 cached, no search as you type. No GTK, for worker threads."""
+import http.client
 import json
 import locale
 import logging
@@ -134,6 +135,9 @@ class Geocoder:
                 with urllib.request.urlopen(request,
                                             timeout=TIMEOUT) as response:
                     body = response.read()
+            except http.client.HTTPException as error:
+                # A cut-off or garbled answer: a bad answer, not a bug.
+                raise ValueError(f"{path}: bad answer: {error}") from error
             finally:
                 _last = time.monotonic()
         # Never the query: it says where the user is or wants to go.

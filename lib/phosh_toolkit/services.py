@@ -4,6 +4,7 @@ controls names the base URL of each service or turns it off. The file is
 read at most once a day, only right before a request to such a service;
 the last good copy stays in the app's cache directory, the built-in
 addresses are the fallback. No GTK, for worker threads."""
+import http.client
 import json
 import logging
 import os
@@ -147,7 +148,9 @@ class Switch:
             if len(body) > MAX_BYTES:
                 raise ValueError("switch file too large")
             endpoints = parse(json.loads(body), self.defaults)
-        except (OSError, ValueError, RecursionError) as error:
+        # http.client.HTTPException (a cut-off answer) is no OSError.
+        except (OSError, ValueError, RecursionError,
+                http.client.HTTPException) as error:
             # Keep the cached or built-in endpoints until the next try.
             log.info("service switch not loaded: %s", error)
             self._retry_at = time.time() + RETRY_AFTER
