@@ -361,6 +361,38 @@ def test_two_workers_share_the_space_limit(files, tmp_path, events, second):
         downloader.stop()
 
 
+def test_used_may_ask_the_engine_while_another_worker_finishes(
+        files, tmp_path, events):
+    # Nauta's used() reads jobs() for a folder of the user. In v0.15.0 one
+    # worker held the budget's lock and waited for the engine's in
+    # used(), the other held the engine's and waited in release().
+    counts, counting = [], threading.Event()
+
+    def used():
+        counts.append(1)
+        if len(counts) == 2:
+            # The first job may end now, while the second is counted.
+            counting.set()
+            wait_for(lambda: any((downloader.root / i).exists() for i in "ab"))
+            time.sleep(0.2)     # its worker gets to release()
+        downloader.jobs()
+        return storage.used(downloader.root)
+    downloader = make(files, tmp_path, events, workers=2, limit=10 ** 9,
+                      used=used)
+    send = downloader.open_request
+
+    def open_request(job, headers, cancellable=None):
+        counting.wait(5)
+        return send(job, headers, cancellable)
+    downloader.open_request = open_request
+    downloader.add(Job("a", "a"))
+    downloader.add(Job("b", "b"))
+    run(downloader)
+    # Not in a `finally`: stop() would wait for the engine's lock for ever.
+    wait_for(lambda: events.done("a", "b"), timeout=5)
+    downloader.stop()
+
+
 def test_a_file_that_is_already_there_needs_no_request(downloader, events,
                                                        files):
     downloader.root.mkdir(parents=True)

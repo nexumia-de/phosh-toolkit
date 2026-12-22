@@ -1,4 +1,6 @@
 """The space limit shared by running downloads (no network)."""
+import threading
+
 from phosh_toolkit.download_budget import Budget
 from phosh_toolkit.download_storage import used
 
@@ -35,3 +37,28 @@ def test_without_a_limit_only_the_disk_counts(tmp_path):
     budget = Budget(lambda: 0)
     assert budget.claim("a", tmp_path / "a", 10 ** 12, 10 ** 12,
                         FREE, None, 0) == 10 ** 12 - FREE
+
+
+def test_a_job_that_ends_during_the_count_is_counted_again(tmp_path):
+    # used() runs without the budget's lock: release() from another
+    # worker (which holds the engine's lock) does not wait for it.
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    counts = []
+
+    def count():
+        counts.append(used(tmp_path))
+        if len(counts) == 2:        # b's count: a finishes meanwhile
+            a.unlink()
+            (tmp_path / "a").write_bytes(b"x" * 400)
+            worker = threading.Thread(target=budget.release, args=("a", 400),
+                                      daemon=True)
+            worker.start()
+            worker.join(5)
+            assert not worker.is_alive(), "release() waits for used()"
+        return counts[-1]
+    budget = Budget(count)
+    assert budget.claim("a", a, 400, 400, FREE, 1000, 0) == 0
+    a.write_bytes(b"x" * 300)
+    assert budget.claim("b", b, 600, 600, FREE, 1000, 0) == 0
+    assert counts == [0, 300, 400]
+    assert budget.room("b", FREE, 1000, 0) == 600

@@ -13,11 +13,16 @@ class Budget:
     (its `size` or `estimate` minus its part). A job only starts if its
     own remaining bytes fit beside the others' (claim()), and every chunk
     is checked against the same count (room()), so concurrent workers
-    together never pass `limit`."""
+    together never pass `limit`.
+
+    `used()` is the app's and may take the engine's lock
+    (Downloader.jobs()), which the engine holds while it calls
+    release(): it is never called with `_lock` held."""
 
     def __init__(self, used):
         self._used = used           # () -> bytes below the root
-        self._lock = threading.Lock()
+        self._counting = threading.Lock()   # one claim() at a time
+        self._lock = threading.Lock()       # the fields below
         self._base = 0              # used() at the last claim()
         self._claims = {}           # key -> _Claim
 
@@ -26,17 +31,27 @@ class Budget:
         will have (None: unknown), `need` the bytes it still has to
         fetch (None: unknown). Returns the bytes missing (0: claimed;
         then release() must follow)."""
-        with self._lock:
-            # Parts first: what they grow during the count is counted
-            # twice, never missed.
-            for claim in self._claims.values():
-                claim.seen = _size(claim.part)
-            self._base = self._used()
-            short = storage.missing(need, self._base + self._pending(key),
-                                    free, limit, reserve)
-            if not short:
-                self._claims[key] = _Claim(part, total, _size(part))
-            return short
+        with self._counting:
+            while True:
+                # Parts first: what they grow during the count is counted
+                # twice, never missed.
+                with self._lock:
+                    seen = {k: _size(c.part) for k, c in self._claims.items()}
+                base = self._used()
+                with self._lock:
+                    if self._claims.keys() != seen.keys():
+                        # A job ended meanwhile: its file may be missed or
+                        # counted twice. No job starts during a count, so
+                        # this repeats at most once per running job.
+                        continue
+                    for k, claim in self._claims.items():
+                        claim.seen = seen[k]
+                    self._base = base
+                    short = storage.missing(need, base + self._pending(key),
+                                            free, limit, reserve)
+                    if not short:
+                        self._claims[key] = _Claim(part, total, _size(part))
+                    return short
 
     def room(self, key, free, limit, reserve):
         """Bytes job `key` may still write (see download_storage.room)."""
