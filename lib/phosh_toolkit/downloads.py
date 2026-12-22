@@ -3,26 +3,29 @@ a time, continued after a break, retried with growing pauses, stopped
 when the network condition or the room ends (phosh-toolkit
 docs/downloads.md). The app says what to download and opens the
 requests; this module never sees an address or credentials. No GTK."""
-import errno
 import logging
-import os
 import threading
-import time
 from dataclasses import replace
 from pathlib import Path
 
 from gi.repository import Gio
 
+from phosh_toolkit import download_attempt as attempt
 from phosh_toolkit import download_fetch as fetching
-from phosh_toolkit.download_budget import Budget
 from phosh_toolkit import download_storage as storage
-from phosh_toolkit.download_fetch import (CANCELLED, EXISTS, SIZE, SPACE,
-                                          DownloadError)
+# FILE and TARGET are imported from here by users of the engine.
+from phosh_toolkit.download_attempt import (  # noqa: F401
+    ERROR,
+    FILE,
+    FOLDER,
+    TARGET,
+)
+from phosh_toolkit.download_budget import Budget
+from phosh_toolkit.download_fetch import CANCELLED, SIZE, DownloadError
 from phosh_toolkit.download_queue import DONE, PAUSED, Job, Queue
 from phosh_toolkit.http import (
     AUTH,
     CERTIFICATE_REQUIRED,
-    NETWORK,
     PROXY_LOGIN,
     TLS,
     HttpError,
@@ -35,13 +38,6 @@ __all__ = ["Downloader", "Job"]
 # Failures no retry helps with until the user did something (signed in,
 # chose a certificate): they stop the whole queue, see Downloader.blocked.
 BLOCKING = (AUTH, CERTIFICATE_REQUIRED, PROXY_LOGIN, TLS)
-# Other DownloadError/Job.error kinds of this module.
-TARGET = "target"
-FOLDER = "folder"   # the download folder is gone or read-only: blocked
-FILE = "file"
-ERROR = "error"
-# Seconds between two progress notifications of a job.
-PROGRESS_INTERVAL = 0.25
 
 
 class Downloader:
@@ -277,103 +273,20 @@ class Downloader:
             # Progress is a part that got further than it ever was: a
             # server that ignores Range starts it again every time.
             with self._wake:
-                before = max(self._part_size(job),
+                before = max(attempt.part_size(self.root, job),
                              self._furthest.get(job.id, 0))
             try:
-                result = self._download(job, cancellable)
+                result = attempt.run(self, job, cancellable, self._wake,
+                                     self._budget, self._tell)
             except Exception as error:
                 result = error
-            after = self._part_size(job)
+            after = attempt.part_size(self.root, job)
             grew = job.resumable and after > before
             if grew:
                 with self._wake:
                     self._furthest[job.id] = after
             for changed in self._finished(job, result, grew):
                 self._tell(changed)
-
-    def _download(self, job, cancellable):
-        """The size of the finished file. Raises what went wrong."""
-        self._check_root()
-        target = storage.resolve(self.root, job.target)
-        if self.external:
-            # A user folder: a file here is the engine's own only if the
-            # job recorded that it published it (and the part is gone).
-            if os.path.lexists(target):
-                if self._is_published(job, target):
-                    return target.stat().st_size
-                raise DownloadError(
-                    EXISTS, f"{target.name} exists already")
-        elif target.is_file() and job.size in (None,
-                                               target.stat().st_size):
-            fetching.discard(target)        # an older attempt's leftovers
-            return target.stat().st_size    # there from an earlier run
-        part = fetching.part_path(target)
-        have = part.stat().st_size if part.is_file() else 0
-        total = job.size if job.size is not None else job.estimate
-        # The other running jobs' remaining bytes count as used, so two
-        # workers never start into the same room.
-        short = self._budget.claim(
-            job.id, part, total,
-            None if total is None else max(total - have, 0),
-            storage.free(self.root), self.limit, self.reserve)
-        if short:
-            raise DownloadError(SPACE, "Not enough space for this download",
-                                short)
-        last = [0.0]
-
-        def room():
-            # The parts as they are now (not `have` or the job's `done`:
-            # fetch() may have removed it, a restart), this job's and the
-            # others', plus what the others still expect.
-            return self._budget.room(job.id, storage.free(self.root),
-                                     self.limit, self.reserve)
-
-        def progress(done, total):
-            with self._wake:
-                current = self.queue.get(job.id)
-                if current is None:
-                    return
-                current.done, current.total = done, total
-                now = time.monotonic()
-                if now - last[0] < PROGRESS_INTERVAL:
-                    return
-                last[0] = now
-                copy = replace(current)
-            self._tell(copy)
-
-        def open_request(headers, cancellable=None):
-            return fetching.call(self.open_request, cancellable, job,
-                                 headers)
-
-        def publishing():
-            # Saved before the part is published: a file at the target
-            # after a crash here is the engine's own.
-            with self._wake:
-                current = self.queue.get(job.id)
-                if current is not None and not current.published:
-                    current.published = True
-                    self.queue.save()
-
-        return fetching.fetch(open_request, target, cancellable, progress,
-                              job.size, job.resumable, room,
-                              overwrite=not self.external,
-                              publishing=publishing if self.external
-                              else None)
-
-    def _is_published(self, job, target):
-        with self._wake:
-            current = self.queue.get(job.id)
-        return (current is not None and current.published
-                and target.is_file() and not target.is_symlink()
-                and not fetching.part_path(target).exists()
-                and job.size in (None, target.stat().st_size))
-
-    def _part_size(self, job):
-        try:
-            return fetching.part_path(
-                storage.resolve(self.root, job.target)).lstat().st_size
-        except (ValueError, OSError):
-            return 0
 
     def _finished(self, job, result, grew=False):
         """Record how a download ended; the jobs (or None) to notify.
@@ -416,7 +329,8 @@ class Downloader:
             if isinstance(result, DownloadError) and result.kind == CANCELLED:
                 self.queue.requeue(job.id)   # network condition, stop
                 return [replace(current)]
-            problem = isinstance(result, OSError) and self._root_problem()
+            problem = isinstance(result, OSError) and \
+                attempt.root_problem(self)
             if problem:
                 # The card went away while a file was written.
                 result = DownloadError(FOLDER, problem)
@@ -427,7 +341,7 @@ class Downloader:
                 self.queue.requeue(job.id)
                 self._cancel_running()
                 return [replace(current), None]
-            kind, retry, missing = _classify(result)
+            kind, retry, missing = attempt.classify(result)
             # Any failure: a foreign file at the target is not ours; saved
             # by fail().
             current.published = False
@@ -441,37 +355,8 @@ class Downloader:
                                      missing, grew and kind != SIZE)
             return [replace(failed)]
 
-    def _root_problem(self):
-        if self.external or self.root.exists():
-            return storage.root_problem(self.root)
-        return None     # the app's own directory is made on first use
-
-    def _check_root(self):
-        problem = self._root_problem()
-        if problem:
-            raise DownloadError(FOLDER, problem)
-
     def _remove_target(self, job):
         try:
             storage.resolve(self.root, job.target).unlink(missing_ok=True)
         except (ValueError, OSError):
             pass
-
-
-def _classify(error):
-    """(kind, retry, missing bytes) for a failure that does not stop
-    the queue."""
-    if isinstance(error, DownloadError):
-        return error.kind, error.kind not in (SPACE, EXISTS), error.missing
-    if isinstance(error, HttpError):
-        # The server may recover from 5xx, 408 and 429; another 4xx
-        # (not found, not allowed) stays what it is.
-        again = error.kind == NETWORK or error.status >= 500 or \
-            error.status in (408, 429)
-        return error.kind, again, 0
-    if isinstance(error, ValueError):
-        return TARGET, False, 0
-    if isinstance(error, OSError):
-        full = error.errno in (errno.ENOSPC, errno.EDQUOT)
-        return (SPACE if full else FILE), False, 0
-    return ERROR, False, 0

@@ -37,7 +37,9 @@ be installed).
 
 | Module | Job |
 |---|---|
-| `downloads` | `Downloader`: worker threads over the queue; allowed/blocked state, cancel, pause, resume, room check before each file |
+| `downloads` | `Downloader`: worker threads over the queue; allowed/blocked state, cancel, pause, resume, what the outcome of an attempt does to the queue |
+| `download_attempt` | `run()`: one attempt at a job, called by a worker: folder check, a file that is there already, room check, then `fetch()`; `classify()`: which failures are retried; the error kinds `TARGET`, `FOLDER`, `FILE`, `ERROR` (apps import them from `downloads`) |
+| `download_budget` | `Budget`: the space limit shared by the running jobs |
 | `download_fetch` | `fetch()`: one file, `*.part`, `Range`/`If-Range`, length check, atomic rename; `discard()` |
 | `download_publish` | `part_path()`, `publish_new()`: a finished part gets its name without replacing a file; `copy_new()`: the same for a copy (Move Downloads); `sync_directory()` |
 | `download_queue` | `Queue`, `Job`, `backoff()`: the saved list of files to download; no network, no threads, the clock is passed in |
