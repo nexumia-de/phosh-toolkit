@@ -33,7 +33,7 @@ on every turn. Spend tokens on the task, not on context.
   brief. Never fan out for a lookup you can do in a few commands.
 - Never poll (CI, builds, servers) in a loop: subscribe to pull request
   activity or run one blocking wait. A task from the firm does neither:
-  it ends when the work is pushed.
+  its text says how it ends.
 - Screenshots only when the UI changed; for your own check use scale 1.
 - Do not attach or clone repositories the task does not need.
 - Answers to the owner: short, no restating, no closing summary.
