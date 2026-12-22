@@ -38,7 +38,8 @@ be installed).
 | Module | Job |
 |---|---|
 | `downloads` | `Downloader`: worker threads over the queue; allowed/blocked state, cancel, pause, resume, room check before each file |
-| `download_fetch` | `fetch()`: one file, `*.part`, `Range`/`If-Range`, length check, atomic rename; `discard()`, `part_path()` |
+| `download_fetch` | `fetch()`: one file, `*.part`, `Range`/`If-Range`, length check, atomic rename; `discard()` |
+| `download_publish` | `part_path()`, `publish_new()`: a finished part gets its name without replacing a file; `copy_new()`: the same for a copy (Move Downloads); `sync_directory()` |
 | `download_queue` | `Queue`, `Job`, `backoff()`: the saved list of files to download; no network, no threads, the clock is passed in |
 | `download_storage` | `file_name()`, `safe_name()`, `unique_name()`, `resolve()`, `root_problem()`, `used()`, `free()`, `room()`, `missing()`, `remove_all()`, `remove_parts()`, `RESERVE` |
 | `download_network` | `allowed(policy, available, metered, route)`, `metered()` (GLib monitor, then NetworkManager's devices through `network.nm_metered()`), policies `HOME`, `WIFI` (default), `ANY` |
@@ -256,10 +257,30 @@ in-app default:
   untouched. The flag is cleared (and saved) whenever the part is
   discarded (`cancel`, a size mismatch) and after every failed attempt,
   `exists` or a publish error alike. Apps handle it as above.
+- **Move Downloads**: `download_publish.copy_new(source, target,
+  cancelled=None)` copies one finished file to another folder through
+  the same hidden part (mode 600) and `publish_new()`. The copy is
+  synced before it gets its name, and the directory (with any folder
+  made for it) after, so the app may delete the old file as soon as the
+  call returns. `cancelled()` is asked before every 1 MiB chunk;
+  `InterruptedError` then, which is an `OSError`: catch it first. A
+  taken name is `FileExistsError`, before anything is copied or, if the
+  file appeared meanwhile, after; another name means another copy. The
+  part is removed on every failure, the source never touched. A part
+  left by a crash is removed, not written into: it can be a second name
+  (hard link) of a finished file. Missing folders are created with the
+  default mode, so the app checks `root_problem()` first, and makes them
+  itself where it wants another mode. Which files move, the new names,
+  the room check and the index stay in the app.
 - `used=` lets the app count its own files, since the folder may hold
   others; `remove_all()` is not for such a folder.
 - `safe_name()` and `unique_name()` build the readable path parts;
   `resolve()` still refuses everything that leaves `root`.
+
+`copy_new()` is tested in `tests/lib/test_download_publish.py`
+(2026-12-22); a folder without hard links is a fake `os.link` there, and
+the power cut only the order of the `fsync` calls: no real card, no
+real power cut.
 
 # Not in it
 

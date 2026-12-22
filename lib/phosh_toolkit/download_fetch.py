@@ -12,7 +12,11 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 from phosh_toolkit import http
-from phosh_toolkit.download_publish import publish_new
+from phosh_toolkit.download_publish import (
+    part_path,
+    publish_new,
+    sync_directory,
+)
 from phosh_toolkit.http import (
     AUTH,
     CERTIFICATE_REQUIRED,
@@ -38,13 +42,6 @@ class DownloadError(Exception):
         super().__init__(message)
         self.kind = kind
         self.missing = missing
-
-
-def part_path(target):
-    """The unfinished file: hidden (".<name>.part"), so players and
-    scanners that read the user's folder skip it."""
-    target = Path(target)
-    return target.with_name(f".{target.name}.part")
 
 
 def _state_path(target):
@@ -309,22 +306,8 @@ def _finish(part, state_path, target, overwrite=True, publishing=None):
             raise DownloadError(
                 EXISTS, f"{target.name} exists already") from None
     state_path.unlink(missing_ok=True)
-    _sync_directory(target.parent)
+    sync_directory(target.parent)
     return size
-
-
-def _sync_directory(directory):
-    """Make the rename last through a power cut."""
-    try:
-        fd = os.open(directory, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
 
 
 def _get(headers, name):
