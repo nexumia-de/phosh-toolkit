@@ -10,6 +10,12 @@ log = logging.getLogger("phosh_toolkit.keyring")
 CERTIFICATE_PASSWORD = "certificate-password"
 
 
+class KeyringUnavailable(Exception):
+    """The keyring could not be asked: no libsecret, no keyring daemon or
+    Secret portal, or its unlock prompt was dismissed. Whether it has
+    the secret is unknown."""
+
+
 class Keyring:
     """Secrets of one app, one per `kind`.
 
@@ -60,15 +66,42 @@ class Keyring:
             log.warning("keyring: %s; keeping %s in memory", e, kind)
             self._memory[kind] = value
 
-    def lookup(self, kind):
+    def read(self, kind):
+        """The secret, or None when the keyring has none. Raises
+        KeyringUnavailable when the keyring could not be asked, for apps
+        that must not take that for "never signed in".
+
+        With a locked keyring this opens the keyring's password prompt
+        and blocks until it is answered (worker thread). Do not repeat a
+        failed read on a timer: every one prompts again."""
         if kind in self._memory:
             return self._memory[kind]
         Secret = self._secret()
         if Secret is None:
-            return None
+            if self._test_mode():
+                return None
+            raise KeyringUnavailable("libsecret not available")
+        wanted = {"kind": kind}
         try:
-            return Secret.password_lookup_sync(self._schema, {"kind": kind}, None)
-        except Exception as e:
+            value = Secret.password_lookup_sync(self._schema, wanted, None)
+            # The Secret portal fails after a dismissed prompt; the Secret
+            # Service (outside a Flatpak) answers "nothing" for an entry
+            # that stayed locked. This search finds it and does not
+            # prompt. Its state now does not matter: another app may have
+            # unlocked it since.
+            unread = value is None and bool(Secret.password_search_sync(
+                self._schema, wanted, Secret.SearchFlags.NONE, None))
+        except Exception as e:  # GLib.Error, as in store()
+            raise KeyringUnavailable(str(e)) from e
+        if unread:
+            raise KeyringUnavailable("the entry is locked")
+        return value
+
+    def lookup(self, kind):
+        """read(), with None also when the keyring could not be asked."""
+        try:
+            return self.read(kind)
+        except KeyringUnavailable as e:
             log.warning("keyring: %s", e)
             return None
 
