@@ -253,8 +253,12 @@ worker).
   connection alone, the worker replaces it, one in time is used again, a
   stream can be closed after `open()` returned, half way too. With 40
   threads and the timer at 1 s the old code crashed in 3 of 3 runs within
-  seconds, the new one in 0 of 3 (40 s each). Not tested: a newer libsoup
-  than 3.4.4, the phone.
+  seconds, the new one in 0 of 3 (40 s each).
+- Checked by hand over TLS against nginx, with HTTP/2 and with HTTP/1.1
+  (30 threads that also end, `GET`, `POST` and streams, timer at 1 s,
+  25 s each): the old code aborts with libsoup 3.4.4, the new one runs
+  without an error with 3.4.4, 3.6.6 and 3.8.0, which attach the timer
+  the same way. Not tested: the phone.
 
 # Redirects (`redirects`, `http`)
 
