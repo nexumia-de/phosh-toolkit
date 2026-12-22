@@ -10,8 +10,8 @@ sources:
     resource: https://github.com/protobuf-c/protobuf-c/blob/v1.5.2/LICENSE
     title: protobuf-c 1.5.2, LICENSE (read 2026-11-22)
   - id: libshumate
-    resource: https://github.com/GNOME/libshumate/blob/1.7.0/COPYING
-    title: libshumate 1.7.0, COPYING and the license field of meson.build (GitHub mirror, read 2026-11-22)
+    resource: https://github.com/GNOME/libshumate/blob/1.7.1/COPYING
+    title: libshumate 1.7.1, COPYING, the license field of meson.build and NEWS (GitHub mirror, read 2026-12-22)
   - id: fedc
     resource: https://github.com/flathub-infra/flatpak-external-data-checker/blob/master/LICENSE
     title: flatpak-external-data-checker, LICENSE (GPL-2.0) and the "or any later version" header of src/main.py (read 2026-12-22)
@@ -30,7 +30,7 @@ their licence files ([licensing](licensing.md)).
 
 | Module | Version | Licence | File | Updates |
 |---|---|---|---|---|
-| `libshumate` | 1.7.0 | LGPL-2.1-or-later[^libshumate] | `flatpak/libshumate.yml` | GNOME checker, stable only |
+| `libshumate` | 1.7.1 | LGPL-2.1-or-later[^libshumate] | `flatpak/libshumate.yml` | GNOME checker, stable only |
 | `protobuf-c` | 1.5.2 | BSD-2-Clause[^protobuf-c] | nested in `flatpak/libshumate.yml` | GitHub releases (JSON checker) |
 
 Both are compatible with the apps' AGPL-3.0-or-later and the toolkit's
@@ -42,6 +42,14 @@ library for vector tiles.
 The versions are kept current by `.github/workflows/updates.yml` here
 ([dependency updates](dependency-updates.md)); apps get them with the
 toolkit version their submodule points to.
+
+libshumate before 1.7.1 can leave a map without tiles until it is moved:
+the tick callback for the second look at a new layer is removed although
+the layer still defers loading (nexumia-de/phosh-toolkit#144, fixed
+upstream in 1.7.1[^libshumate]). Apps that also run with a
+distribution's libshumate (tests, 1.2 beta on Ubuntu 24.04) still have
+the bug there; Taberna's `src/taberna/map/tile_loading.py` works
+around it.
 
 # Development and CI tools
 
@@ -56,7 +64,7 @@ Not shipped with any app.
 | flatpak-external-data-checker (container image) | digest `6f8c8ec…` of `latest`, 2026-12-22 | GPL-2.0-or-later[^fedc] | `.github/actions/external-data-checker/Dockerfile`, the `check` job of `update-check.yml`, the validate job |
 | PyYAML | Ubuntu 24.04 package `python3-yaml` | MIT[^pyyaml] | `scripts/check_update.py` in the `publish` job of `update-check.yml` |
 
-[^libshumate]: libshumate 1.7.0, COPYING and meson.build
+[^libshumate]: libshumate 1.7.1, COPYING, meson.build and NEWS
 [^protobuf-c]: protobuf-c 1.5.2, LICENSE
 [^fedc]: flatpak-external-data-checker, LICENSE and source headers
 [^pyyaml]: PyYAML, LICENSE
