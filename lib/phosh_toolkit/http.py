@@ -1,6 +1,7 @@
 """HTTP with libsoup 3 from worker threads, with an optional client
 certificate. Every thread gets its own SoupSession, so connections are
-reused within a thread and no session is shared between threads.
+reused within a thread and no session is shared between threads; the
+main loop has no part in them either (see Client._session).
 No GTK."""
 import base64
 import threading
@@ -139,13 +140,31 @@ class Client:
         self.proxy_auth = {}
 
     def _session(self):
+        """This thread's session, with the connections closed that were
+        idle for too long.
+
+        libsoup closes those (after 60 s) from a timer in the main
+        context that is the thread's default when the session is made. In
+        a worker that would be the application's: the main loop then
+        closed connections the worker was using or freeing, which crashed
+        (nexumia-de/nauta#153). So the session is made with a context of
+        its own, which only runs here, before each request. It is not the
+        default during the requests: libsoup aborts when a stream from
+        open() is closed under another default than it was opened."""
         session = getattr(self._local, "session", None)
         if session is None:
-            session = Soup.Session(user_agent=self.user_agent, timeout=30,
-                                   max_conns_per_host=4)
+            context = self._local.context = GLib.MainContext.new()
+            context.push_thread_default()
+            try:
+                session = Soup.Session(user_agent=self.user_agent, timeout=30,
+                                       max_conns_per_host=4)
+            finally:
+                context.pop_thread_default()
             if self.tls_database is not None:
                 session.set_tls_database(self.tls_database)
             self._local.session = session
+        while self._local.context.iteration(False):
+            pass
         return session
 
     def _certificate_for(self, host, asked):
