@@ -127,11 +127,15 @@ Standing instruction unless a repository says otherwise.
 3. A failure not caused by the pull request (red on the default branch
    too, blocked host, missing secret): say so in a pull request comment
    and tell the owner what is needed.
-4. Merge a pull request when every required check is green and a
-   review found nothing blocking: `gh pr merge --squash --delete-branch`,
-   never `--admin` or another ruleset bypass. Whoever wrote a pull
-   request does not merge it; another agent reviews and merges it
-   ([decision](../docs/decisions/agents-merge.md)). Release pull requests
+4. Review and merge belong to the firm (GitHub account `identical7`): it
+   picks up every open pull request by itself, resolves conflicts, reviews
+   and merges ([decision](../docs/decisions/agents-merge.md)). Any other
+   session is done when its pull request is open and its checks are green:
+   do not merge, do not retarget stacked pull requests, do not push once
+   the firm works on it, and do not ask the owner whether to merge. Only
+   when the owner's task itself says "merge", or your task comes from the
+   firm to review it: squash-merge with green required checks and
+   nothing blocking, never `--admin` or another ruleset bypass. Release pull requests
    (branch `release/…`, title "Release …") stay with the owner.
 5. The owner is the customer: questions go to the issue or pull request
    as one precise question with a recommendation and the label

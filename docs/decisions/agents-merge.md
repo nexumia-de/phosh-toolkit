@@ -1,7 +1,7 @@
 ---
 type: Decision Record
 title: Agents merge reviewed pull requests
-description: Agents merge pull requests once the required checks are green and a second agent reviewed them; the owner acts as the customer and is asked only through issues.
+description: The firm (identical7) reviews pull requests and merges them once the required checks are green; other sessions stop at an open, green pull request; the owner acts as the customer and is asked only through issues.
 tags: [decision, agents, pull-requests]
 generated: { by: claude-code/2.1, at: 2026-11-29T19:40:00Z }
 sources:
@@ -37,6 +37,15 @@ agent cannot skip a required check.
   decision.
 - Questions for the owner go to the issue or pull request, with the label
   `needs-owner`.
+
+# Update 2026-12-22: only the firm reviews and merges
+
+"Another agent reviews and merges it" did not say which one. Sessions the
+owner had started themselves took it as their job, asked the owner for a
+merge and did so while the firm was still reviewing the same pull request
+(nauta#133). Now the firm (GitHub account `identical7`) is the only one
+that reviews and merges; every other session ends with an open pull
+request and green checks, unless the owner's task itself says "merge".
 
 # Consequences
 
