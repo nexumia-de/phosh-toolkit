@@ -1,6 +1,9 @@
 """Keyring.session_only: a secret the keyring did not take is only kept in
-memory, and the app can tell the user so."""
-from phosh_toolkit.keyring import Keyring
+memory, and the app can tell the user so. Keyring.read: "the keyring could
+not be asked" is not "it has no such secret"."""
+import pytest
+
+from phosh_toolkit.keyring import Keyring, KeyringUnavailable
 
 ENV = "PHOSH_TOOLKIT_TEST_KEYRING"
 
@@ -14,9 +17,14 @@ class LockedSecret:
     portal, dismissed unlock prompt)."""
     COLLECTION_DEFAULT = "default"
 
+    class SearchFlags:
+        NONE = 0
+
     def __init__(self):
         self.stored = {}
         self.refuse = True
+        self.dismissed = False
+        self.locked = set()     # kinds the Secret Service left locked
 
     def password_store_sync(self, schema, attributes, collection, label, value, cancellable):
         if self.refuse:
@@ -24,7 +32,15 @@ class LockedSecret:
         self.stored[attributes["kind"]] = value
 
     def password_lookup_sync(self, schema, attributes, cancellable):
+        if self.dismissed:
+            raise GLibError("Couldn't retrieve the secret from the portal")
+        if attributes["kind"] in self.locked:
+            return None
         return self.stored.get(attributes["kind"])
+
+    def password_search_sync(self, schema, attributes, flags, cancellable):
+        assert flags == self.SearchFlags.NONE  # no unlock, no prompt
+        return [object()] if attributes["kind"] in self.locked else []
 
     def password_clear_sync(self, schema, attributes, cancellable):
         self.stored.pop(attributes["kind"], None)
@@ -69,3 +85,63 @@ def test_test_mode_stands_for_a_working_keyring(monkeypatch):
     k.store("token", "abc")
     assert k.lookup("token") == "abc"
     assert not k.session_only("token")
+
+
+def test_read_tells_an_unavailable_keyring_from_a_missing_secret(monkeypatch):
+    secret = LockedSecret()
+    secret.stored["token"] = "abc"
+    k = keyring(secret, monkeypatch)
+    assert k.read("other") is None
+    secret.dismissed = True
+    with pytest.raises(KeyringUnavailable, match="from the portal"):
+        k.read("token")
+    assert k.lookup("token") is None
+    secret.dismissed = False
+    assert k.read("token") == "abc"
+
+
+def test_read_of_an_entry_that_stayed_locked_is_unavailable(monkeypatch):
+    secret = LockedSecret()
+    secret.stored["token"] = "abc"
+    secret.locked.add("token")
+    k = keyring(secret, monkeypatch)
+    with pytest.raises(KeyringUnavailable, match="locked"):
+        k.read("token")
+    assert k.lookup("token") is None
+    assert k.read("other") is None
+    secret.locked.clear()
+    assert k.read("token") == "abc"
+
+
+def test_read_gives_the_copy_in_memory_of_a_locked_keyring(monkeypatch):
+    secret = LockedSecret()
+    secret.dismissed = True
+    k = keyring(secret, monkeypatch)
+    k.store("token", "abc")
+    assert k.read("token") == "abc"
+
+
+def test_read_without_libsecret_is_unavailable(monkeypatch):
+    k = keyring(None, monkeypatch)
+    with pytest.raises(KeyringUnavailable):
+        k.read("token")
+    assert k.lookup("token") is None
+
+
+def test_read_in_test_mode_is_a_keyring_without_the_secret(monkeypatch):
+    monkeypatch.setenv(ENV, "memory")
+    assert Keyring("de.nexumia.Test", {}, memory_env=ENV).read("token") is None
+
+
+def test_read_of_an_entry_unlocked_after_the_lookup_is_unavailable(monkeypatch):
+    """Another app unlocks the keyring between the dismissed prompt and
+    the search: the entry is there, so None would be wrong."""
+    class Unlocked:
+        def get_locked(self):
+            return False
+
+    secret = LockedSecret()
+    secret.locked.add("token")
+    monkeypatch.setattr(secret, "password_search_sync", lambda *args: [Unlocked()])
+    with pytest.raises(KeyringUnavailable):
+        keyring(secret, monkeypatch).read("token")
