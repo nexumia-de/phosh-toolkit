@@ -44,7 +44,7 @@ links between concepts. Change history is in [log.md](log.md).
 * [Downloads for offline use](downloads.md) - The download engine Nauta and Ephyra share: saved queue, resumable files written atomically, room accounting, cancel, retry, network condition; the app opens the requests.
 * [Folders the user chooses](folders.md) - The folder list preferences group, the single folder row and the download folder outside the app: file chooser portal, saved paths, missing folders, `safe_name()`, blocked kind `folder`.
 * [Uploads to the media server](uploads.md) - The upload engine Nauta and Ephyra share: a WebDAV folder beside the server, saved queue, one worker, never replacing a file; the "Uploads" form part and the server setup.
-* [Dependencies of the shared Flatpak modules](dependencies.md) - libshumate and protobuf-c in `flatpak/`, with version, licence, patches and how they are kept current.
+* [Dependencies of the shared Flatpak modules](dependencies.md) - libshumate and protobuf-c in `flatpak/`, with version, licence and how they are kept current.
 * [Security review of phosh_toolkit](security-review.md) - Findings of the 2026-11 review of the shared package with severity, fix and test, what was decided without a change and what apps adopt with the pin bump.
 
 # Decision records
