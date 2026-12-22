@@ -162,7 +162,8 @@ class Client:
         return self.certificate is not None and self._certificate_for(
             host, redirects.host(first_url)) is None
 
-    def _message(self, method, url, headers, body, content_type, asked):
+    def _message(self, method, url, headers, body, content_type, asked,
+                 length=None, progress=None):
         try:
             msg = Soup.Message.new(method, url)
         except TypeError:
@@ -174,7 +175,14 @@ class Client:
         msg.add_flags(Soup.MessageFlags.NO_REDIRECT)
         for name, value in (headers or {}).items():
             msg.props.request_headers.replace(name, value)
-        if body is not None:
+        if isinstance(body, Gio.InputStream):
+            # Streamed from a file (the upload engine): never held in
+            # memory as a whole; libsoup sends Content-Length `length`.
+            msg.set_request_body(content_type, body, length)
+            if progress is not None:
+                msg.connect("wrote-body-data",
+                            lambda _msg, size: progress(size))
+        elif body is not None:
             msg.set_request_body_from_bytes(content_type,
                                             GLib.Bytes.new(body))
         # Without a certificate libsoup fails the handshake with
@@ -193,14 +201,24 @@ class Client:
         return msg
 
     def request(self, method, url, headers=None, body=None,
-                content_type="application/json", timeout=None):
-        """Blocking request in the calling (worker) thread."""
+                content_type="application/json", timeout=None, *,
+                length=None, progress=None, cancellable=None):
+        """Blocking request in the calling (worker) thread.
+
+        `body` is bytes, or a Gio.InputStream of `length` bytes (an
+        upload); `progress(n)` is then called in this thread for every
+        `n` bytes of it written. Redirects of such a request are never
+        followed (see redirects.next_hop), so the stream is read once.
+        Cancelling `cancellable` ends the request at once with HttpError
+        `CANCELLED`, also half way through the body."""
         session = self._session()
         if timeout is not None:
             session.props.timeout = timeout
         try:
             msg, data = self._send(session, method, url, headers, body,
-                                   content_type, read=True)
+                                   content_type, read=True,
+                                   cancellable=cancellable, length=length,
+                                   progress=progress)
         finally:
             if timeout is not None:
                 session.props.timeout = 30
@@ -238,14 +256,14 @@ class Client:
         return msg.get_status(), _headers(msg.props.response_headers), stream
 
     def _send(self, session, method, url, headers, body, content_type,
-              read, cancellable=None):
+              read, cancellable=None, length=None, progress=None):
         """(message, bytes or input stream) of the last hop, following
         redirects (see redirects.py)."""
         first = url
         asked = redirects.host(url)
         for _ in range(redirects.MAX_HOPS + 1):
             msg = self._message(method, url, headers, body, content_type,
-                                asked)
+                                asked, length, progress)
             try:
                 if read:
                     result = session.send_and_read(msg, cancellable)
@@ -265,7 +283,7 @@ class Client:
             location = msg.props.response_headers.get_one("Location")
             hop = redirects.next_hop(method, url, msg.get_status(),
                                      location)
-            if hop is None:
+            if hop is None or isinstance(body, Gio.InputStream):
                 return msg, result
             if not read:
                 result.close(None)

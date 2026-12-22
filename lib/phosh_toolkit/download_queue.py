@@ -54,12 +54,20 @@ _SAVED = ("id", "target", "size", "estimate", "resumable", "state",
 
 
 class Queue:
-    """Not thread-safe: the caller (downloads.Downloader) holds a lock."""
+    """Not thread-safe: the caller (downloads.Downloader) holds a lock.
 
-    def __init__(self, path, clock=time.time, backoff=backoff):
+    `job_type` is the dataclass of the entries: Job, or another one with
+    the same bookkeeping fields (state, attempts, retry_at, error,
+    message, missing), an `id` and a `target`, and a tuple `SAVED` of
+    the fields written to the file (upload_queue.UploadJob). It may
+    raise TypeError in `__post_init__` for an entry that does not fit."""
+
+    def __init__(self, path, clock=time.time, backoff=backoff, job_type=None):
         self.path = Path(path)
         self.clock = clock
         self.backoff = backoff
+        self.job_type = job_type or Job
+        self._saved = getattr(self.job_type, "SAVED", _SAVED)
         self._jobs = {}      # id -> Job, in the order they were added
         self._load()
 
@@ -79,7 +87,8 @@ class Queue:
             return
         for entry in entries if isinstance(entries, list) else []:
             try:
-                job = Job(**{k: entry[k] for k in _SAVED if k in entry})
+                job = self.job_type(**{k: entry[k] for k in self._saved
+                                       if k in entry})
                 if not isinstance(job.id, str) or \
                         not isinstance(job.target, str):
                     continue
@@ -93,7 +102,7 @@ class Queue:
         """Write the file; False if that failed (a full disk). The
         queue then goes on in memory and is saved with its next change:
         a failed save must not end a worker."""
-        jobs = [{k: v for k, v in asdict(job).items() if k in _SAVED}
+        jobs = [{k: v for k, v in asdict(job).items() if k in self._saved}
                 for job in self._jobs.values()]
         tmp = self.path.with_suffix(".tmp")
         try:
@@ -105,7 +114,7 @@ class Queue:
                 os.fsync(f.fileno())
             tmp.replace(self.path)
         except OSError as e:
-            log.warning("download queue not saved: %s", e.strerror)
+            log.warning("queue %s not saved: %s", self.path.name, e.strerror)
             return False
         return True
 
