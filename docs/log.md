@@ -1,7 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-22
-* **Update**: [Agents merge reviewed pull requests](decisions/agents-merge.md) and `agents/core.md` step 4: only the firm (`identical7`) reviews and merges; other sessions stop at an open, green pull request. The firm also merges sensitive changes and releases, and agents decide product questions themselves; `needs-owner` only for what the owner alone has. Before, "another agent" named nobody, and a session asked to merge nexumia-de/nauta#133 while the firm was reviewing it.
+* **Update**: [Agents merge reviewed pull requests](decisions/agents-merge.md) and `agents/core.md` step 4: only the firm (`identical7`) reviews and merges; other sessions stop at an open, green pull request. The firm also merges sensitive changes and releases, and agents decide product questions themselves; `needs-owner` only for what the owner alone has. Before, "another agent" named nobody, and a session asked to merge nexumia-de/nauta#133 while the firm was reviewing it. Followed up in `agents/gtk-app.md`, [releases](releases.md), [planning](planning.md) and [app names](decisions/app-names.md), which still sent merges, toolkit tags and names to the owner.
 
 ## 2026-12-17
 * **Fix**: [Shared code](shared-connection.md#used-by): `images.ImageCache` writes a fetched image to a temporary file next to it and renames it (`write_atomically()`), so a write cut short (app killed, `ENOSPC`) leaves no partial file under the final name; a leftover temporary file goes with `remove_old_files()`. A cached file that does not decode is deleted and the image fetched once more in the same worker; before, a truncated file was shown as missing for ever and never refetched. 3 tests in `tests/lib/test_widgets.py` (nexumia-de/phosh-toolkit#130).

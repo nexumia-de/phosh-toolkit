@@ -126,15 +126,18 @@ Standing instruction unless a repository says otherwise.
    disable a check.
 3. A failure not caused by the pull request (red on the default branch
    too, blocked host, missing secret): say so in a pull request comment
-   and tell the owner what is needed.
+   with what is needed.
 4. Review, merge and release belong to the firm (GitHub account
-   `identical7`): it picks up every open pull request by itself, resolves
-   conflicts, reviews and merges, release pull requests included
+   `identical7`): it picks up every open pull request by itself (by a
+   stranger only with the label `approved`), resolves conflicts, reviews
+   and merges, release pull requests included
    ([decision](../docs/decisions/agents-merge.md)). Any other session is
    done when its pull request is open and its checks are green: do not
    merge, do not retarget stacked pull requests, do not push once the firm
-   works on it. Merge only when the owner's task itself says "merge" or
-   your task comes from the firm; never with `--admin` or another ruleset
+   works on it (its commits or comments are there). Merge only when the
+   owner's task itself says "merge" or your task comes from the firm: with
+   every required check green, after a review by a run that did not write
+   the pull request, squashed; never with `--admin` or another ruleset
    bypass.
 5. The owner only uses the apps. Do not ask them questions: decide
    yourself, prefer what is easy to undo, and note the decision and the

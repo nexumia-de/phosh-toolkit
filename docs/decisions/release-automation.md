@@ -13,7 +13,8 @@ screenshots following best practice; the options below were proposed
 and implemented with the recommended choice.
 
 Changed 2026-12-22: the firm merges the release pull request, not the
-owner ([decision](agents-merge.md)).
+owner ([decision](agents-merge.md)); "the owner merges" below is the
+earlier rule.
 
 # Context
 

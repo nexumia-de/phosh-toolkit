@@ -33,7 +33,7 @@ pull request ── adds changelog.d/<slug>.<type>.md ── check "Changelog"
 main ─┴─ weekly (or by hand): "Release pull request"
            release.py prepare: version bump, <release>, <screenshots>,
            fragments deleted ─► PR "Release 0.2.0" (CI, screenshot artifact)
-      │ merged by the owner
+      │ merged by the firm
 main ─┴─ "Tag release": newest <release> changed ─► tag v0.2.0
            Flatpak workflow: build, screenshots, GitHub Release with the
            metainfo notes, bundles and screenshots ─► phosh-apps
@@ -94,8 +94,8 @@ with a version). Without fragments the scheduled run does nothing.
 
 The job commits that to `release/v<version>`, force-pushes it and opens
 or updates the pull request "Release <version>", whose body shows the
-notes. The owner reviews the text and the screenshot artifact of its
-Flatpak run and merges.
+notes. The firm reviews the text and the screenshot artifact of its
+Flatpak run and merges ([decision](decisions/agents-merge.md)).
 
 # Tag and GitHub Release
 
