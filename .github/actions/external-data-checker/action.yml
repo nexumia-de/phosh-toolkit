@@ -1,0 +1,16 @@
+# Runs the pinned flatpak-external-data-checker (Dockerfile next to this
+# file) in the checkout. It commits what it finds to a local branch and
+# never pushes: update-check.yml publishes the commit in a separate job,
+# so the checker needs no write token.
+name: External data checker
+description: Commit new versions of a Flatpak manifest's sources locally.
+inputs:
+  manifest:
+    description: Path to the Flatpak manifest, relative to the workspace.
+    required: true
+runs:
+  using: docker
+  image: Dockerfile
+  args:
+    - --commit-only
+    - ${{ inputs.manifest }}

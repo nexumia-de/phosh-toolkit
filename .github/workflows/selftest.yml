@@ -31,6 +31,11 @@ jobs:
           scripts/apt-install.sh python3-pytest
           python3 -m pytest -v tests --ignore=tests/lib
           python3 scripts/release.py --root examples check
+      # Dependabot bumps the digest; this shows the new image still runs.
+      - name: The pinned external data checker reads the demo manifest
+        run: |
+          docker build -q -t external-data-checker .github/actions/external-data-checker
+          docker run --rm -v "$PWD:/w" external-data-checker --lint /w/examples/de.nexumia.PhoshDemo.yml
       - name: Screenshot demo at 360x720
         run: |
           npm install --prefix scripts --no-audit --no-fund

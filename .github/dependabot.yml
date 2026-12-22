@@ -1,5 +1,5 @@
-# Weekly pull requests for new versions of the GitHub Actions used here
-# and of the Node packages of scripts/ (Playwright for screenshot.sh).
+# Weekly pull requests for new versions of the GitHub Actions used here,
+# of the flatpak-external-data-checker image digest and of the Node packages of scripts/ (Playwright for screenshot.sh).
 # Flatpak modules are updated by the update-check workflow instead (see
 # phosh-toolkit docs/dependency-updates.md).
 version: 2
@@ -11,6 +11,10 @@ updates:
     groups:
       actions:
         patterns: ['*']
+  - package-ecosystem: docker
+    directory: /.github/actions/external-data-checker
+    schedule:
+      interval: weekly
   - package-ecosystem: npm
     directory: /scripts
     schedule:

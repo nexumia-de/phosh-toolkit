@@ -34,7 +34,8 @@ and an update is one reviewable change. Why:
 | GitHub Actions, pinned to the commit of an exact release (`actions/checkout@3d3c42e… # v7.0.1`) | Dependabot, `.github/dependabot.yml` in every repository, weekly; it updates the SHA and the version comment together | one grouped pull request |
 | Playwright for screenshots (`scripts/package.json` in phosh-toolkit) | Dependabot (`npm`, directory `/scripts`), weekly | a pull request |
 | The toolkit's reusable workflows, pinned to the commit of a toolkit tag (`…/flatpak.yml@<sha> # v0.7.0`, [decision](decisions/toolkit-version-pins.md)) | Dependabot `github-actions`, as for other actions | one grouped pull request; the app's CI runs with the new toolkit version |
-| Check-only tools: the flatpak-external-data-checker image (`:latest`) and Flathub's linter (`org.flatpak.Builder`, branch `stable`) | not pinned, see below | – |
+| The flatpak-external-data-checker image, pinned by digest ([below](#the-checker-image)) | Dependabot (`docker`), weekly, in phosh-toolkit; apps get it with the next toolkit tag | a pull request |
+| Check-only tool: Flathub's linter (`org.flatpak.Builder`, branch `stable`) | not pinned, see below | – |
 
 A tag like `@v7` can be moved to other code by whoever controls the
 action; a commit SHA cannot, so a compromised or rewritten tag does not
@@ -42,12 +43,36 @@ reach the CI (GitHub's hardening guide recommends full-length SHAs[^gh-hardening
 The version comment tells readers and Dependabot which release the SHA
 is; keep it when editing a `uses:` line.
 
-The two check-only tools float on purpose: they produce no shipped
-artifact, Flathub updates them for new runtime and metadata rules, and
-no bot can propose updates for a `docker://` digest or a Flathub app
-commit, so a pin would silently go stale. If a new linter rule fails CI,
-fix the finding or add a documented exception (see the
+Flathub's linter floats on purpose: it produces no shipped artifact,
+Flathub updates it for new runtime and metadata rules, and no bot can
+propose updates for a Flathub app commit, so a pin would silently go
+stale. If a new linter rule fails CI, fix the finding or add a
+documented exception (see the
 [Flatpak workflow](flatpak-workflow.md#flathub-linter)).
+
+# The checker image
+
+The checker is not check-only: it decides what goes into an update pull
+request. Its image is pinned by digest in
+[its Dockerfile](../.github/actions/external-data-checker/Dockerfile),
+which is a Dockerfile (not a `docker://` step) so that Dependabot can
+update it. To bump the digest by hand, take `docker-content-digest` of
+
+```sh
+curl -sSI -H "Authorization: Bearer $(curl -sS 'https://ghcr.io/token?scope=repository:flathub-infra/flatpak-external-data-checker:pull' | jq -r .token)" -H 'Accept: application/vnd.oci.image.index.v1+json' https://ghcr.io/v2/flathub-infra/flatpak-external-data-checker/manifests/latest
+```
+
+and put it, with the date, into the Dockerfile. Apps use the new image
+once they pin a toolkit tag that contains it.
+
+The checker never sees a write token: the job that runs it can only read
+the repository and commits locally; a second job pushes that commit and
+opens the pull request
+([`publish-update.sh`](../scripts/publish-update.sh)). It refuses
+anything but edits to the manifest, the files it includes and its
+AppStream file, and submodule pins
+([`check_update.py`](../scripts/check_update.py)). The content of the update (URLs,
+checksums, versions) is still the checker's word and needs review.
 
 # x-checker-data per source type
 
@@ -96,8 +121,8 @@ comment which source they follow.
    create and approve pull requests*, otherwise the checker cannot open
    pull requests.
 5. Optional but recommended: a fine-grained token as secret
-   `UPDATE_TOKEN` (repository access: the app; permissions: contents,
-   pull requests and workflows read/write). Pull requests opened with the
+   `UPDATE_TOKEN` (repository access: the app; permissions: contents and
+   pull requests read/write). Pull requests opened with the
    default `GITHUB_TOKEN` do not trigger CI, so without the token start
    the build by hand (*Run workflow* on the Flatpak workflow for the
    update branch).
