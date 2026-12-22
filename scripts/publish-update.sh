@@ -4,7 +4,8 @@
 # the job that ran the checker and is treated as untrusted data.
 #
 # Environment: BUNDLE (git bundle file), BASE (base branch), BASE_SHA
-# (commit the checker started from), GITHUB_REPOSITORY, GH_TOKEN (contents
+# (commit the checker started from), MANIFEST, GITHUB_REPOSITORY,
+# GH_TOKEN (contents
 # and pull requests write), RUN_URL. Runs in a checkout of BASE_SHA.
 set -euo pipefail
 
@@ -18,20 +19,8 @@ commit=$(git rev-parse FETCH_HEAD)
 [[ $(git rev-list --parents -n 1 "$commit") == "$commit $BASE_SHA" ]] ||
     fail "Expected exactly one commit on top of $BASE_SHA."
 
-# Only changes to existing files and submodule pins: nothing under
-# .github/ (workflows run with the repository's secrets), no new,
-# deleted or retyped files, no new submodule URL.
-count=0
-while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
-    read -r old new _ _ status <<<"$meta"
-    old=${old#:}
-    [[ $status == M && $old == "$new" && $new =~ ^(100644|100755|160000)$ ]] ||
-        fail "Refusing to publish: unexpected change ($status $old $new) to $path"
-    [[ $path != .github/* && $path != .gitmodules ]] ||
-        fail "Refusing to publish a change to $path"
-    count=$((count + 1))
-done < <(git diff --raw -z --no-renames "$BASE_SHA" "$commit")
-((count > 0)) || fail "The commit changes nothing."
+# Only the manifest's own files and submodule pins.
+python3 -I "$(dirname "$0")/check_update.py" "$BASE_SHA" "$commit" "$MANIFEST"
 
 # Same branch name as the checker's own: it follows from the content, so
 # the same update is never proposed twice.

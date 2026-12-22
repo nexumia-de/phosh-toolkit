@@ -69,8 +69,9 @@ The checker never sees a write token: the job that runs it can only read
 the repository and commits locally; a second job pushes that commit and
 opens the pull request
 ([`publish-update.sh`](../scripts/publish-update.sh)). It refuses
-anything but edits to existing files and submodule pins, and anything
-under `.github/` or in `.gitmodules`. The content of the update (URLs,
+anything but edits to the manifest, the files it includes and its
+AppStream file, and submodule pins
+([`check_update.py`](../scripts/check_update.py)). The content of the update (URLs,
 checksums, versions) is still the checker's word and needs review.
 
 # x-checker-data per source type

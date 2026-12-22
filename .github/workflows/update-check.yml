@@ -132,11 +132,15 @@ jobs:
           name: ${{ needs.check.outputs.artifact }}
           path: ${{ runner.temp }}/update
 
+      - name: Install PyYAML for the check of the commit
+        run: python3 -c 'import yaml' || .phosh-toolkit/scripts/apt-install.sh python3-yaml
+
       - name: Open the pull request
         env:
           GH_TOKEN: ${{ secrets.UPDATE_TOKEN || github.token }}
           BUNDLE: ${{ runner.temp }}/update/update.bundle
           BASE: ${{ github.ref_name }}
+          MANIFEST: ${{ inputs.manifest }}
           BASE_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: .phosh-toolkit/scripts/publish-update.sh
