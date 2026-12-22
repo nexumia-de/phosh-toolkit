@@ -12,6 +12,12 @@ sources:
   - id: libshumate
     resource: https://github.com/GNOME/libshumate/blob/1.7.0/COPYING
     title: libshumate 1.7.0, COPYING and the license field of meson.build (GitHub mirror, read 2026-11-22)
+  - id: fedc
+    resource: https://github.com/flathub-infra/flatpak-external-data-checker/blob/master/LICENSE
+    title: flatpak-external-data-checker, LICENSE (GPL-2.0) and the "or any later version" header of src/main.py (read 2026-12-22)
+  - id: pyyaml
+    resource: https://github.com/yaml/pyyaml/blob/main/LICENSE
+    title: PyYAML, LICENSE (MIT, read 2026-12-22)
 ---
 
 # Modules
@@ -47,6 +53,10 @@ Not shipped with any app.
 | fsfe/reuse-tool (pre-commit hook `reuse`) | 6.3.0, commit `ea739bf` | GPL-3.0-or-later and others (REUSE-annotated) | `.pre-commit-config.yaml`, `examples/.pre-commit-config.yaml` |
 | raven-actions/actionlint (action) | 2.2.0, commit `3d39aea` | MIT (its `LICENSE`) | Precheck job of the Flatpak workflow |
 | actionlint | 1.7.12 | MIT | downloaded by that action |
+| flatpak-external-data-checker (container image) | digest `6f8c8ec…` of `latest`, 2026-12-22 | GPL-2.0-or-later[^fedc] | `.github/actions/external-data-checker/Dockerfile`, the `check` job of `update-check.yml`, the validate job |
+| PyYAML | Ubuntu 24.04 package `python3-yaml` | MIT[^pyyaml] | `scripts/check_update.py` in the `publish` job of `update-check.yml` |
 
 [^libshumate]: libshumate 1.7.0, COPYING and meson.build
 [^protobuf-c]: protobuf-c 1.5.2, LICENSE
+[^fedc]: flatpak-external-data-checker, LICENSE and source headers
+[^pyyaml]: PyYAML, LICENSE

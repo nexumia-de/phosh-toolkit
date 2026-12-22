@@ -8,12 +8,14 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "publish-update.sh"
 
-# Logs every call; "existing" holds the answer to the pull request lookup.
+# Logs every call; "existing" holds the answer to the pull request lookup
+# (after --jq), "closer" who closed pull request 1.
 GH = """\
 #!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$*" in
     *"state=all"*) cat "$GH_DIR/existing" 2>/dev/null ;;
+    *"/issues/1 "*) cat "$GH_DIR/closer" ;;
     *"state=open"*) echo "3 update-main-1234567"; echo "4 update-other"; echo "5 update-main-abcdef0" ;;
     *pulls/5/commits*) echo deadbeef ;;
     *"-f title="*) echo "9 bot https://example.invalid/pull/9" ;;
@@ -39,7 +41,8 @@ def repos(tmp_path, monkeypatch):
         "app-id: a.B\nversion: 1\nmodules:\n  - modules/lib.json\n")
     (seed / "modules").mkdir()
     (seed / "modules" / "lib.json").write_text(
-        '/* lib */ {"name": "lib", "sources": ["src.yaml"]}\n')
+        '/* lib */ {"name": "lib", // a comment\n'
+        ' "sources": ["src.yaml", "https://x//y.json"]}\n')
     (seed / "modules" / "src.yaml").write_text("- url: a\n")
     (seed / "a.B.metainfo.xml").write_text("<component/>\n")
     (seed / "build.sh").write_text("true\n")
@@ -95,11 +98,24 @@ def test_opens_pull_request_and_closes_superseded(repos):
     assert "PATCH repos/o/app/pulls/5" not in log  # someone else committed
 
 
-def test_existing_pull_request_is_left_alone(repos):
-    (repos / "existing").write_text("https://example.invalid/pull/1\n")
+@pytest.mark.parametrize("state", ["open false", "closed true"])
+def test_existing_pull_request_is_left_alone(repos, state):
+    (repos / "existing").write_text(f"1 {state} bot https://example.invalid/pull/1\n")
     result = publish(repos, bump)
     assert result.returncode == 0, result.stderr
+    assert "exists already" in result.stdout
     assert branches(repos) == ["main"]
+
+
+@pytest.mark.parametrize("closer, opened", [("bot", True), ("maintainer", False)])
+def test_closed_pull_request_blocks_only_when_a_maintainer_closed_it(
+        repos, closer, opened):
+    (repos / "existing").write_text("1 closed false bot https://example.invalid/pull/1\n")
+    (repos / "closer").write_text(f"{closer}\n")
+    result = publish(repos, bump)
+    assert result.returncode == 0, result.stderr
+    assert (len(branches(repos)) == 2) is opened
+    assert ("-f title=" in (repos / "gh.log").read_text()) is opened
 
 
 @pytest.mark.parametrize("change", [
@@ -141,3 +157,20 @@ def test_never_prints_a_path_that_could_be_a_workflow_command(repos, name):
     assert "a changed path has" in result.stdout
     assert name not in result.stdout + result.stderr
     assert branches(repos) == ["main"]
+
+
+def test_unreadable_include_keeps_its_includes_refused(repos):
+    with (repos / "checker" / "modules" / "lib.json").open("a") as file:
+        file.write("not json\n")
+    git(repos / "checker", "commit", "-qam", "broken")
+    git(repos / "checker", "push", "-q", "origin", "HEAD:main")
+    git(repos / "publisher", "pull", "-q")
+
+    def change(repo):
+        for name in ("modules/lib.json", "modules/src.yaml"):
+            with (repo / name).open("a") as file:
+                file.write("\n")
+
+    result = publish(repos, change)
+    assert result.returncode == 1
+    assert "change to modules/src.yaml" in result.stdout

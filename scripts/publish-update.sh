@@ -28,8 +28,22 @@ tree=$(git rev-parse "$commit^{tree}")
 branch=update-$BASE-${tree:0:7}
 repo=$GITHUB_REPOSITORY
 
-existing=$(gh api -X GET "repos/$repo/pulls" -f state=all -f "base=$BASE" \
-    -f "head=${repo%%/*}:$branch" --jq '.[0].html_url // empty')
+# As the checker does: an open or merged pull request for this content, or
+# one a maintainer closed, means it was proposed already; one the bot
+# closed itself as superseded does not.
+prs=$(gh api -X GET "repos/$repo/pulls" -f state=all -f "base=$BASE" \
+    -f "head=${repo%%/*}:$branch" \
+    --jq '.[] | "\(.number) \(.state) \(.merged_at != null) \(.user.login) \(.html_url)"')
+existing=
+while read -r number state merged opener url; do
+    [[ -n $number ]] || continue
+    if [[ $state == closed && $merged == false ]]; then
+        closer=$(gh api "repos/$repo/issues/$number" --jq '.closed_by.login // empty')
+        [[ $closer != "$opener" ]] || continue
+    fi
+    existing=$url
+    break
+done <<<"$prs"
 if [[ -n $existing ]]; then
     echo "::notice::Pull request exists already: $existing"
     exit 0
@@ -67,7 +81,8 @@ created=$(gh api "repos/$repo/pulls" -f "title=$title" -f "body=$body" \
 read -r number author url <<<"$created"
 echo "::notice::Opened $url"
 
-# Close older update pull requests that only this author committed to.
+# Close older update pull requests that only the bot committed to: the
+# checker (the identity update-check.yml gives it) or the token's user.
 gh api --paginate "repos/$repo/pulls?state=open&base=$BASE&per_page=100" \
     --jq ".[] | select(.number != $number and .user.login == \"$author\"
         and .head.repo.full_name == \"$repo\") | \"\(.number) \(.head.ref)\"" |
@@ -75,7 +90,8 @@ gh api --paginate "repos/$repo/pulls?state=open&base=$BASE&per_page=100" \
         [[ $ref =~ ^update-(.*)-[0-9a-f]{7}$ && ${BASH_REMATCH[1]} == "$BASE" ]] ||
             continue
         foreign=$(gh api --paginate "repos/$repo/pulls/$old/commits?per_page=100" \
-            --jq ".[] | select(.author.login != \"$author\") | .sha")
+            --jq ".[] | select(.author.login != \"$author\"
+                and .author.login != \"github-actions[bot]\") | .sha")
         [[ -z $foreign ]] || continue
         gh api "repos/$repo/issues/$old/comments" -f "body=Superseded by #$number." >/dev/null
         gh api -X PATCH "repos/$repo/pulls/$old" -f state=closed >/dev/null

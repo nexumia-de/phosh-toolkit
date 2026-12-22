@@ -28,10 +28,10 @@ def git(*args):
 
 def parse(path, text):
     if path.endswith(".json"):
-        # Flatpak allows /* comments */ in JSON manifests.
-        text = re.sub(r'("(?:\\.|[^"\\])*")|/\*.*?\*/',
+        # Flatpak (json-glib) allows /* */ and // comments in JSON manifests.
+        text = re.sub(r'("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*',
                       lambda m: m[1] or "", text, flags=re.S)
-        return json.loads(text)
+        return json.loads(text, strict=False)
     return yaml.safe_load(text)
 
 
@@ -60,10 +60,14 @@ def allowed_files(base, manifest):
         except subprocess.CalledProcessError:
             continue  # in a submodule, or generated at build time
         allowed.add(path)
-        data = parse(path, text)
+        try:
+            data = parse(path, text)
+        except (ValueError, yaml.YAMLError):
+            # Unreadable here: the files it includes stay refused.
+            continue
         queue += [posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
                   for name in includes(data)]
-        if path == manifest:
+        if path == manifest and isinstance(data, dict):
             app_id = data.get("app-id") or data.get("id")
             allowed.update(
                 posixpath.join(posixpath.dirname(path), f"{app_id}.{kind}.xml")
