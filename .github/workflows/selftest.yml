@@ -120,34 +120,3 @@ jobs:
     with:
       app-repository: nexumia-de/pulsus
       manifest: de.nexumia.Pulsus.yml
-
-  # TEMPORARY: the checker step of update-check.yml against a forced update.
-  try-checker:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Downgrade a source
-        id: base
-        run: |
-          sed -i 's/1\.5\.2/1.5.1/g' flatpak/libshumate.yml
-          git -c user.name=t -c user.email=t@example.invalid commit -qam downgrade
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/external-data-checker
-        env:
-          GIT_AUTHOR_NAME: t
-          GIT_COMMITTER_NAME: t
-          GIT_AUTHOR_EMAIL: t@example.invalid
-          GIT_COMMITTER_EMAIL: t@example.invalid
-          GITHUB_TOKEN: ${{ github.token }}
-        with:
-          manifest: examples/de.nexumia.PhoshDemo.yml
-      - name: Bundle and read back
-        env:
-          BASE_SHA: ${{ steps.base.outputs.sha }}
-        run: |
-          git bundle create "$RUNNER_TEMP/update.bundle" "$BASE_SHA..HEAD"
-          git log -1 --format='%D%n%B'
-          git diff --raw "$BASE_SHA" HEAD
