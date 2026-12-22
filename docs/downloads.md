@@ -258,29 +258,36 @@ in-app default:
   discarded (`cancel`, a size mismatch) and after every failed attempt,
   `exists` or a publish error alike. Apps handle it as above.
 - **Move Downloads**: `download_publish.copy_new(source, target,
-  cancelled=None)` copies one finished file to another folder through
-  the same hidden part (mode 600) and `publish_new()`. The copy is
-  synced before it gets its name, and the directory (with any folder
-  made for it) after, so the app may delete the old file as soon as the
-  call returns. `cancelled()` is asked before every 1 MiB chunk;
-  `InterruptedError` then, which is an `OSError`: catch it first. A
-  taken name is `FileExistsError`, before anything is copied or, if the
-  file appeared meanwhile, after; another name means another copy. The
-  part is removed on every failure, the source never touched. A part
-  left by a crash is removed, not written into: it can be a second name
-  (hard link) of a finished file. Missing folders are created with the
-  default mode, so the app checks `root_problem()` first, and makes them
-  itself where it wants another mode. Which files move, the new names,
-  the room check and the index stay in the app.
+  cancelled=None, root=None)` copies one finished file to another
+  folder through the same hidden part (mode 600) and `publish_new()`.
+  The copy is synced before it gets its name, and the directory (with
+  any folder made for it) after; a directory sync that fails with
+  anything but "not supported" fails the call, so the app may delete
+  the old file as soon as the call returns. `cancelled()` is asked
+  before every 1 MiB chunk; `InterruptedError` then, which is an
+  `OSError`: catch it first. `FileExistsError` means only that the
+  name is taken, before anything is copied or, if the file appeared
+  meanwhile, after; another name means another copy. A file where a
+  folder should be is `NotADirectoryError`. On every failure the part,
+  the copy if it already had its name (same inode, so never another
+  file) and the folders made for it are removed; the source is never
+  touched. A part left by a crash is removed, not written into: it can
+  be a second name (hard link) of a finished file. Missing folders get
+  the default mode; with `root=` (the user's folder) only folders below
+  it are made, and a missing `root`, a card taken out after the app's
+  `root_problem()` check, is `FileNotFoundError` instead of a new folder
+  on the phone's own storage. Pass it; an app that wants another mode
+  makes the folders itself. Which files move, the new names, the room
+  check and the index stay in the app.
 - `used=` lets the app count its own files, since the folder may hold
   others; `remove_all()` is not for such a folder.
 - `safe_name()` and `unique_name()` build the readable path parts;
   `resolve()` still refuses everything that leaves `root`.
 
 `copy_new()` is tested in `tests/lib/test_download_publish.py`
-(2026-12-22); a folder without hard links is a fake `os.link` there, and
-the power cut only the order of the `fsync` calls: no real card, no
-real power cut.
+(2026-12-22); a folder without hard links is a fake `os.link` there, a
+failing card a fake `os.fsync`/`os.unlink`, and the power cut only the
+order of the `fsync` calls: no real card, no real power cut.
 
 # Not in it
 
