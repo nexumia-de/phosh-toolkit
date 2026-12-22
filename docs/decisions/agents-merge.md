@@ -47,6 +47,15 @@ merge and did so while the firm was still reviewing the same pull request
 that reviews and merges; every other session ends with an open pull
 request and green checks, unless the owner's task itself says "merge".
 
+The same day the owner decided that nothing waits for them any more: they
+only want to use the apps, are their only user, and accept that something
+breaks now and then. So the firm also merges sensitive changes and release
+pull requests, and agents answer product questions themselves.
+`needs-owner` is left for what only the owner has: an account, a key or
+permission, a payment, a legal commitment. This replaces the last two
+points of the decision above. Pull requests by strangers still need the
+label `approved`.
+
 # Consequences
 
 Work reaches `main` without waiting for the owner. The second-agent
