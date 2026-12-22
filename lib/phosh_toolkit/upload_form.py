@@ -8,6 +8,7 @@ from phosh_toolkit.connection_check import describe_error
 from phosh_toolkit.form_message import FormMessage
 from phosh_toolkit.http import AUTH
 from phosh_toolkit.webdav import UploadError
+from phosh_toolkit.widgets import button_row
 
 
 class UploadForm:
@@ -43,7 +44,7 @@ class UploadForm:
             row.connect("changed", self._on_edited)
         self.message = FormMessage(self.group)
         self.actions = Adw.PreferencesGroup()
-        self.test = Adw.ButtonRow(title="Test Upload Folder")
+        self.test = button_row("Test Upload Folder")
         self.test.connect("activated", lambda *_: self.check())
         self.actions.add(self.test)
         self._cancellable = None
@@ -53,6 +54,12 @@ class UploadForm:
         return [self.group, self.actions]
 
     def _on_edited(self, *_):
+        if self._cancellable is not None:
+            # A running test asked about the old values: its answer would
+            # be wrong for the new ones.
+            self._cancellable.cancel()
+            self._cancellable = None
+            self.test.set_sensitive(True)
         self.message.clear()
         self.address.remove_css_class("error")
 

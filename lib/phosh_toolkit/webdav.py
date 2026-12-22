@@ -211,7 +211,10 @@ def upload(send, target, source, cancellable=None, progress=None):
     try:
         length = _put(send, part, source, progress, cancellable)
     except HttpError as e:
-        if not _status(e, 409):     # 409: a folder on the way is missing
+        # A folder on the way is missing: 409 (RFC 4918 9.7.1), 404 from
+        # some servers. Where the upload folder itself is missing, MKCOL
+        # fails with 409 and that is the error.
+        if not _status(e, 404, 409):
             raise
         make_folders(send, dirname(target), cancellable)
         length = _put(send, part, source, progress, cancellable)

@@ -11,6 +11,13 @@ def spinner():
     return widget
 
 
+def button_row(title):
+    """A row that acts as a button: it emits "activated" when tapped."""
+    if hasattr(Adw, "ButtonRow"):  # libadwaita 1.6
+        return Adw.ButtonRow(title=title)
+    return Adw.ActionRow(title=title, activatable=True)
+
+
 def loading_page():
     page = Adw.StatusPage(vexpand=True)
     page.set_child(spinner())

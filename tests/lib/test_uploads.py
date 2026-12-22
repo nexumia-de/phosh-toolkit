@@ -104,6 +104,20 @@ def test_another_file_at_the_target_is_never_replaced(dav, song):
     assert (dav.root / "a.flac").read_bytes() == b"the user's own"
 
 
+def test_a_put_answered_404_makes_the_folders_too(dav, song):
+    dav.statuses = {"PUT": [404]}
+    assert webdav.upload(folder(dav), "A/B/a.flac", song) == (len(DATA), False)
+    assert (dav.root / "A" / "B" / "a.flac").read_bytes() == song.read_bytes()
+
+
+def test_a_missing_upload_folder_is_not_made(dav, song):
+    with pytest.raises(HttpError) as e:
+        webdav.upload(upload_channel.Folder(Client("t/1"), dav.url + "/none"),
+                      "A/a.flac", song)
+    assert e.value.status == 409
+    assert not (dav.root / "none").exists()
+
+
 def test_a_file_that_appears_during_the_upload_is_kept(dav, song):
     class Racing(upload_channel.Folder):
         def __call__(self, method, path, headers, *args, **kwargs):

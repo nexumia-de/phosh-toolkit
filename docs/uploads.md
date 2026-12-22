@@ -98,8 +98,9 @@ uploader.add(UploadJob(job_id, str(local_path), target,
    on the server is never touched.
 2. `PUT` to the hidden `.<name>.part` beside the target, streamed from
    the file with `Content-Length`. A `409` (a folder on the way is
-   missing) creates the folders top-down with `MKCOL` (`405`: there
-   already) and sends again.
+   missing; some servers answer `404`) creates the folders top-down with
+   `MKCOL` (`405`: there already) and sends again. A missing upload
+   folder itself is never created: its `MKCOL` fails with `409`.
 3. `PROPFIND` on the part: its length must be what was sent, else it is
    deleted and the attempt fails `size` (retried). libsoup sends a
    `PUT` once more by itself when a reused connection drops, with what
@@ -139,9 +140,11 @@ server's scan from seeing many half-done folders.
 
 `UploadForm(account, keyring, client, description=…)` gives two groups
 for the app's connection page: "Uploads" with **Upload Address**,
-**Upload User Name** and **Upload Password**, and an `AdwButtonRow`
-**Test Upload Folder**. The test is a `PROPFIND` on the folder through
-the app's client: "The upload folder is ready", or the reason under the
+**Upload User Name** and **Upload Password**, and a button row
+(`widgets.button_row()`: `AdwButtonRow`, an activatable `AdwActionRow`
+on libadwaita 1.5) **Test Upload Folder**. The test is a `PROPFIND` on
+the folder through the app's client (an edit of a field drops a running
+test): "The upload folder is ready", or the reason under the
 group with the row marked (wrong login, no folder, a file instead of a
 folder, certificate, proxy). `apply(account)` saves `upload_url`
 (`""` turns uploads off and removes the login) and the login as one

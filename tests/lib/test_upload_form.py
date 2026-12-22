@@ -1,5 +1,6 @@
 """The upload part of the connection page with real widgets (needs a
 display; CI runs it under xvfb-run)."""
+import time
 from types import SimpleNamespace
 
 import gi
@@ -66,6 +67,19 @@ def test_wrong_login_marks_the_login_rows(dav, keyring):
     form.check(results.append)
     run_until(lambda: len(results) == 2)
     assert results[1] is True
+
+
+def test_an_edit_during_the_test_drops_its_answer(dav, keyring):
+    form, _ = make(keyring, dav.url)
+    results = []
+    form.check(results.append)
+    assert not form.test.get_sensitive()
+    form.password.set_text("new")
+    assert form.test.get_sensitive()
+    end = time.monotonic() + 1      # time for an answer to come back
+    run_until(lambda: time.monotonic() > end)
+    assert results == []
+    assert form.message.text == ""
 
 
 def test_a_missing_folder_and_a_bad_address_are_shown(dav, keyring):
