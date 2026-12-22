@@ -20,10 +20,6 @@ class LockedSecret:
     class SearchFlags:
         NONE = 0
 
-    class Item:
-        def get_locked(self):
-            return True
-
     def __init__(self):
         self.stored = {}
         self.refuse = True
@@ -44,7 +40,7 @@ class LockedSecret:
 
     def password_search_sync(self, schema, attributes, flags, cancellable):
         assert flags == self.SearchFlags.NONE  # no unlock, no prompt
-        return [self.Item()] if attributes["kind"] in self.locked else []
+        return [object()] if attributes["kind"] in self.locked else []
 
     def password_clear_sync(self, schema, attributes, cancellable):
         self.stored.pop(attributes["kind"], None)
@@ -135,3 +131,17 @@ def test_read_without_libsecret_is_unavailable(monkeypatch):
 def test_read_in_test_mode_is_a_keyring_without_the_secret(monkeypatch):
     monkeypatch.setenv(ENV, "memory")
     assert Keyring("de.nexumia.Test", {}, memory_env=ENV).read("token") is None
+
+
+def test_read_of_an_entry_unlocked_after_the_lookup_is_unavailable(monkeypatch):
+    """Another app unlocks the keyring between the dismissed prompt and
+    the search: the entry is there, so None would be wrong."""
+    class Unlocked:
+        def get_locked(self):
+            return False
+
+    secret = LockedSecret()
+    secret.locked.add("token")
+    monkeypatch.setattr(secret, "password_search_sync", lambda *args: [Unlocked()])
+    with pytest.raises(KeyringUnavailable):
+        keyring(secret, monkeypatch).read("token")

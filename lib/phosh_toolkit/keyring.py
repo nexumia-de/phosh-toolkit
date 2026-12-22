@@ -86,13 +86,14 @@ class Keyring:
             value = Secret.password_lookup_sync(self._schema, wanted, None)
             # The Secret portal fails after a dismissed prompt; the Secret
             # Service (outside a Flatpak) answers "nothing" for an entry
-            # that stayed locked. This search does not prompt.
-            locked = value is None and any(
-                item.get_locked() for item in Secret.password_search_sync(
-                    self._schema, wanted, Secret.SearchFlags.NONE, None))
+            # that stayed locked. This search finds it and does not
+            # prompt. Its state now does not matter: another app may have
+            # unlocked it since.
+            unread = value is None and bool(Secret.password_search_sync(
+                self._schema, wanted, Secret.SearchFlags.NONE, None))
         except Exception as e:  # GLib.Error, as in store()
             raise KeyringUnavailable(str(e)) from e
-        if locked:
+        if unread:
             raise KeyringUnavailable("the entry is locked")
         return value
 
