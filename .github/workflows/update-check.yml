@@ -19,16 +19,20 @@
 #       secrets:
 #         UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
 #
-# Two jobs:
-# - modules: flatpak-external-data-checker reads the x-checker-data of every
-#   source and opens one pull request with all new versions and checksums.
+# Jobs:
+# - check: flatpak-external-data-checker (image pinned by digest,
+#   .github/actions/external-data-checker) reads the x-checker-data of every
+#   source and commits all new versions and checksums locally. It has a
+#   read-only token.
+# - publish: pushes that commit and opens the pull request
+#   (scripts/publish-update.sh). Only this step gets UPDATE_TOKEN.
 # - runtime: opens an issue when Flathub has a newer org.gnome.Platform than
 #   the manifest's runtime-version (the checker does not bump runtimes).
 #
 # Pull requests opened with the default GITHUB_TOKEN do not trigger other
 # workflows, so CI would not build them. Store a fine-grained token with
-# contents, pull requests and workflows write access as UPDATE_TOKEN to get
-# CI on update pull requests. See docs/dependency-updates.md.
+# contents and pull requests write access as UPDATE_TOKEN to get CI on
+# update pull requests. See docs/dependency-updates.md.
 name: Update check
 
 on:
@@ -47,26 +51,99 @@ permissions:
   contents: read
 
 jobs:
-  modules:
+  check:
     name: Module versions
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+    outputs:
+      changed: ${{ steps.bundle.outputs.changed }}
+      artifact: ${{ steps.bundle.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The scripts of this workflow's own commit (docs/decisions/toolkit-version-pins.md).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nexumia-de/phosh-toolkit
+          ref: ${{ job.workflow_sha }}
+          path: .phosh-toolkit
+          persist-credentials: false
 
       - name: Run flatpak-external-data-checker
-        uses: docker://ghcr.io/flathub/flatpak-external-data-checker:latest
+        uses: ./.phosh-toolkit/.github/actions/external-data-checker
         env:
           GIT_AUTHOR_NAME: Flatpak External Data Checker
           GIT_COMMITTER_NAME: Flatpak External Data Checker
           GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-          GITHUB_TOKEN: ${{ secrets.UPDATE_TOKEN || github.token }}
+          # Read-only here; only for the rate limit of api.github.com.
+          GITHUB_TOKEN: ${{ github.token }}
         with:
-          args: --update --never-fork ${{ inputs.manifest }}
+          manifest: ${{ inputs.manifest }}
+
+      # Also after a failed check of one source: the others' updates are
+      # still published, and the run stays red.
+      - name: Bundle the update commit
+        id: bundle
+        if: ${{ !cancelled() }}
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          [[ $(git rev-parse HEAD) != "$GITHUB_SHA" ]] || exit 0
+          git bundle create "$RUNNER_TEMP/update.bundle" "$GITHUB_SHA..HEAD"
+          # One name per manifest: a run may check several.
+          echo "artifact=update-$(sha256sum <<<"$MANIFEST" | cut -c1-12)" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.bundle.outputs.changed == 'true' }}
+        with:
+          name: ${{ steps.bundle.outputs.artifact }}
+          path: ${{ runner.temp }}/update.bundle
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    name: Update pull request
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.changed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The scripts of this workflow's own commit (docs/decisions/toolkit-version-pins.md).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nexumia-de/phosh-toolkit
+          ref: ${{ job.workflow_sha }}
+          path: .phosh-toolkit
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.check.outputs.artifact }}
+          path: ${{ runner.temp }}/update
+
+      - name: Install PyYAML for the check of the commit
+        run: python3 -c 'import yaml' || .phosh-toolkit/scripts/apt-install.sh python3-yaml
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_TOKEN || github.token }}
+          BUNDLE: ${{ runner.temp }}/update/update.bundle
+          BASE: ${{ github.ref_name }}
+          MANIFEST: ${{ inputs.manifest }}
+          BASE_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .phosh-toolkit/scripts/publish-update.sh
 
   runtime:
     name: GNOME runtime
@@ -76,12 +153,15 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The scripts of this workflow's own commit (docs/decisions/toolkit-version-pins.md).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nexumia-de/phosh-toolkit
           ref: ${{ job.workflow_sha }}
           path: .phosh-toolkit
+          persist-credentials: false
 
       - name: Compare runtime-version with Flathub
         env:
