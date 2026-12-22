@@ -30,7 +30,7 @@ def card(monkeypatch):
     # through os.path.isdir(), which calls os.stat directly.
     def failing(path, *args, **kwargs):
         if not isinstance(path, int):
-            here = Path(os.fspath(path))
+            here = Path(os.fsdecode(path))
             if any(here == p or p in here.parents for p in card.gone):
                 raise OSError(card.errno, "card gone", str(here))
         return stat(path, *args, **kwargs)

@@ -144,5 +144,7 @@ the phone's kernel driver.
   `FolderGroup`. Test in `test_folders.py`.
 - `test_download_card.py` patches `os.stat` instead of `Path.stat`, so
   it keeps working when `Path.is_dir()` calls `os.path.isdir()`
-  (Python 3.14); without the `root_problem()` guard all 3 tests still
-  fail.
+  (Python 3.14). On Python 3.13 and older all 3 tests still fail
+  without the `OSError` guard in `root_problem()`; on 3.14
+  `os.path.isdir()` returns False itself, so the guard only matters
+  before 3.14.

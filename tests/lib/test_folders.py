@@ -155,7 +155,19 @@ def test_folder_row_shows_the_placeholder_and_the_chosen_path(tmp_path):
     assert row.get_subtitle() == f"Not available: {card}"
     assert row._icon.get_parent() is not None
     assert row.has_css_class("warning")
+    added = []
+    add_prefix = row.add_prefix
+    row.add_prefix = lambda w: (added.append(w), add_prefix(w))
     row.set_path(card)                     # shown once, not added twice
+    assert added == [] and row._icon.get_parent() is not None
+    os.mkdir(card)                         # the card is back
+    row.set_path(card)
+    assert row.get_subtitle() == card
+    assert row._icon.get_parent() is None
+    assert not row.has_css_class("warning")
+    os.rmdir(card)
+    row.set_path(card)
+    assert added == [row._icon]
     row.choose(None)
     assert row.get_subtitle() == "In the App" and seen == [card, None]
     assert row._icon.get_parent() is None
