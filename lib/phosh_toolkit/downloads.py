@@ -416,9 +416,10 @@ class Downloader:
             if isinstance(result, DownloadError) and result.kind == CANCELLED:
                 self.queue.requeue(job.id)   # network condition, stop
                 return [replace(current)]
-            if isinstance(result, OSError) and self._root_problem():
+            problem = isinstance(result, OSError) and self._root_problem()
+            if problem:
                 # The card went away while a file was written.
-                result = DownloadError(FOLDER, self._root_problem())
+                result = DownloadError(FOLDER, problem)
             if isinstance(result, (HttpError, DownloadError)) and \
                     result.kind in BLOCKING + (FOLDER,):
                 self._blocked = result

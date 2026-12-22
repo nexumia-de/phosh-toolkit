@@ -149,11 +149,29 @@ def test_folder_row_shows_the_placeholder_and_the_chosen_path(tmp_path):
     row.choose(card)
     row.choose(card)                       # no second signal
     assert row.get_subtitle() == card and seen == [card]
+    assert row._icon.get_parent() is None  # no gap before the title
     os.rmdir(card)
     row.set_path(card)
     assert row.get_subtitle() == f"Not available: {card}"
+    assert row._icon.get_parent() is not None
+    assert row.has_css_class("warning")
+    added = []
+    add_prefix = row.add_prefix
+    row.add_prefix = lambda w: (added.append(w), add_prefix(w))
+    row.set_path(card)                     # shown once, not added twice
+    assert added == [] and row._icon.get_parent() is not None
+    os.mkdir(card)                         # the card is back
+    row.set_path(card)
+    assert row.get_subtitle() == card
+    assert row._icon.get_parent() is None
+    assert not row.has_css_class("warning")
+    os.rmdir(card)
+    row.set_path(card)
+    assert added == [row._icon]
     row.choose(None)
     assert row.get_subtitle() == "In the App" and seen == [card, None]
+    assert row._icon.get_parent() is None
+    assert not row.has_css_class("warning")
 
 
 def test_names_and_paths_with_markup_characters_are_shown_as_text(

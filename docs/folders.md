@@ -4,7 +4,7 @@ title: Folders the user chooses
 description: The folder list preferences group, the single folder row and the download folder outside the app that Nauta and Ephyra share - file chooser portal, saved paths, missing folders, readable names that every file system accepts.
 tags: [shared-code, folders, downloads, portal, flatpak, gtk, python]
 resource: ../lib/phosh_toolkit/folders.py
-generated: { by: claude-code/2.1.332, at: 2026-12-17T18:00:00Z }
+generated: { by: claude-code/2.1.332, at: 2026-12-22T12:00:00Z }
 sources:
   - id: issue-114
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/114
@@ -91,8 +91,8 @@ Details of the engine: [downloads](downloads.md#a-folder-outside-the-app).
 - The rename of the finished file over the target and the directory sync
   (errors ignored) are POSIX calls that the kernel's vfat/exfat drivers
   implement. Checked on an exFAT image through FUSE (below); **not yet on
-  a card in the phone** with the kernel driver (nexumia-de/phosh-toolkit#114,
-  task "On the phone").
+  a card in the phone** with the kernel driver: a step for the owner in
+  [owner checks](owner-checks.md#download-folder-on-a-microsd-card-issue-114).
 - A card pulled out during a write makes `stat()` on the folder fail
   with `EIO` (kernel) or `ENOTCONN` (FUSE), not `ENOENT`; `Path.is_dir()`
   raises those. `root_problem()` takes any such error as "not there", so
@@ -134,3 +134,17 @@ the phone's kernel driver.
 - Screenshot of `FolderGroup` and `FolderRow` in an `AdwPreferencesPage`
   at 360×720 (scale 1): no horizontal scrolling, missing folders marked,
   the reset button only on a row with a folder. Not at desktop size.
+
+# Verified (2026-12-22, cloud container, Python 3.13)
+
+- Screenshots of the same page at 360×720 and 1000×700 (scale 1). They
+  showed that `FolderRow` indented its title by the spacing of its
+  hidden warning icon, so it did not line up with the rows around it;
+  the icon is now added only while the folder is missing, as in
+  `FolderGroup`. Test in `test_folders.py`.
+- `test_download_card.py` patches `os.stat` instead of `Path.stat`, so
+  it keeps working when `Path.is_dir()` calls `os.path.isdir()`
+  (Python 3.14). On Python 3.13 and older all 3 tests still fail
+  without the `OSError` guard in `root_problem()`; on 3.14
+  `os.path.isdir()` returns False itself, so the guard only matters
+  before 3.14.
