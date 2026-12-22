@@ -258,6 +258,8 @@ modules:
   the app: when the app moves to a new toolkit tag, change the
   submodule and the `tag`/`commit` of the `phosh-toolkit` module in the
   same pull request.
+- A module may carry an upstream fix that is not released yet
+  ([patches](dependencies.md#patches)).
 - The file sets no `cleanup`; the app's manifest removes headers and
   static libraries as before (`/include`, `/lib/pkgconfig`,
   `/share/gir-1.0`, `'*.a'`, `'*.la'`).

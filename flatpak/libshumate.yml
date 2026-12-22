@@ -27,6 +27,44 @@ sources:
       type: gnome
       name: libshumate
       stable-only: true
+  # Upstream's fix for maps that stay without tiles until they are moved
+  # (docs/dependencies.md, "Patches"). Inline and not `type: patch`:
+  # --show-manifest keeps a patch's path as written, so the nightly and
+  # the Flathub manifest of an app would not find the file.
+  - type: inline
+    dest-filename: map-layer-defer.patch
+    contents: |
+      From 7def0187363d865dcf81a93ccb0a9b0643bb97c3 Mon Sep 17 00:00:00 2001
+      From: Marcus Lundblad <ml@dfupdate.se>
+      Date: Sun, 1 Nov 2026 10:06:29 +0100
+      Subject: [PATCH] map-layer: Don't remove the source when already deferring
+
+      Don't remove source when we're already deferring.
+
+      diff --git a/shumate/shumate-map-layer.c b/shumate/shumate-map-layer.c
+      index 7e85268..c78736b 100644
+      --- a/shumate/shumate-map-layer.c
+      +++ b/shumate/shumate-map-layer.c
+      @@ -301,9 +301,15 @@ defer_tick_callback (GtkWidget     *widget,
+                            gpointer       user_data)
+       {
+         ShumateMapLayer *self = SHUMATE_MAP_LAYER (widget);
+      -  self->defer_callback_id = 0;
+       
+         recompute_grid (self);
+      +
+      +  // don't remove the source if we're still deferring
+      +  if (self->deferring)
+      +    return G_SOURCE_CONTINUE;
+      +
+      +  self->defer_callback_id = 0;
+      +
+         return G_SOURCE_REMOVE;
+       }
+       
+  - type: shell
+    commands:
+      - patch -p1 -N --fuzz=0 < map-layer-defer.patch
 modules:
   - name: protobuf-c
     buildsystem: autotools
