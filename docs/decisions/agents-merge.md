@@ -1,7 +1,7 @@
 ---
 type: Decision Record
 title: Agents merge reviewed pull requests
-description: Agents merge pull requests once the required checks are green and a second agent reviewed them; the owner acts as the customer and is asked only through issues.
+description: The firm (identical7) reviews pull requests and merges them once the required checks are green; other sessions stop at an open, green pull request; the owner acts as the customer and is asked only for what they alone can provide.
 tags: [decision, agents, pull-requests]
 generated: { by: claude-code/2.1, at: 2026-11-29T19:40:00Z }
 sources:
@@ -37,6 +37,35 @@ agent cannot skip a required check.
   decision.
 - Questions for the owner go to the issue or pull request, with the label
   `needs-owner`.
+
+# Update 2026-12-22: only the firm reviews and merges
+
+"Another agent reviews and merges it" did not say which one. Sessions the
+owner had started themselves took it as their job, asked the owner for a
+merge and did so while the firm was still reviewing the same pull request
+(nauta#133). Now the firm (GitHub account `identical7`) is the only one
+that reviews and merges; every other session ends with an open pull
+request and green checks, unless the owner's task itself says "merge".
+Inside the firm the rule above stays: the run that wrote a pull request
+does not review or merge it.
+
+The same day the owner decided that nothing waits for them any more: they
+only want to use the apps, are their only user, and accept that something
+breaks now and then. So the firm also merges sensitive changes and release
+pull requests, and agents answer product questions themselves.
+`needs-owner` is left for what only the owner has: an account, a key or
+permission, a payment, a legal commitment. This replaces the last two
+points of the decision above. Pull requests by strangers still need the
+label `approved`.
+
+What follows from it, worked out by the firm in the review of the pull
+request, not asked of the owner:
+
+- Toolkit releases are tagged by the firm (workflow *Tag release*).
+- Names of apps are picked by the agent, with the alternatives on the
+  issue ([app names](app-names.md)); the owner can still change one.
+- A repository whose own `AGENTS.md` says the owner tags releases keeps
+  that rule until it is changed there.
 
 # Consequences
 

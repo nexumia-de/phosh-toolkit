@@ -126,13 +126,23 @@ Standing instruction unless a repository says otherwise.
    disable a check.
 3. A failure not caused by the pull request (red on the default branch
    too, blocked host, missing secret): say so in a pull request comment
-   and tell the owner what is needed.
-4. Merge a pull request when every required check is green and a
-   review found nothing blocking: `gh pr merge --squash --delete-branch`,
-   never `--admin` or another ruleset bypass. Whoever wrote a pull
-   request does not merge it; another agent reviews and merges it
-   ([decision](../docs/decisions/agents-merge.md)). Release pull requests
-   (branch `release/…`, title "Release …") stay with the owner.
-5. The owner is the customer: questions go to the issue or pull request
-   as one precise question with a recommendation and the label
-   `needs-owner`; report what blocks a pull request there, with links.
+   with what is needed.
+4. Review, merge and release belong to the firm (GitHub account
+   `identical7`): it picks up every open pull request by itself (by a
+   stranger only with the label `approved`), resolves conflicts, reviews
+   and merges, release pull requests included
+   ([decision](../docs/decisions/agents-merge.md)). Any other session is
+   done when its pull request is open and its checks are green: do not
+   merge, do not retarget stacked pull requests, do not push once the firm
+   works on it (its commits or comments are there). Merge only when the
+   owner's task itself says "merge" or your task comes from the firm: with
+   every required check green, after a review by a run that did not write
+   the pull request, squashed; never with `--admin` or another ruleset
+   bypass.
+5. The owner only uses the apps. Do not ask them questions: decide
+   yourself, prefer what is easy to undo, and note the decision and the
+   reason on the issue or pull request. The label `needs-owner` is only
+   for what nobody else can provide (an account, a key or permission, a
+   payment, a legal commitment); say there exactly what is needed.
+   Never put user data or credentials at risk: a change to stored data
+   needs a tested migration.

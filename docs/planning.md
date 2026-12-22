@@ -63,7 +63,8 @@ Keep the GitHub defaults (`bug`, `enhancement`, `documentation`,
 |---|---|
 | `area: <part>` | The part of the app, e.g. `area: radar`; one colour for all area labels; each app defines its own set |
 | `design` | UI and UX design: a problem found in a design review or a screen to design; comes first with `bug` |
-| `needs decision` | Blocked on the owner; the result becomes a decision record |
+| `needs decision` | An open question; the agent working on it decides, and the result becomes a decision record |
+| `needs-owner` | Impossible without something only the owner has (account, key or permission, payment, legal commitment); a comment says exactly what ([decision](decisions/agents-merge.md)) |
 | `on device` | Needs a test or measurement on the phone; agents in the cloud cannot finish it alone |
 | `no-changelog` | Pull requests without a user-visible change ([releases](releases.md)) |
 
