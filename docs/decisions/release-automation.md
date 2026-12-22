@@ -12,6 +12,10 @@ Accepted (2026-10-25): the owner asked to automate the changelog and the
 screenshots following best practice; the options below were proposed
 and implemented with the recommended choice.
 
+Changed 2026-12-22: the firm merges the release pull request, not the
+owner ([decision](agents-merge.md)); "the owner merges" below is the
+earlier rule.
+
 # Context
 
 The metainfo `<release>` was written by hand and the version bumped in

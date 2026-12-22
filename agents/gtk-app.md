@@ -71,8 +71,8 @@ Full guideline and review checklist: [design](../docs/design.md).
 - App id `de.nexumia.<AppName>`, files named after it
   ([decision](../docs/decisions/domain-names.md)).
 - Code name for repository and app id; the visible name says what the
-  app does. For a new app or renaming, suggest names and let the owner
-  choose ([decision](../docs/decisions/app-names.md)).
+  app does. For a new app or renaming, pick the best name and list the
+  alternatives on the issue ([decision](../docs/decisions/app-names.md)).
 - `.desktop`: `X-Purism-FormFactor=Workstation;Mobile;` including the
   trailing `;` (Phosh hides the app otherwise;
   `desktop-file-validate` does not catch it, [Phosh](../docs/phosh.md)):
@@ -131,8 +131,8 @@ Full guideline and review checklist: [design](../docs/design.md).
   ([used by](../docs/shared-connection.md#used-by), keep it current) has
   adopted the fix in its own pull request or has an issue for it.
 - Shared behaviour is on by default; opt-in switches only for behaviour
-  some apps must not have. After a toolkit change apps need, ask the
-  owner to tag a toolkit release.
+  some apps must not have. A pull request with a toolkit change apps need
+  says so; the firm tags the toolkit release after merging it.
 - New apps start from `../phosh-toolkit/examples/`.
 
 ## Before committing (in addition to core)

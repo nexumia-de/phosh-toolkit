@@ -35,6 +35,7 @@ or be dropped; new issues do not need one.
 
 - Later features can land before earlier ones; dependencies are named
   explicitly in the issue instead of implied by the milestone.
-- `needs-owner` is only for real decisions.
+- `needs-owner` is only for real decisions (since 2026-12-22 only for
+  what the owner alone can provide, [decision](agents-merge.md)).
 
 [^pr85]: Planning: milestones no longer gate work, nexumia-de/phosh-toolkit#85

@@ -1,7 +1,7 @@
 ---
 type: Decision Record
 title: Code names for repositories, descriptive names for users
-description: Repository and app id keep a short code name; the name users see in the app grid, the metainfo and the About dialog says what the app does. The agent suggests names, the owner chooses.
+description: Repository and app id keep a short code name; the name users see in the app grid, the metainfo and the About dialog says what the app does. The agent picks from a few checked names, the owner can change them.
 tags: [decision, naming, metadata]
 generated: { by: claude-code/2.1.317, at: 2026-11-04T12:00:00Z }
 ---
@@ -11,6 +11,13 @@ generated: { by: claude-code/2.1.317, at: 2026-11-04T12:00:00Z }
 Accepted (2026-11-04) by the owner, in the discussion about the Matrix
 client: code names for repositories, clear names in the Flatpak, and
 "you always suggest a few and I decide what they are called".
+
+Changed 2026-12-22, a consequence of [nothing waits for the
+owner](agents-merge.md) drawn by the firm: the agent no longer waits for
+the choice. It picks one of the suggested names and lists the others on
+the issue; the owner can change the visible name at any time. "Who names"
+below is the earlier rule. The app id stays fixed after the first
+release, so the code name gets the most care.
 
 # Context
 
