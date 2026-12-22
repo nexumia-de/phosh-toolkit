@@ -190,8 +190,10 @@ are `failed` at once. Being stopped from outside (network condition,
   `estimate` minus its part). The start check and every chunk check
   against it, so two workers together never pass the limit: of two jobs
   that do not fit side by side, the second fails `space` at once
-  (nexumia-de/phosh-toolkit#129). The reserve is checked against the
-  disk before every chunk. During a file its part counts as it is on
+  (nexumia-de/phosh-toolkit#129). An app's `used()` may call
+  `Downloader.jobs()`: it runs without the budget's lock, and a job that
+  ends during the count makes it count again. The reserve is checked
+  against the disk before every chunk. During a file its part counts as it is on
   disk, not the job's `done` (the last attempt's count, whose part may
   be gone); a part that a restart
   removes (`resumable` False, a `200` to a `Range` request) is removed
