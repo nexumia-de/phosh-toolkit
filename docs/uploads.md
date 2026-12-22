@@ -1,0 +1,212 @@
+---
+type: Concept
+title: Uploads to the media server
+description: The upload engine Nauta and Ephyra share - local files go to a WebDAV folder on the user's server (behind the same proxy and client certificate) through a saved queue, never replacing a file, and the server's own scan picks them up; the form part and the server setup.
+tags: [shared-code, uploads, webdav, queue, python]
+resource: ../lib/phosh_toolkit/uploads.py
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-22T18:00:00Z }
+sources:
+  - id: rfc4918
+    resource: https://www.rfc-editor.org/rfc/rfc4918
+    title: RFC 4918, HTTP Extensions for WebDAV - PROPFIND (9.1), MKCOL (9.3, 405 and 409), MOVE and Overwrite (9.9, 10.6, 412), Destination (10.3); cited from memory, not re-read on 2026-12-22
+  - id: issue-115
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/115
+    title: Upload, local files to the media server through a separate channel (WebDAV)
+  - id: rclone-webdav
+    resource: https://rclone.org/commands/rclone_serve_webdav/
+    title: rclone serve webdav (options --addr, --user, --pass, --htpasswd); not opened from this session
+  - id: nginx-dav
+    resource: https://nginx.org/en/docs/http/ngx_http_dav_module.html
+    title: nginx ngx_http_dav_module (dav_methods, create_full_put_path, dav_access); not opened from this session
+---
+
+# Why
+
+Nauta (songs, nexumia-de/nauta#118) and Ephyra (films and episodes,
+nexumia-de/ephyra#74) get "upload a file from the phone to my server".
+Neither server has an upload API: Subsonic/OpenSubsonic and Navidrome
+have none, Jellyfin closed its request without one[^issue-115]. So the
+app writes into the server's media folder through a separate channel
+the user sets up, and the server's own library scan picks the file up.
+Why WebDAV: [decision](decisions/upload-channel.md).
+
+Status (2026-12-22): engine, form part and tests exist; no app uses
+them yet. The apps follow in their own pull requests once a toolkit
+release with them is tagged.
+
+# Modules
+
+| Module | Job |
+|---|---|
+| `uploads` | `Uploader`: one worker over the queue; allowed/blocked, cancel, pause, resume, retry with backoff |
+| `webdav` | `upload()`: one file (PROPFIND, MKCOL, PUT to a hidden part, length check, MOVE without overwriting); `stat()`, `make_folders()`, `delete()`, `part_path()`, `check_target()` |
+| `upload_queue` | `UploadJob`, the entry of the saved queue (`download_queue.Queue` with `job_type=UploadJob`) |
+| `upload_channel` | `Folder`: the request function (address, Basic auth, the app's `http.Client`); `Credentials` in the keyring; `normalize()` |
+| `upload_form` | `UploadForm`: the "Uploads" groups of the connection page (GTK) |
+
+`http.Client.request()` gained `length=`, `progress=` and
+`cancellable=`: a `Gio.InputStream` body is streamed from the file,
+never held in memory, and never sent again to a redirect.
+
+# How an app uses it
+
+```python
+from phosh_toolkit import download_network, download_storage, upload_channel
+from phosh_toolkit.uploads import Uploader, UploadJob
+
+user, password = upload_channel.Credentials(keyring).get()
+folder = upload_channel.Folder(connection.client, account.upload_url,
+                               user, password)
+uploader = Uploader(data_dir, folder,
+                    notify=lambda job: GLib.idle_add(
+                        on_change, job, priority=GLib.PRIORITY_DEFAULT))
+uploader.start()
+uploader.set_allowed(download_network.allowed(
+    settings.upload_on, watcher.available, download_network.metered(),
+    connection.route))
+target = "/".join(download_storage.safe_name(part)
+                  for part in (artist, album, f"{n:02d} {title}.flac"))
+uploader.add(UploadJob(job_id, str(local_path), target,
+                       local_path.stat().st_size))
+```
+
+- **`Folder`** is the only place with the address and the password; the
+  engine calls it as `folder(method, path, headers, body=None,
+  length=None, progress=None, cancellable=None)` with paths relative to
+  the folder and logs job ids only. It goes through the app's own
+  `http.Client`, so the client certificate, the proxy's cookies and its
+  Basic login apply as for the server. An app with another
+  authentication writes its own function with the same signature; a
+  `Destination` header holds such a relative path and must become the
+  full address.
+- **Network condition**: the same `download_network.allowed()` as
+  downloads, default Wi-Fi only ([download defaults](decisions/download-defaults.md)).
+  `set_allowed(False)` ends a running PUT at once; it starts again from
+  the first byte when allowed again.
+- **`notify(job)`** as for downloads: state `done` means the file is on
+  the server and the job left the queue; `skipped` True means the same
+  file was there already. `None`: `allowed` or `blocked` changed.
+- **Target path**: one `download_storage.safe_name()` per part, `/`
+  between them. `check_target()` refuses an empty, absolute or `..`
+  path in `add()` and before each upload.
+
+# One file (`webdav.upload`)
+
+1. `PROPFIND` (Depth 0) on the target. Nothing there: go on. A file of
+   the same length: done, nothing sent (`skipped`). Another file or a
+   folder: `UploadError` `exists`, the job fails at once and the file
+   on the server is never touched.
+2. `PUT` to the hidden `.<name>.part` beside the target, streamed from
+   the file with `Content-Length`. A `409` (a folder on the way is
+   missing) creates the folders top-down with `MKCOL` (`405`: there
+   already) and sends again.
+3. `PROPFIND` on the part: its length must be what was sent, else it is
+   deleted and the attempt fails `size` (retried). libsoup sends a
+   `PUT` once more by itself when a reused connection drops, with what
+   is left of the stream; this check is what catches that.
+4. `MOVE` to the target with `Overwrite: F`: atomic on the server, and
+   `412` if a file appeared meanwhile (`exists`, the part is deleted).
+5. `PROPFIND` on the target once more: a server that kept the body of
+   an earlier broken attempt could have written it over the part. A
+   wrong length removes the file (it is ours: moved there without
+   overwriting) and fails `size`.
+
+Nothing resumes: WebDAV has no standard partial `PUT`. A broken upload
+starts again from the first byte; the part on the server is overwritten
+by the next attempt and deleted on cancel or pause (when the network
+allows; a part left behind is hidden and has no media suffix, so no
+scan takes it). A body that is not WebDAV (a `text/html` page, a proxy's
+login reached through a redirect) is `proxy-login`, as for downloads.
+
+# Queue and engine
+
+`uploads.json` in the app's data directory: the download queue's file
+format and rules (`download_queue.Queue`: states, a running job queued
+again after a restart, a broken file kept as `.bad`). One worker: a
+phone's upload is the slow direction, and one file at a time keeps the
+server's scan from seeing many half-done folders.
+
+- **Retried** with `backoff()` (30 s doubled, at most an hour, 5
+  attempts then `failed` until Retry): `network`, `5xx` (`507`, the
+  server's disk is full, too), `408`, `429`, `size`.
+- **Failed at once**: `exists`, `source` (the local file is gone or not
+  readable), `target`, any other `4xx` (`403`: a read-only folder).
+- **Blocked** (the whole queue, `Uploader.blocked`, `resume()` after the
+  user acted): `auth`, `certificate-required`, `proxy-login`, `tls`.
+- Not counted as a failure: stopped by the network condition or `stop()`.
+
+# Form part (`upload_form`)
+
+`UploadForm(account, keyring, client, description=…)` gives two groups
+for the app's connection page: "Uploads" with **Upload Address**,
+**Upload User Name** and **Upload Password**, and an `AdwButtonRow`
+**Test Upload Folder**. The test is a `PROPFIND` on the folder through
+the app's client: "The upload folder is ready", or the reason under the
+group with the row marked (wrong login, no folder, a file instead of a
+folder, certificate, proxy). `apply(account)` saves `upload_url`
+(`""` turns uploads off and removes the login) and the login as one
+keyring secret of kind `upload_channel.KIND` (`upload-login`; add it to
+the app's keyring labels). The test does not write: a read-only folder
+shows up with the first upload (`403`, failed at once).
+
+# Server setup (for the owner)
+
+The folder must be reachable at an address behind the same reverse
+proxy and client certificate as the media server, e.g.
+`https://media.example.org/dav/music/`, and be the folder (or a folder
+inside the one) the media server scans. Two ways:
+
+**rclone** (a separate process, its own login)[^rclone-webdav]:
+
+```sh
+rclone serve webdav /srv/music --addr 127.0.0.1:8081 --baseurl /dav/music --htpasswd /etc/rclone/upload.htpasswd
+```
+
+and in the proxy, `location /dav/music/ { proxy_pass http://127.0.0.1:8081; }`
+next to the media server's location.
+
+**nginx** itself (no extra process)[^nginx-dav], when `/srv/dav/music`
+is the music folder (or a bind mount of it):
+
+```nginx
+location /dav/music/ {
+    root /srv;
+    dav_methods PUT DELETE MKCOL MOVE;
+    dav_ext_methods PROPFIND OPTIONS;
+    create_full_put_path on;
+    dav_access user:rw group:rw;
+    client_max_body_size 0;
+    auth_basic "Uploads";
+    auth_basic_user_file /etc/nginx/upload.htpasswd;
+}
+```
+
+`PROPFIND` needs the `dav_ext` module (`libnginx-mod-http-dav-ext` on
+Debian). `client_max_body_size 0` lets films through. Whatever a server
+does with a broken body, the length checks above keep a short file out
+of the library. The
+files belong to the user nginx or rclone runs as: the media server must
+be able to read them. The scan: Navidrome's watcher or its scheduled
+scan, Jellyfin's real-time monitoring or scheduled library scan.
+
+# Not in it
+
+- Which files to offer for upload, the list page and progress display,
+  the app's setting for the network: the apps (nexumia-de/nauta#118,
+  nexumia-de/ephyra#74).
+- Telling the server to scan at once: both servers have an API for it
+  (Subsonic `startScan`, Jellyfin `POST /Library/Refresh`); the app may
+  call it with its own login on a `done` notification.
+
+# Verified (2026-12-22, cloud container, Python 3.13, libsoup 3.6)
+
+- 23 tests in `tests/lib/test_uploads.py`: the real `http.Client`
+  against `tests/lib/webdav_server.py`, which breaks a `PUT` half way,
+  keeps fewer bytes, answers `503`/`401`/`403`, reads slowly; a file
+  that appears during the upload and a part written over before the
+  move through a wrapped request function. 4 tests in
+  `test_upload_form.py` with real widgets. Screenshots of the form at
+  360×720 and 1000×700.
+- **Not verified**: rclone and nginx as the server, a real proxy with
+  client certificate, and on the phone a large file over Wi-Fi with the
+  Wi-Fi lost half way (`on device`, [owner checks](owner-checks.md#uploads-to-the-server-issue-115)).

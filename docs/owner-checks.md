@@ -16,6 +16,23 @@ Those steps are collected here instead of staying open as issues
 
 # Checklist
 
+## Uploads to the server (issue 115)
+
+The engine was checked against a test WebDAV server in the container
+only ([uploads](uploads.md#verified-2026-12-22-cloud-container-python-313-libsoup-36)).
+The server setup and the phone's Wi-Fi need the owner.
+
+- [ ] Set up the upload folder on the server as in
+  [uploads](uploads.md#server-setup-for-the-owner) (rclone recommended).
+- [ ] After Nauta or Ephyra offers uploads (nexumia-de/nauta#118,
+  nexumia-de/ephyra#74): enter the Upload Address, user name and
+  password on the connection page and tap Test Upload Folder. It says
+  "The upload folder is ready".
+- [ ] Upload a large file (a film, or a long album) over Wi-Fi and turn
+  Wi-Fi off half way. The upload waits without an error; when Wi-Fi is
+  back it starts again and the file appears in the library after the
+  server's scan, complete and only once.
+
 ## Download folder on a microSD card (issue 114)
 
 The engine was checked on an exFAT image through FUSE only

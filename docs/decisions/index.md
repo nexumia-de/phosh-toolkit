@@ -26,3 +26,4 @@
 * [In-app issue reports](in-app-issue-reports.md) - Issues from inside the apps: the user's own token or the prefilled form in the browser; no relay server, device flow later.
 * [Agents merge reviewed pull requests](agents-merge.md) - Only the firm (`identical7`) reviews and merges, once the required checks are green; other sessions stop at an open, green pull request; the owner is the customer and is asked only for what they alone can provide.
 * [Download defaults for offline use](download-defaults.md) - Original quality, Wi-Fi only, nothing automatic, space shown with a remove-all and a 500 MB reserve; the shared engine gets a request function, never credentials.
+* [Uploads go through WebDAV beside the media server](upload-channel.md) - A WebDAV folder behind the same proxy and certificate (rclone recommended), hidden part moved into place without replacing a file; not SFTP or SMB.
