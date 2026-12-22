@@ -32,7 +32,8 @@ on every turn. Spend tokens on the task, not on context.
   parallel or for wide searches; give them a small model and a narrow
   brief. Never fan out for a lookup you can do in a few commands.
 - Never poll (CI, builds, servers) in a loop: subscribe to pull request
-  activity or run one blocking wait.
+  activity or run one blocking wait. A task from the firm does neither:
+  its text says how it ends.
 - Screenshots only when the UI changed; for your own check use scale 1.
 - Do not attach or clone repositories the task does not need.
 - Answers to the owner: short, no restating, no closing summary.
@@ -94,7 +95,9 @@ on every turn. Spend tokens on the task, not on context.
   task touches.
 - Update `docs/` in the same commit as the change: the concept file,
   `docs/index.md` for added or removed concepts, an entry in
-  `docs/log.md`. Never leave findings only in chat.
+  `docs/log.md`. Never leave findings only in chat. Two branches often
+  add their entry at the same line of `docs/log.md`: when that
+  conflicts, keep every entry.
 - One concept per file with YAML frontmatter (`type`, `title`,
   `description`, `tags`, `generated: { by, at }`, `sources` with `[^id]`
   footnotes). Agents use `<tool>/<version>` as actor; never write a
@@ -107,7 +110,10 @@ on every turn. Spend tokens on the task, not on context.
 Never commit with `--no-verify`: where a repository has
 `.pre-commit-config.yaml`, its hooks run part of these checks.
 
-1. Build and run the tests of the touched project.
+1. Build and run the tests of the touched project the way CI does:
+   the commands of its test and lint jobs in `.github/workflows`, for
+   an app with the phosh-toolkit commit its manifest pins. Most pull
+   requests that come back failed a check nobody ran before the push.
 2. No code duplicated from another repository; every new or grown file
    has one job.
 3. `docs/` updated in the same commit; commit message and texts in
@@ -123,7 +129,8 @@ Standing instruction unless a repository says otherwise.
    names closed issues and links the related pull requests.
 2. Subscribe to each pull request's activity instead of polling. On a
    red check: find the cause, fix, validate locally, push. Never skip or
-   disable a check.
+   disable a check. (A task from the firm says how it ends and wins: the
+   firm's dispatcher watches the checks, the session does not.)
 3. A failure not caused by the pull request (red on the default branch
    too, blocked host, missing secret): say so in a pull request comment
    with what is needed.
