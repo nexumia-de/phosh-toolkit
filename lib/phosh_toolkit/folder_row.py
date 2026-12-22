@@ -26,8 +26,7 @@ class FolderRow(Adw.ActionRow):
         self.path = None
         self._icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic")
         self._icon.set_tooltip_text("Not available")
-        self._icon.set_visible(False)
-        self.add_prefix(self._icon)
+        self._icon_shown = False
         button = Gtk.Button(icon_name="edit-clear-symbolic",
                             valign=Gtk.Align.CENTER,
                             tooltip_text=reset_label)
@@ -48,7 +47,14 @@ class FolderRow(Adw.ActionRow):
         self.set_subtitle(
             self.placeholder if not self.path else
             f"Not available: {self.path}" if missing else self.path)
-        self._icon.set_visible(missing)
+        # Added only while missing: a hidden prefix still indents the
+        # title, so the row would not line up with the rows around it.
+        if missing != self._icon_shown:
+            if missing:
+                self.add_prefix(self._icon)
+            else:
+                self.remove(self._icon)
+            self._icon_shown = missing
         if missing:
             self.add_css_class("warning")
         else:

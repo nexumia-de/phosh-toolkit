@@ -3,6 +3,7 @@ on the download folder then fails with EIO (kernel driver) or ENOTCONN
 (FUSE) instead of ENOENT. Found by pulling an exFAT image mounted with
 exfat-fuse, see docs/folders.md#on-fat-and-exfat."""
 import errno
+import os
 from pathlib import Path
 
 import pytest
@@ -23,14 +24,18 @@ class Card:
 @pytest.fixture
 def card(monkeypatch):
     card = Card()
-    stat = Path.stat
+    stat = os.stat
 
-    def failing(self, *args, **kwargs):
-        if any(self == p or p in self.parents for p in card.gone):
-            raise OSError(card.errno, "card gone", str(self))
-        return stat(self, *args, **kwargs)
+    # os.stat, not Path.stat: from Python 3.14 on Path.is_dir() goes
+    # through os.path.isdir(), which calls os.stat directly.
+    def failing(path, *args, **kwargs):
+        if not isinstance(path, int):
+            here = Path(os.fspath(path))
+            if any(here == p or p in here.parents for p in card.gone):
+                raise OSError(card.errno, "card gone", str(here))
+        return stat(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "stat", failing)
+    monkeypatch.setattr(os, "stat", failing)
     return card
 
 

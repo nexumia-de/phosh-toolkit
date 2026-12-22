@@ -149,11 +149,17 @@ def test_folder_row_shows_the_placeholder_and_the_chosen_path(tmp_path):
     row.choose(card)
     row.choose(card)                       # no second signal
     assert row.get_subtitle() == card and seen == [card]
+    assert row._icon.get_parent() is None  # no gap before the title
     os.rmdir(card)
     row.set_path(card)
     assert row.get_subtitle() == f"Not available: {card}"
+    assert row._icon.get_parent() is not None
+    assert row.has_css_class("warning")
+    row.set_path(card)                     # shown once, not added twice
     row.choose(None)
     assert row.get_subtitle() == "In the App" and seen == [card, None]
+    assert row._icon.get_parent() is None
+    assert not row.has_css_class("warning")
 
 
 def test_names_and_paths_with_markup_characters_are_shown_as_text(

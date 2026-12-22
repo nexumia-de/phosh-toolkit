@@ -16,6 +16,24 @@ Those steps are collected here instead of staying open as issues
 
 # Checklist
 
+## Download folder on a microSD card (issue 114)
+
+The engine was checked on an exFAT image through FUSE only
+([folders](folders.md#on-fat-and-exfat)); the phone's kernel driver
+needs the phone and a card.
+
+- [ ] After Nauta or Ephyra lets you choose a download folder
+  (nexumia-de/nauta#117, nexumia-de/ephyra#72): put an exFAT microSD
+  card into the phone, choose a folder on it as the download folder and
+  download an album or an episode. The files show up on the card under
+  readable names, with no `queue.json` beside them.
+- [ ] Start a large download and take the card out while it runs. The
+  app shows one banner that the download folder is not there; nothing
+  is marked as failed.
+- [ ] Put the card back and tap Resume (or reopen the app). The
+  download goes on and the file plays. If anything else happens, open
+  an issue with what the app showed.
+
 ## UI tests that hang in CI (issue 27)
 
 Not reproduced outside GitHub's runners, so the cause is not known.
