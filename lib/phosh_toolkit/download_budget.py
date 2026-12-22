@@ -36,13 +36,24 @@ class Budget:
                 # Parts first: what they grow during the count is counted
                 # twice, never missed.
                 with self._lock:
-                    seen = {k: _size(c.part) for k, c in self._claims.items()}
+                    seen = {}
+                    for k, claim in self._claims.items():
+                        seen[k] = claim.low = _size(claim.part)
+                        claim.gone = seen[k] < claim.last
+                        claim.last = max(claim.last, seen[k])
                 base = self._used()
                 with self._lock:
                     if self._claims.keys() != seen.keys():
                         # A job ended meanwhile: its file may be missed or
                         # counted twice. No job starts during a count, so
                         # this repeats at most once per running job.
+                        continue
+                    if any(min(c.low, _size(c.part)) < seen[k]
+                           for k, c in self._claims.items()):
+                        # A restart removed a part meanwhile (or the job
+                        # published it): the count may miss bytes that
+                        # `seen` still holds. A job restarts before its
+                        # first byte only, so this ends as well.
                         continue
                     for k, claim in self._claims.items():
                         claim.seen = seen[k]
@@ -54,8 +65,16 @@ class Budget:
                     return short
 
     def room(self, key, free, limit, reserve):
-        """Bytes job `key` may still write (see download_storage.room)."""
+        """Bytes job `key` may still write (see download_storage.room).
+        fetch() asks after a restart removed the part and before the
+        first new byte, so a count sees the restart even if the part
+        has outgrown its old size by the end of the count."""
         with self._lock:
+            claim = self._claims.get(key)
+            if claim is not None:
+                claim.last = _size(claim.part)
+                claim.low = min(claim.low, claim.last)
+                claim.gone = False      # a restart, not published
             return storage.room(self._estimate() + self._pending(key),
                                 free, limit, reserve)
 
@@ -65,6 +84,8 @@ class Budget:
         with self._lock:
             claim = self._claims.pop(key, None)
             if claim is not None:
+                if claim.gone:
+                    published = 0       # the last count saw the file
                 self._base += _size(claim.part) - claim.seen + published
 
     def _estimate(self):
@@ -79,12 +100,15 @@ class Budget:
 
 
 class _Claim:
-    __slots__ = ("part", "total", "seen")
+    __slots__ = ("part", "total", "seen", "low", "last", "gone")
 
     def __init__(self, part, total, seen):
         self.part = part
         self.total = total
         self.seen = seen        # part size when _base was counted
+        self.low = seen         # smallest size since the last count began
+        self.last = seen        # size when the job last asked for room
+        self.gone = False       # the part had vanished before that count
 
 
 def _size(path):
