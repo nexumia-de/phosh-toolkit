@@ -59,7 +59,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 
 | Module | GTK | What |
 |---|---|---|
-| `http` | no | `Client(user_agent)`: libsoup 3, one session per worker thread, optional `certificate` and `tls_database`, `open()` streams an answer (also for a `POST` body) and takes a `cancellable` that ends the wait for the headers; errors as `HttpError` with `kind` `network`, `tls`, `certificate-required`, `auth` (401), `server`, `cancelled` |
+| `http` | no | `Client(user_agent)`: libsoup 3, one session per worker thread, which the main loop never touches ([below](#sessions-and-the-main-loop-http)), optional `certificate` and `tls_database`, `open()` streams an answer (also for a `POST` body) and takes a `cancellable` that ends the wait for the headers; errors as `HttpError` with `kind` `network`, `tls`, `certificate-required`, `auth` (401), `server`, `cancelled` |
 | `redirects` | no | Redirect rules of `http.Client` (`next_hop`, `carried_headers`) and `origin(url)`, the key of the per-origin headers |
 | `tls` | no | `load(data, password)` for PKCS #12 or PEM with key, `describe(cert)` |
 | `route` | no | `normalize(text)` (no scheme → `https://`; user info is refused), `candidates(remote, local, home_networks, ssids)`, probe `TIMEOUT` |
@@ -229,6 +229,32 @@ Tests `test_invalid_address_error_has_no_query_and_no_user_info`,
 `test_router_log_has_no_user_info_and_no_query`,
 `test_proxy_error_log_has_no_secret_and_no_query` and
 `test_gstreamer_error_log_has_no_secret_and_no_query`.
+
+# Sessions and the main loop (`http`)
+
+libsoup closes a connection that was idle for 60 s from a timer. It
+attaches the timer to the main context that is the thread's default when
+the session is made; in a worker thread without one that is the
+application's. So the main loop closed connections of a worker's session
+while the worker was using or freeing them: a crash in either thread
+(nexumia-de/nauta#153, libsoup 3.4.4: `idle_timeout` in
+`soup-connection.c` on the main thread, `soup_session_send` in the
+worker).
+
+- `Client._session()` makes the session with a main context of its own
+  and runs that context only before a request, in the worker. A
+  connection idle for too long is closed there, before it could be used
+  again. In a thread that sends nothing more it stays open until the
+  server closes it or the thread ends.
+- That context is not the thread's default during a request: libsoup
+  asserts that a stream is closed under the same default context as it
+  was opened, and `open()` returns before that.
+- Tested (`tests/lib/test_http_threads.py`): the main loop leaves an idle
+  connection alone, the worker replaces it, one in time is used again, a
+  stream can be closed after `open()` returned, half way too. With 40
+  threads and the timer at 1 s the old code crashed in 3 of 3 runs within
+  seconds, the new one in 0 of 3 (40 s each). Not tested: a newer libsoup
+  than 3.4.4, the phone.
 
 # Redirects (`redirects`, `http`)
 
