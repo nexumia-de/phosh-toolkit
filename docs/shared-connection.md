@@ -55,9 +55,10 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 | [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/vestigia#93 on; `certificate_rows` instead of its own copy once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#88) |
 | [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on; `keyring` in `fmd/keys.py` (the account's two keys), from nexumia-de/reperio#27 on; `settings`, `style` (preferences), `tasks`, `widgets`, `location` (the `locate` command), `feedback` and `release_notes` from nexumia-de/reperio#15 on; `whats_new` (with `whats_new_dialog`) from nexumia-de/reperio#110 on |
 | [Pensum](https://github.com/nexumia-de/pensum) (Super Productivity's data) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pensum#174 on |
+| [FP6 Settings](https://github.com/nexumia-de/fp6-settings) (Fairphone 6) | `settings`, `style`, `tasks`, `redact`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`); `release_notes`; `testing` in tests; `closing` from nexumia-de/fp6-settings#26 on |
 
 `whats_new` (#196, in the toolkit from `v0.21.0` on) is used by every app
-above. FP6 Settings has no releases, so no notes to show.
+above except FP6 Settings, which has no releases, so no notes to show.
 
 `closing` (#200, in the toolkit from `v0.22.0` on) is used by the apps that
 list it above; every other GTK app has an issue to adopt it
