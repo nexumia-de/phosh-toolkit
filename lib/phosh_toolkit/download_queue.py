@@ -157,7 +157,9 @@ class Queue:
 
     def remove_many(self, job_ids):
         """Take out several jobs with one write of the file; the answer
-        of remove() for each, in a list."""
+        of remove() for each, in a list. The ids are read first: if that
+        fails, every job stays."""
+        job_ids = list(job_ids)
         removed = [self._jobs.pop(job_id, None) for job_id in job_ids]
         if any(job is not None for job in removed):
             self.save()

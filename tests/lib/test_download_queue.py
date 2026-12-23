@@ -90,6 +90,19 @@ def test_many_jobs_are_removed_with_one_write(queue, tmp_path, clock,
     assert len(writes) == 1
 
 
+def test_ids_that_fail_half_way_remove_nothing(queue, tmp_path, clock):
+    queue.add_many([Job(name, f"songs/{name}") for name in "ab"])
+
+    def ids():
+        yield "a"
+        raise AttributeError("the app's own mistake")
+
+    with pytest.raises(AttributeError):
+        queue.remove_many(ids())
+    for same in (queue, Queue(tmp_path / "queue.json", clock)):
+        assert [job.id for job in same.jobs()] == ["a", "b"]
+
+
 def test_the_queue_survives_a_restart(queue, tmp_path, clock):
     queue.add(Job("a", "songs/a", size=10, estimate=12, resumable=False))
     queue.add(Job("b", "songs/b"))
