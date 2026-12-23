@@ -55,7 +55,9 @@ closer.free_window(window)              # once, when the window is built
 
 Once the window is closed for good, its pages and open dialogs are emptied
 as above, its actions are removed, and it loses its content and the
-attributes that are widgets in it. Hiding a window changes nothing.
+attributes that are widgets in it. Hiding a window changes nothing. A
+page with `waiting` keeps its fields until the answer came, also in a
+split view.
 
 It is a call of its own, not a part of `follow()`: the window's late
 answers must ask `closing.closed(self)` first, and an app whose process

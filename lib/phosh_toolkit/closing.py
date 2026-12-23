@@ -82,7 +82,7 @@ class Closer:
             if isinstance(widget, Adw.NavigationPage) and self._is_own(widget) \
                     and widget.get_parent() is not None \
                     and not getattr(widget, "_kept", False):
-                self._let_go(widget)
+                self._free(widget, parted=False)
         for controller in list(window.observe_controllers()):
             window.remove_controller(controller)
         if isinstance(window, Gio.ActionMap):
@@ -120,8 +120,10 @@ class Closer:
         module = type(widget).__module__
         return module == self.package or module.startswith(self.package + ".")
 
-    def _free(self, widget):
-        if widget.get_parent() is not None:
+    def _free(self, widget, parted=True):
+        """`parted`: only without a parent; a page in a closed window's
+        split view still has one."""
+        if parted and widget.get_parent() is not None:
             return GLib.SOURCE_REMOVE       # shown again
         # Only True: an app may call a widget so (Ephyra's player page).
         if getattr(widget, "waiting", False) is True:
@@ -130,7 +132,7 @@ class Closer:
                 # But nobody can sign in on the proxy's login page any
                 # more; taken away, it answers.
                 widget.pop_subpage()
-            GLib.timeout_add(AGAIN, self._free, widget)
+            GLib.timeout_add(AGAIN, self._free, widget, parted)
             return GLib.SOURCE_REMOVE
         self._let_go(widget)
         return GLib.SOURCE_REMOVE

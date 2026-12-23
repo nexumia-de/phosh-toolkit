@@ -369,10 +369,24 @@ def test_a_late_answer_can_ask_whether_its_window_is_closed():
     assert window.list_actions() == []
 
 
-def test_a_waiting_page_keeps_its_fields_when_its_window_is_closed():
+@pytest.mark.parametrize("collapsed", [False, True])
+def test_a_window_with_a_split_view_is_freed(collapsed):
+    """Collapsed, libadwaita puts its pages on a navigation view."""
     Adw.init()
     window = Window()
-    page = window.nav.get_visible_page()
+    window.split.set_collapsed(collapsed)
+    wait(0.1)
+    refs = window_refs(window)
+    window.close()
+    del window
+    assert all(is_freed(ref) for ref in refs)
+
+
+@pytest.mark.parametrize("where", ["pushed", "in a split view"])
+def test_a_waiting_page_keeps_its_fields_when_its_window_is_closed(where):
+    Adw.init()
+    window = Window()
+    page = window.nav.get_visible_page() if where == "pushed" else window.list
     page.waiting = True
     window.close()
     run_until(lambda: closed(window))
