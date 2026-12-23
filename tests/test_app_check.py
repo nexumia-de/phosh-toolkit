@@ -109,6 +109,17 @@ def test_the_app_repository_is_left_alone(world):
     assert git(app, "rev-parse", "HEAD") == head
 
 
+def test_an_inherited_git_dir_does_not_redirect_the_fetch(world):
+    """Git sets GIT_DIR for hooks in a linked worktree."""
+    toolkit, app, run = world
+    pin(app, toolkit, commit_toolkit(toolkit, "pinned"))
+    head = git(app, "rev-parse", "HEAD")
+    result = run(GIT_DIR=str(app / ".git"))
+    assert git(app, "rev-parse", "HEAD") == head
+    assert result.returncode == 0, result.stderr
+    assert (app / ".phosh-toolkit/version").read_text() == "pinned"
+
+
 def test_a_manifest_without_a_commit_stops(world):
     _, app, run = world
     pin(app, "unused", "v0.15.0")

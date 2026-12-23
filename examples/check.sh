@@ -28,6 +28,9 @@ if [[ ! $commit =~ ^[0-9a-f]{40}$ ]]; then
   echo "check: no phosh-toolkit commit in $manifest" >&2
   exit 1
 fi
+# A Git hook in a linked worktree inherits GIT_DIR, which wins over "git -C".
+# shellcheck disable=SC2046  # a list of names
+unset $(git rev-parse --local-env-vars)
 # A repository of its own first: without one, "git -C" would act on the app's.
 git init -q "$toolkit"
 git -C "$toolkit" cat-file -e "$commit^{commit}" 2>/dev/null ||

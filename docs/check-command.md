@@ -55,7 +55,9 @@ In this repository the first argument picks the CI job (`validate` or
 
 The script reads URL and commit from the manifest's `phosh-toolkit`
 module, fetches that commit into `.phosh-toolkit/` and discards changes
-made there. Installing packages and validating metadata are the pinned
+made there. It drops an inherited `GIT_DIR` first: Git sets it for hooks
+in a linked worktree, and it would turn these commands on the app's own
+repository. Installing packages and validating metadata are the pinned
 toolkit's `scripts/apt-install.sh` and `scripts/precheck.sh`; the fetch
 cannot be shared, because nothing of the toolkit is there before it. An
 app with the toolkit as a submodule runs `git submodule update --init`
