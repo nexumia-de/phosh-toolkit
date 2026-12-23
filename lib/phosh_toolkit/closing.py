@@ -58,16 +58,16 @@ class Closer:
         old = [page for page in nav.get_navigation_stack() if page not in pages]
         taken = _take_focus(nav, old)
         nav.replace(pages)
-        if taken:
-            _give_focus(nav)
+        if taken and _give_focus(nav):
+            nav.add_tick_callback(_give_focus)
         for page in old:
             self.when_out(page)
 
     def _popped(self, nav, page):
         # libadwaita has moved the focus already, unless nothing on the
         # page below takes it.
-        if _take_focus(nav, [page]):
-            _give_focus(nav)
+        if _take_focus(nav, [page]) and _give_focus(nav):
+            nav.add_tick_callback(_give_focus)
         self.when_out(page)
 
     def when_out(self, widget, *_):
@@ -146,13 +146,19 @@ def _take_focus(nav, pages):
     return True
 
 
-def _give_focus(nav):
+def _give_focus(nav, *_):
     """The focus to the visible page of `nav`, where GTK would have moved
     it, unless the app has set it meanwhile. Not through `nav`: it would
-    try the page that slides out too."""
-    page = nav.get_visible_page()
-    if page is not None and nav.get_root().get_focus() is None:
-        page.child_focus(Gtk.DirectionType.TAB_FORWARD)
+    try the page that slides out too. Not before the page has its size:
+    GTK goes by the position of the widgets, and without one a text field
+    comes before the back button and opens the on-screen keyboard."""
+    page, root = nav.get_visible_page(), nav.get_root()
+    if page is None or root is None or root.get_focus() is not None:
+        return GLib.SOURCE_REMOVE
+    if page.get_width() == 0:
+        return GLib.SOURCE_CONTINUE
+    page.child_focus(Gtk.DirectionType.TAB_FORWARD)
+    return GLib.SOURCE_REMOVE
 
 
 def _inside(widget):

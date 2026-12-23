@@ -141,8 +141,12 @@ its main page needs libadwaita 1.6.
   page it was freed. `nav.replace()` always leaves the focus there;
   `nav.pop()` only if nothing on the page below takes it. GTK puts it
   there by itself when it is the first widget that takes it, so
-  `Closer` moves it to the new page first.[^toolkit-232] Not tried: whether a
-  later touch or key event frees the page, and newer GTK.
+  `Closer` takes it out first and gives it to the new page.[^toolkit-232]
+  Not tried: whether a later touch or key event frees the page, and newer
+  GTK.
+- `child_focus()` on a page without a size yet takes the first text field
+  before the back button above it (versions as above), which opens the
+  on-screen keyboard: `Closer` waits until the page is laid out.
 - libadwaita 1.5.0 keeps a page that is replaced while it still slides in:
   Reperio's account form stayed 3 of 3 times when it was replaced at once,
   also with the focus moved, and never 0.4 s later. A bare page did not

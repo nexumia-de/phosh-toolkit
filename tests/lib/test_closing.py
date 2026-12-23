@@ -208,6 +208,18 @@ def test_a_page_replaced_with_the_focus_in_it_is_freed(window):
     assert all(is_freed(ref) for ref in refs)
 
 
+def test_a_new_page_opens_with_the_focus_in_its_back_button(window):
+    """As with nav.replace() alone, not in its text field, which would
+    open the on-screen keyboard."""
+    push_focused(window)
+    page = HeaderPage()
+    page.get_child().set_content(Gtk.Entry())
+    window.closer.replace(window.nav, [window.root, page])
+    run_until(lambda: window.get_focus() is not None)
+    assert type(window.get_focus().get_parent()).__name__ == "AdwBackButton"
+    assert window.get_focus().is_ancestor(page)
+
+
 @pytest.mark.parametrize("how", ["replaced", "popped"])
 def test_a_page_with_the_focus_is_freed_if_no_other_takes_it(window, how):
     """The first page is only a label."""
