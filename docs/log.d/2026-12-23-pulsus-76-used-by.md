@@ -1,1 +1,1 @@
-* **Update**: [Used by](../shared-connection.md#used-by): Pulsus uses `whats_new` and `release_notes` (nexumia-de/pulsus#76).
+* **Update**: [Used by](../shared-connection.md#used-by): Pulsus (nexumia-de/pulsus#76), Cirro (nexumia-de/cirro#169), Mirage (nexumia-de/mirage#75) and Pensum (nexumia-de/pensum#174, new row) use `whats_new` and `release_notes`, Taberna (nexumia-de/taberna#123) `whats_new`.
