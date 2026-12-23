@@ -110,6 +110,9 @@ FP6 Settings' Trust Network dialog stayed too. `Closer` frees it, except
 the last one opened, which its group held in an attribute: the group now
 lets go of it when it closes (nexumia-de/fp6-settings#26).
 
+Cirro's layer picker stayed too, even with `Closer`: its rows held
+themselves and now connect with `weakly()` (nexumia-de/cirro#172).
+
 Not measured: pages not named here (Ephyra's player, Pensum's journey
 pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
 runtime. Taberna's page was opened in a bare window, because its main
