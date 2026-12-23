@@ -41,7 +41,7 @@ lib() {
     gstreamer1.0-plugins-good gir1.2-webkit-6.0 bubblewrap \
     gir1.2-xdp-1.0 gir1.2-xdpgtk4-1.0 openssl xvfb xauth dbus \
     gnome-keyring gir1.2-gcr-4
-  dbus-run-session -- xvfb-run -a "$python" -m pytest -v tests/lib "$@"
+  scripts/test-session.sh "$python" -m pytest -v tests/lib "$@"
 }
 
 case ${1:-} in

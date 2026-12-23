@@ -2,13 +2,15 @@
 for the toolkit's repository and for the commands that need a display."""
 
 import os
+import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
-TEMPLATE = Path(__file__).parent.parent / "examples" / "check.sh"
+ROOT = Path(__file__).parent.parent
+TEMPLATE = ROOT / "examples" / "check.sh"
 IDENTITY = ["-c", "user.name=t", "-c", "user.email=t@example.org"]
 
 
@@ -28,6 +30,7 @@ def script(path, text):
 def commit_toolkit(toolkit, version, precheck="exit 0"):
     script(toolkit / "scripts/apt-install.sh", "exit 0")
     script(toolkit / "scripts/precheck.sh", precheck)
+    shutil.copy(ROOT / "scripts/test-session.sh", toolkit / "scripts")
     (toolkit / "version").write_text(version)
     git(toolkit, "add", ".")
     git(toolkit, "commit", "-q", "-m", version)
@@ -52,7 +55,7 @@ def world(tmp_path):
     git(app, "init", "-q")
     git(app, "commit", "-q", "--allow-empty", "-m", "app")
     (app / "scripts/check.sh").write_text(TEMPLATE.read_text())
-    script(bin_dir / "dbus-run-session", 'echo "PYTHONPATH=$PYTHONPATH $*"; exit "${TESTS_EXIT:-0}"')
+    script(bin_dir / "dbus-run-session", 'echo "PYTHONPATH=$PYTHONPATH $*"; echo "runtime=$XDG_RUNTIME_DIR"; exit "${TESTS_EXIT:-0}"')
 
     def run(*args, **env):
         return subprocess.run(
@@ -81,6 +84,17 @@ def test_tests_run_with_the_pinned_commit_not_the_newest(world):
     pin(app, toolkit, newest)
     assert run().returncode == 0
     assert (app / ".phosh-toolkit/version").read_text() == "newest"
+
+
+def test_the_tests_do_not_get_the_real_runtime_directory(world, tmp_path):
+    """The document portal of the tests' session bus would mount over the
+    user's /run/user/<uid>/doc."""
+    toolkit, app, run = world
+    pin(app, toolkit, commit_toolkit(toolkit, "pinned"))
+    result = run(XDG_RUNTIME_DIR=str(tmp_path))
+    assert result.returncode == 0, result.stderr
+    assert "runtime=/" in result.stdout
+    assert f"runtime={tmp_path}\n" not in result.stdout
 
 
 def test_a_change_by_hand_in_the_checkout_is_discarded(world):
