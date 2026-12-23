@@ -269,6 +269,17 @@ def test_dialog_with_saved_token_can_forget_it(keyring):
     assert not dialog.send_button.get_visible()
 
 
+def test_dialog_asks_a_locked_keyring_once(keyring, monkeypatch):
+    """Each lookup of a locked keyring opens its password prompt."""
+    asked = []
+    monkeypatch.setattr(keyring, "lookup", asked.append)
+    dialog = _dialog(keyring, "http://127.0.0.1:9", [])
+    _fill(dialog)
+    dialog.token_row.set_text("typed")
+    assert dialog.token() == "typed"
+    assert asked == [feedback.GITHUB_TOKEN]
+
+
 def test_install_adds_the_action(keyring):
     app = Adw.Application(application_id="de.nexumia.Test",
                           flags=Gio.ApplicationFlags.NON_UNIQUE)

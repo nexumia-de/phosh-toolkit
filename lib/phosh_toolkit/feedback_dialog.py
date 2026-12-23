@@ -52,6 +52,7 @@ class ReportDialog(Adw.Dialog):
         self.opener = opener
         self.device = rp.device(environ)
         self.issue_url = None
+        self._read_saved_token()
 
         self.toolbar = Adw.ToolbarView()
         self.toolbar.add_top_bar(Adw.HeaderBar())
@@ -150,16 +151,18 @@ class ReportDialog(Adw.Dialog):
         return rp.Report(self.kind(), self.title_row.get_text().strip(),
                          text.strip(), self.version, self.device)
 
-    def saved_token(self):
-        return self.keyring.lookup(GITHUB_TOKEN)
+    def _read_saved_token(self):
+        """Only on opening and after a change: with a locked keyring every
+        lookup opens its password prompt, so none may run per keystroke."""
+        self.saved_token = self.keyring.lookup(GITHUB_TOKEN)
 
     def token(self):
-        return self.saved_token() or self.token_row.get_text().strip()
+        return self.saved_token or self.token_row.get_text().strip()
 
     def _update(self):
         report = self.report()
         self.text_group.set_title(rp.KINDS[report.kind].heading)
-        saved = bool(self.saved_token())
+        saved = bool(self.saved_token)
         self.token_row.set_visible(not saved)
         self.help_row.set_visible(not saved)
         self.saved_row.set_visible(saved)
@@ -178,6 +181,7 @@ class ReportDialog(Adw.Dialog):
 
     def forget_token(self):
         self.keyring.clear(GITHUB_TOKEN)
+        self._read_saved_token()
         self.token_row.set_text("")
         self._update()
 
@@ -187,7 +191,7 @@ class ReportDialog(Adw.Dialog):
         """Keep the typed token once GitHub accepts it, without sending
         a report."""
         token = self.token_row.get_text().strip()
-        if not token or self.saved_token():
+        if not token or self.saved_token:
             return
         self.banner.set_revealed(False)
         self.save_button.set_sensitive(False)
@@ -201,6 +205,7 @@ class ReportDialog(Adw.Dialog):
             else:
                 log.info("token saved for %s", self.repo)
                 self.keyring.store(GITHUB_TOKEN, token)
+                self._read_saved_token()
                 self.token_row.set_text("")
             self._update()
 
@@ -210,7 +215,7 @@ class ReportDialog(Adw.Dialog):
         report, token = self.report(), self.token()
         if not (token and report.title and report.text):
             return
-        typed = not self.saved_token()
+        typed = not self.saved_token
         self.banner.set_revealed(False)
         self.send_button.set_sensitive(False)
         self.send_button.set_label("Sending…")

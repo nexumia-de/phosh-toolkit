@@ -39,7 +39,8 @@ lib() {
     gir1.2-soup-3.0 gir1.2-secret-1 glib-networking \
     gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base \
     gstreamer1.0-plugins-good gir1.2-webkit-6.0 bubblewrap \
-    gir1.2-xdp-1.0 gir1.2-xdpgtk4-1.0 openssl xvfb xauth dbus
+    gir1.2-xdp-1.0 gir1.2-xdpgtk4-1.0 openssl xvfb xauth dbus \
+    gnome-keyring gir1.2-gcr-4
   dbus-run-session -- xvfb-run -a "$python" -m pytest -v tests/lib "$@"
 }
 
