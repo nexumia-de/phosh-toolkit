@@ -62,7 +62,9 @@ Only classes of the app's package and plain `Adw.Dialog` and
   children call them (a row, a preferences group, a menu), also hold the
   page if they refer to it. They connect with `widgets.weakly()`
   ([toolkit widgets](shared-connection.md#closed-pages-weakly)). The same
-  goes for the actions of a `Gio.SimpleActionGroup` the page inserts.
+  goes for the actions of a `Gio.SimpleActionGroup` the page inserts, and
+  for a widget's own gesture: Pulsus's charts stayed although their page
+  was freed (nexumia-de/pulsus#78).
 - **Objects that outlive the page** (settings, the player) must not keep
   its handlers: disconnect them when it is closed.
 - **A test** as in Nauta's `tests/test_closed_pages_ui.py`: open and close
