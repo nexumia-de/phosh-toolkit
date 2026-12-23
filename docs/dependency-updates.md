@@ -127,6 +127,12 @@ comment which source they follow.
    the build by hand (*Run workflow* on the Flatpak workflow for the
    update branch).
 
+Run the checker locally (read-only) to test new `x-checker-data`:
+
+```sh
+flatpak run --filesystem="$PWD" org.flathub.flatpak-external-data-checker "$PWD/de.nexumia.MyApp.yml"
+```
+
 ## Without the permission to open pull requests
 
 GitHub answers "GitHub Actions is not permitted to create or approve pull
@@ -138,12 +144,6 @@ one such issue per base branch and manifest: a newer update rewrites the
 open one, and one a maintainer closed is not repeated for the same
 content. Any other refusal still fails the run. Why:
 [decision](decisions/update-issue-fallback.md).
-
-Run the checker locally (read-only) to test new `x-checker-data`:
-
-```sh
-flatpak run --filesystem="$PWD" org.flathub.flatpak-external-data-checker "$PWD/de.nexumia.MyApp.yml"
-```
 
 # Reviewing an update pull request
 
