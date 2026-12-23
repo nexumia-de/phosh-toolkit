@@ -150,10 +150,18 @@ class Client:
         (nexumia-de/nauta#153). So the session is made with a context of
         its own, which only runs here, before each request. It is not the
         default during the requests: libsoup aborts when a stream from
-        open() is closed under another default than it was opened."""
+        open() is closed under another default than it was opened.
+
+        libsoup reuses an open connection whatever certificate it was
+        made with, so another `certificate` means a new session. The old
+        one goes when its last stream is closed."""
+        certificate = self.certificate
         session = getattr(self._local, "session", None)
-        if session is None:
-            context = self._local.context = GLib.MainContext.new()
+        if session is None or \
+                not _same_certificate(certificate, self._local.certificate):
+            context = getattr(self._local, "context", None)
+            if context is None:
+                context = self._local.context = GLib.MainContext.new()
             context.push_thread_default()
             try:
                 session = Soup.Session(user_agent=self.user_agent, timeout=30,
@@ -163,6 +171,7 @@ class Client:
             if self.tls_database is not None:
                 session.set_tls_database(self.tls_database)
             self._local.session = session
+            self._local.certificate = certificate
         while self._local.context.iteration(False):
             pass
         return session
@@ -321,11 +330,25 @@ def _before_handshake(_msg, event, connection, certificate):
     Gio.TlsInteraction, which answers on the application's main context:
     the request waits for the main loop, and while no main loop runs, that
     thread runs the app's timers and redraws itself, which crashes or
-    hangs GTK (nexumia-de/vestigia#94)."""
+    hangs GTK (nexumia-de/vestigia#94).
+
+    Its session is not kept for later connections: glib-networking looks
+    those up without regard to a certificate set this late, and the
+    server then takes the client for who it was in the old session
+    (issue #210). For connections without a certificate too, or one
+    chosen after a refused request would not count."""
     if event == Gio.SocketClientEvent.TLS_HANDSHAKING:
         if certificate is not None:
             connection.set_certificate(certificate)
         connection.set_interaction(None)
+        connection.set_property("session-resumption-enabled", False)
+
+
+def _same_certificate(one, other):
+    """Also for a file that was loaded again."""
+    if one is None or other is None:
+        return one is other
+    return one.is_same(other)
 
 
 def _wants_json(headers):
