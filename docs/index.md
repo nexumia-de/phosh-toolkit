@@ -6,7 +6,8 @@ okf_version: "0.2"
 
 This directory is an [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
 (OKF v0.2) bundle. One file per concept, YAML frontmatter, plain markdown
-links between concepts. Change history is in [log.md](log.md).
+links between concepts. Change history: one file per entry in
+[log.d/](log.d/), entries until 2026-12-22 in [log.md](log.md).
 
 # Target platform
 
@@ -31,6 +32,7 @@ links between concepts. Change history is in [log.md](log.md).
 * [Flatpak build and install](flatpak-workflow.md) - Build Flatpak bundles locally and in CI, publish the stable (tags) and nightly (main) channels, and install them on the phone.
 * [Shared app repository](app-repository.md) - Publish all apps as one Flatpak repository that GNOME Software on the phone installs and updates from.
 * [Dependency updates](dependency-updates.md) - Pinned versions kept current by the update-check workflow (Flatpak modules, GNOME runtime) and Dependabot (GitHub Actions).
+* [One check command](check-command.md) - `scripts/check.sh` in every repository runs the test and lint steps CI runs, for apps with the pinned toolkit commit; how an app adopts it.
 * [Installing apt packages in CI](ci-apt-install.md) - One script and composite action for apt installs with lock timeout and retries, used by all workflows.
 * [Licensing](licensing.md) - REUSE for own files, licence inventory, licence texts and source bundles for bundled code, data attribution.
 * [Branch protection](branch-protection.md) - Ruleset files that keep main behind pull requests with green CI, and how to import them.

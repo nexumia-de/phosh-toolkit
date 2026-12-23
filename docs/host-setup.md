@@ -45,10 +45,10 @@ commit whose hooks fail (issue 20). `agents/core.md` forbids
 `--no-verify`.
 
 This repository's hooks: `scripts/precheck.sh` on the example metainfo
-and desktop file, shellcheck on `setup.sh` and `scripts/*.sh`, and
-`reuse lint`. The validate job runs the same file
-(`pre-commit run --all-files`), so the local and the CI check cannot
-drift apart. Hooks for apps: [toolkit usage](toolkit-usage.md#3e-pre-commit-hooks).
+and desktop file, shellcheck on `setup.sh`, `scripts/*.sh` and
+`examples/*.sh`, and `reuse lint`. The validate job runs the same file through
+[`scripts/check.sh`](check-command.md), so the local and the CI check
+cannot drift apart. Hooks for apps: [toolkit usage](toolkit-usage.md#3e-pre-commit-hooks).
 
 The first run clones the hook repositories and builds the Python
 environment of `reuse` (github.com, pypi.org); later runs need no

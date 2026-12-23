@@ -17,7 +17,10 @@ same `apt-get` block, and each copy needed its own retry option. The
 settings (`DEBIAN_FRONTEND=noninteractive`, `DPkg::Lock::Timeout=120`,
 `Acquire::Retries=5`, `update`, then `install --no-install-recommends`)
 now live in one place: [`scripts/apt-install.sh`](../scripts/apt-install.sh)
-[^issue84].
+[^issue84]. It installs only what is missing, does nothing when
+everything is there, and needs no `sudo` as root, so
+[`scripts/check.sh`](check-command.md) calls it on every run, also in a
+container job.
 
 # Use
 

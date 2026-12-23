@@ -14,6 +14,7 @@
 * [Pinned dependencies with automated updates](pinned-dependencies.md) - Exact pins; bots open update pull requests and issues; licences checked in the same CI gate.
 * [Support platforms](support-platforms.md) - Liberapay now, Open Collective once hosted; one support link per app, no prompts in the main UI.
 * [OKF for documentation](okf-docs.md) - Knowledge is kept as an Open Knowledge Format bundle in docs/.
+* [Log entries are files](log-entries-as-files.md) - One file per entry in docs/log.d/, because every branch met at the top of docs/log.md and GitHub ignores merge=union.
 * [AGENTS.md for vendor neutrality](agents-md.md) - Agent rules live in AGENTS.md; CLAUDE.md only imports it.
 * [Lean agent rules](lean-agent-rules.md) - Shared rules split into core and GTK-app files, kept short, with a token budget; based on measured cost of context files.
 * [One accent colour per app](app-accent-colours.md) - Each app has its own accent; light/dark follow the system unless chosen in the app's preferences.

@@ -12,7 +12,7 @@ repos:
         name: shell scripts
         entry: shellcheck
         language: system
-        files: ^setup\.sh$|^scripts/.*\.sh$
+        files: ^setup\.sh$|^(scripts|examples)/.*\.sh$
   - repo: https://github.com/fsfe/reuse-tool
     rev: ea739bff9c6daa1c4c8a5c5dfd069f3fb0374728  # frozen: v6.3.0
     hooks:

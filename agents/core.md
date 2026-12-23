@@ -94,10 +94,11 @@ on every turn. Spend tokens on the task, not on context.
   phosh-toolkit's `docs/`. Open the index and read only the concepts the
   task touches.
 - Update `docs/` in the same commit as the change: the concept file,
-  `docs/index.md` for added or removed concepts, an entry in
-  `docs/log.md`. Never leave findings only in chat. Two branches often
-  add their entry at the same line of `docs/log.md`: when that
-  conflicts, keep every entry.
+  `docs/index.md` for added or removed concepts, and a log entry as a
+  new file `docs/log.d/<date>-<slug>.md` (slug with the issue number;
+  the bullets, no frontmatter). Never add to `docs/log.md`, where every
+  branch met at the same line; it keeps the entries until 2026-12. Never
+  leave findings only in chat.
 - One concept per file with YAML frontmatter (`type`, `title`,
   `description`, `tags`, `generated: { by, at }`, `sources` with `[^id]`
   footnotes). Agents use `<tool>/<version>` as actor; never write a
@@ -110,10 +111,12 @@ on every turn. Spend tokens on the task, not on context.
 Never commit with `--no-verify`: where a repository has
 `.pre-commit-config.yaml`, its hooks run part of these checks.
 
-1. Build and run the tests of the touched project the way CI does:
-   the commands of its test and lint jobs in `.github/workflows`, for
-   an app with the phosh-toolkit commit its manifest pins. Most pull
-   requests that come back failed a check nobody ran before the push.
+1. Run `scripts/check.sh`, the command CI's test job runs
+   ([check command](../docs/check-command.md)); arguments go to the
+   tests. A repository without it: the commands of its test and lint
+   jobs in `.github/workflows`, for an app with the phosh-toolkit commit
+   its manifest pins. Again before every later push: most pull requests
+   that come back failed a check nobody ran.
 2. No code duplicated from another repository; every new or grown file
    has one job.
 3. `docs/` updated in the same commit; commit message and texts in

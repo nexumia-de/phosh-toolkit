@@ -36,7 +36,8 @@ bundle:[^okf-spec]
 - `status` (`draft`, `stable`, `deprecated`) and `stale_after` mark
   lifecycle;
 - `docs/index.md` is the entry point (with `okf_version: "0.2"`),
-  `log.md` records changes newest first;
+  `log.md` recorded changes newest first; since 2026-12-23 each entry is
+  a file in `log.d/` ([decision](log-entries-as-files.md));
 - cross-references are plain relative markdown links, so they also work on
   GitHub.
 
@@ -46,7 +47,7 @@ Knowledge is updated in the same commit as the code change it describes.
 
 - Agents can load the bundle progressively starting at `docs/index.md`.
 - Trust and freshness are visible in frontmatter.
-- Every code change needs a check whether a concept or `log.md` must be
-  updated.
+- Every code change needs a check whether a concept must be updated, and
+  a log entry.
 
 [^okf-spec]: Open Knowledge Format specification v0.2
