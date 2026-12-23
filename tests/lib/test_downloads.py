@@ -208,6 +208,36 @@ def test_cancel_removes_the_job_and_its_part(downloader, events, files):
     assert not events.done("a") and not events.done("c")
 
 
+def test_many_downloads_are_cancelled_with_one_write(downloader, events,
+                                                     files, monkeypatch):
+    files.rate = 100_000
+    files.files.update({"/d": DATA, "/e": OTHER})
+    downloader.add_many([Job(name, name) for name in "abcde"])
+    # A part from an earlier attempt of a job that waits.
+    part_path(downloader.root / "d").write_bytes(DATA[:100])
+    run(downloader)     # two workers: a and b run, the others wait
+    wait_for(lambda: all(any(j.done for j in events.of(n)) for n in "ab"))
+    writes = []
+    with monkeypatch.context() as patch:
+        save = downloader.queue.save
+        patch.setattr(downloader.queue, "save",
+                      lambda: writes.append(1) or save())
+        with downloader._wake:      # no write of a worker in between
+            assert downloader.cancel_many(iter(["a", "c", "x", "d", "a"])) \
+                == [True, True, False, True, False]
+            assert len(writes) == 1
+            assert [job.id for job in downloader.jobs()] == ["b", "e"]
+            assert not part_path(downloader.root / "d").exists()
+            assert downloader.cancel_many(["a", "x"]) == [False, False]
+            assert downloader.cancel_many([]) == []
+            assert len(writes) == 1
+    files.rate = 0
+    wait_for(lambda: events.done("b", "e"))
+    wait_for(lambda: sorted(p.name for p in downloader.root.iterdir()) ==
+             ["b", "e", "queue.json"])
+    assert not any(events.done(name) for name in "acd")
+
+
 def test_a_cancelled_id_can_be_queued_again(downloader, events, files):
     files.rate = 100_000
     downloader.add(Job("a", "a"))
