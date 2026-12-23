@@ -1,6 +1,7 @@
 """Secrets in the keyring (libsecret; in the Flatpak through the Secret
 portal). Without libsecret or a keyring daemon they are kept in memory
 for the session. No GTK."""
+import hashlib
 import logging
 import os
 
@@ -8,6 +9,11 @@ log = logging.getLogger("phosh_toolkit.keyring")
 
 # The password of a PKCS #12 client certificate (certificate.py).
 CERTIFICATE_PASSWORD = "certificate-password"
+
+SCHEMA = "xdg:schema"  # the attribute libsecret adds for the schema's name
+# gnome-keyring has not unlocked the keyring since it started: until then
+# it knows only MD5 sums of the attributes, under this prefix.
+HASHED_SCHEMA = "gkr:compat:hashed:" + SCHEMA
 
 
 class KeyringUnavailable(Exception):
@@ -30,6 +36,7 @@ class Keyring:
         self.memory_env = memory_env
         self._memory = {}
         self._schema = None
+        self._any_schema = None
 
     def _test_mode(self):
         return bool(self.memory_env) and os.environ.get(self.memory_env) == "memory"
@@ -48,7 +55,29 @@ class Keyring:
             self._schema = Secret.Schema.new(
                 self.schema_name, Secret.SchemaFlags.NONE,
                 {"kind": Secret.SchemaAttributeType.STRING})
+            self._any_schema = Secret.Schema.new(
+                self.schema_name, Secret.SchemaFlags.DONT_MATCH_NAME,
+                {"kind": Secret.SchemaAttributeType.STRING})
         return Secret
+
+    def _entries(self, Secret, kind):
+        """This app's entries of `kind`, locked ones too: (all, those of a
+        keyring that was never unlocked). Does not prompt.
+
+        A search with the schema's name misses the latter (#172), so this
+        one leaves it out and drops the entries of other apps itself."""
+        name = self.schema_name
+        hashed = hashlib.md5(name.encode(), usedforsecurity=False).hexdigest()
+        entries, never_unlocked = [], []
+        for entry in Secret.password_search_sync(
+                self._any_schema, {"kind": kind}, Secret.SearchFlags.ALL, None):
+            attributes = entry.get_attributes()
+            if attributes.get(HASHED_SCHEMA) == hashed:
+                never_unlocked.append(entry)
+            elif attributes.get(SCHEMA) != name:
+                continue
+            entries.append(entry)
+        return entries, never_unlocked
 
     def store(self, kind, value):
         Secret = self._secret()
@@ -71,8 +100,8 @@ class Keyring:
         KeyringUnavailable when the keyring could not be asked, for apps
         that must not take that for "never signed in".
 
-        With a locked keyring this opens the keyring's password prompt
-        and blocks until it is answered (worker thread). Do not repeat a
+        With a locked keyring that has the secret this opens the
+        keyring's password prompt and blocks until it is answered (worker thread). Do not repeat a
         failed read on a timer: every one prompts again."""
         if kind in self._memory:
             return self._memory[kind]
@@ -84,16 +113,20 @@ class Keyring:
         wanted = {"kind": kind}
         try:
             value = Secret.password_lookup_sync(self._schema, wanted, None)
+            if value is not None:
+                return value
             # The Secret portal fails after a dismissed prompt; the Secret
             # Service (outside a Flatpak) answers "nothing" for an entry
-            # that stayed locked. This search finds it and does not
-            # prompt. Its state now does not matter: another app may have
-            # unlocked it since.
-            unread = value is None and bool(Secret.password_search_sync(
-                self._schema, wanted, Secret.SearchFlags.NONE, None))
+            # that stayed locked. Its state now does not matter: another
+            # app may have unlocked it since.
+            entries, never_unlocked = self._entries(Secret, kind)
+            if never_unlocked:
+                # The lookup did not find these, so it has not prompted.
+                never_unlocked[0].get_service().unlock_sync(never_unlocked, None)
+                value = Secret.password_lookup_sync(self._schema, wanted, None)
         except Exception as e:  # GLib.Error, as in store()
             raise KeyringUnavailable(str(e)) from e
-        if unread:
+        if value is None and entries:
             raise KeyringUnavailable("the entry is locked")
         return value
 

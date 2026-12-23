@@ -12,13 +12,21 @@ class GLibError(Exception):
     pass
 
 
+class Entry:
+    def __init__(self, schema="de.nexumia.Test"):
+        self.schema = schema
+
+    def get_attributes(self):
+        return {"kind": "token", "xdg:schema": self.schema}
+
+
 class LockedSecret:
     """libsecret with a keyring that refuses every store (no daemon, no
     portal, dismissed unlock prompt)."""
     COLLECTION_DEFAULT = "default"
 
     class SearchFlags:
-        NONE = 0
+        ALL = 2
 
     def __init__(self):
         self.stored = {}
@@ -39,8 +47,8 @@ class LockedSecret:
         return self.stored.get(attributes["kind"])
 
     def password_search_sync(self, schema, attributes, flags, cancellable):
-        assert flags == self.SearchFlags.NONE  # no unlock, no prompt
-        return [object()] if attributes["kind"] in self.locked else []
+        assert flags == self.SearchFlags.ALL  # no unlock, no prompt
+        return [Entry()] if attributes["kind"] in self.locked else []
 
     def password_clear_sync(self, schema, attributes, cancellable):
         self.stored.pop(attributes["kind"], None)
@@ -136,12 +144,15 @@ def test_read_in_test_mode_is_a_keyring_without_the_secret(monkeypatch):
 def test_read_of_an_entry_unlocked_after_the_lookup_is_unavailable(monkeypatch):
     """Another app unlocks the keyring between the dismissed prompt and
     the search: the entry is there, so None would be wrong."""
-    class Unlocked:
-        def get_locked(self):
-            return False
-
     secret = LockedSecret()
     secret.locked.add("token")
-    monkeypatch.setattr(secret, "password_search_sync", lambda *args: [Unlocked()])
+    monkeypatch.setattr(secret, "password_search_sync", lambda *args: [Entry()])
     with pytest.raises(KeyringUnavailable):
         keyring(secret, monkeypatch).read("token")
+
+
+def test_read_ignores_the_same_kind_of_another_app(monkeypatch):
+    secret = LockedSecret()
+    monkeypatch.setattr(secret, "password_search_sync",
+                        lambda *args: [Entry("de.nexumia.Other")])
+    assert keyring(secret, monkeypatch).read("token") is None
