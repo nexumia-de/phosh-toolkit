@@ -97,8 +97,13 @@ Memory of Ephyra's process from the 5th to the 30th time the page of a
 series was opened and closed, one run each: 295 → 319 MB before,
 301 → 310 MB with `Closer`.
 
+In Vestigia's own test its visit, history, setup and two-factor pages
+stayed, too. With `Closer`, and `weakly()` in the preferences' tracking
+page and certificate group (what held them) and in the widgets of the
+history page, all are freed (nexumia-de/vestigia#96).
+
 Not measured: pages not named here (Ephyra's player, Pensum's journey
-pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
+pages and others), the phone, the GTK of the GNOME
 runtime. Taberna's page was opened in a bare window, because its main
 page needs libadwaita 1.6.
 
