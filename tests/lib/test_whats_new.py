@@ -122,6 +122,20 @@ def test_a_state_that_cannot_be_written_does_not_stop_the_app(tmp_path):
     assert not new.announce(pytest.fail)
 
 
+def test_one_toast_although_the_version_cannot_be_kept(tmp_path, monkeypatch):
+    state = tmp_path / "s.json"
+    state.write_text('{"account": {"version": "1.3.0"}}')
+    new = whats_new.WhatsNew(metainfo(tmp_path, ("1.4.0", "A")), state)
+
+    def full(_seen):
+        raise OSError("No space left on device")
+    monkeypatch.setattr(new.store, "save", full)
+    toasts = []
+    assert new.announce(toasts.append)
+    assert not new.announce(toasts.append)
+    assert len(toasts) == 1
+
+
 def walk(widget):
     yield widget
     child = widget.get_first_child()

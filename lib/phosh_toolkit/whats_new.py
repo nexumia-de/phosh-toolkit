@@ -1,6 +1,7 @@
 """What an update brought: a toast on the first start of a newer version
 and the action `app.whats-new` with the notes of the missed releases
-(docs/shared-connection.md, "What's New"). install() adds both."""
+(docs/shared-connection.md, "After an update"). install() adds the
+action, announce() shows the toast."""
 import logging
 from dataclasses import dataclass, field
 
@@ -36,6 +37,7 @@ class WhatsNew:
         self.releases = release_notes.releases(path)
         self.store = JsonStore(state, Seen)
         self.new = []
+        self._announced = False
 
     def shown(self):
         """The releases for the dialog."""
@@ -46,8 +48,11 @@ class WhatsNew:
         the window was presented: after an update that brought a feature it
         shows one toast. Not from a start without a window, which would
         use the toast up unseen. Returns whether there was a toast."""
-        if not self.releases:
+        # The flag, not only the file: a file that cannot be written would
+        # bring the toast back with every activation.
+        if self._announced or not self.releases:
             return False
+        self._announced = True
         seen = self._load()
         now = self._current()
         if seen == now:
