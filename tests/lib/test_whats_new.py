@@ -9,6 +9,7 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 from phosh_toolkit import whats_new  # noqa: E402
 from phosh_toolkit.release_notes import Release  # noqa: E402
+from phosh_toolkit.testing import run_until  # noqa: E402
 from phosh_toolkit.whats_new_dialog import date_text  # noqa: E402
 
 
@@ -87,7 +88,7 @@ def test_nightly(start):
     # The next build with the same text, then one with a new feature.
     assert start(("1.5.0~dev.20261202.aaa", "F1"), stable)[1] == []
     new, (toast,) = start(("1.5.0~dev.20261202.bbb", "F1", "F2"), stable)
-    assert toast.get_title() == "Updated to Nightly 1.5"
+    assert toast.get_title() == "Nightly 1.5"
     assert versions(new) == ["1.5.0~dev.20261202.bbb"]
     # The release of the same entries; no fragments since, then a fix.
     released = ("1.5.0", "F1", "F2")
@@ -95,6 +96,31 @@ def test_nightly(start):
     new, toasts = start(("1.5.1~dev.20261204.ddd", "Fix"), released, stable)
     assert toasts == []
     assert versions(new) == ["1.5.1~dev.20261204.ddd"]
+
+
+@pytest.mark.parametrize("old, new", [
+    ("0.9.1", "0.10.0"), ("0.9.1", "0.10.0~dev.20261223120000.fffffff")])
+def test_the_toast_shows_the_whole_version_at_360_px(start, old, new):
+    """With the font of this host at its normal size."""
+    start((old, "A"))
+    _, (toast,) = start((new, "B"), (old, "A"))
+    overlay = Adw.ToastOverlay(child=Gtk.Box())
+    window = Adw.Window(content=overlay, default_width=360,
+                        default_height=720)
+    window.present()
+    overlay.add_toast(toast)
+
+    def title():
+        return next((w for w in walk(overlay) if isinstance(w, Gtk.Label)
+                     and w.get_label() == toast.get_title()
+                     and w.get_width() > 0), None)
+    try:
+        run_until(title)
+        assert window.get_width() <= 360
+        assert "0.10" in toast.get_title()
+        assert not title().get_layout().is_ellipsized()
+    finally:
+        window.destroy()
 
 
 def test_no_metainfo(tmp_path):
