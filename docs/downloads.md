@@ -183,7 +183,10 @@ are `failed` at once. Being stopped from outside (network condition,
 - **Blocked**: `auth`, `certificate-required`, `proxy-login` and `tls`
   stop the whole queue after one request instead of failing every job;
   `Downloader.blocked` holds the error for the app's banner, and
-  `resume()` clears it after the user signed in again.
+  `resume()` clears it after the user signed in again. An attempt that
+  began before a `resume()` cannot block the queue again: with several
+  workers one may report the old problem late (nexumia-de/nauta#157).
+  Its job is queued again, and the next attempt decides.
 - **Room** before each file: `size` (or `estimate`) minus what the
   part holds against `download_storage.room()`: the user's `limit`
   minus the bytes used, and never into the last `RESERVE` (500 MB) of

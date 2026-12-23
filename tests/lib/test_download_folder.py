@@ -3,9 +3,11 @@ state directory, hidden parts, a folder that is gone. The file system
 behind a microSD card (exFAT) is not tested here, see
 docs/downloads.md#on-fat-and-exfat."""
 import os
+import threading
 
 import pytest
 from download_server import DownloadServer
+from phosh_toolkit import download_attempt
 from phosh_toolkit import download_storage as storage
 from phosh_toolkit.download_fetch import part_path
 from phosh_toolkit.download_queue import Queue
@@ -116,7 +118,7 @@ def test_root_problem(tmp_path):
 
 @pytest.fixture
 def files():
-    s = DownloadServer({"/a": DATA}).start()
+    s = DownloadServer({"/a": DATA, "/b": DATA}).start()
     yield s
     s.stop()
 
@@ -186,6 +188,71 @@ def test_a_missing_folder_blocks_the_queue_and_resume_goes_on(files,
         wait_for(lambda: d.events.done("a"))
         assert (d.root / "A" / "x.flac").read_bytes() == DATA
     finally:
+        d.stop()
+
+
+def hold_report(monkeypatch, job_id):
+    """The first attempt at `job_id` ends, but its worker reports that
+    only when `report` is set; `ended` says the attempt is over."""
+    ended, report = threading.Event(), threading.Event()
+    real = download_attempt.run
+
+    def run(engine, job, *args):
+        try:
+            return real(engine, job, *args)
+        finally:
+            if job.id == job_id and not ended.is_set():
+                ended.set()
+                report.wait(20)
+    monkeypatch.setattr(download_attempt, "run", run)
+    return ended, report
+
+
+def test_a_late_report_of_the_missing_folder_does_not_block_again(
+        files, tmp_path, monkeypatch):
+    # nexumia-de/nauta#157: the second worker found the folder missing
+    # as well, but said so only after resume().
+    ended, report = hold_report(monkeypatch, "b")
+    d = folder_downloader(files, tmp_path, workers=2)
+    gone = d.root.with_name("Gone")
+    d.root.rename(gone)
+    try:
+        d.add(Job("b", "b.flac", size=len(DATA)))
+        d.start()
+        d.set_allowed(True)
+        wait_for(ended.is_set)
+        d.add(Job("a", "a.flac", size=len(DATA)))
+        wait_for(lambda: d.blocked is not None)
+        gone.rename(d.root)
+        d.resume()
+        report.set()
+        wait_for(lambda: d.events.done("a", "b"), 5)
+        assert d.blocked is None
+        assert d.events.of("b", "failed") == []
+    finally:
+        report.set()
+        d.stop()
+
+
+def test_a_folder_still_missing_after_resume_blocks_again(
+        files, tmp_path, monkeypatch):
+    # The late report is ignored, the next attempt's is not.
+    ended, report = hold_report(monkeypatch, "b")
+    d = folder_downloader(files, tmp_path, workers=2)
+    d.root.rename(d.root.with_name("Gone"))
+    try:
+        d.add(Job("b", "b.flac", size=len(DATA)))
+        d.start()
+        d.set_allowed(True)
+        wait_for(ended.is_set)
+        d.resume()
+        report.set()
+        wait_for(lambda: d.blocked is not None, 5)
+        assert d.blocked.kind == FOLDER
+        assert [j.state for j in d.jobs()] == ["queued"]
+        assert not d.root.exists()
+    finally:
+        report.set()
         d.stop()
 
 

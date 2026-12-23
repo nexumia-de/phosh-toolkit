@@ -90,6 +90,7 @@ class Downloader:
         self._run = 0            # counts start(): which workers are current
         self._running = {}       # job id -> Gio.Cancellable
         self._cancelled = set()  # running jobs whose data is to go
+        self._outdated = set()   # running jobs from before a resume()
         self._furthest = {}      # job id -> most bytes its part had
         self._threads = []
         # The space limit, shared by the running jobs (#129).
@@ -210,6 +211,9 @@ class Downloader:
         with self._wake:
             unblocked = self._blocked is not None
             self._blocked = None
+            # What these attempts ran into may be solved: they must not
+            # block the queue again.
+            self._outdated.update(self._running)
             changed = [replace(job) for job in self.queue.retry(job_id)]
             self._wake.notify_all()
         for job in changed:
@@ -304,6 +308,8 @@ class Downloader:
     def _record(self, job, result, grew):
         with self._wake:
             self._running.pop(job.id, None)
+            outdated = job.id in self._outdated
+            self._outdated.discard(job.id)
             self._wake.notify_all()
             if isinstance(result, int) or job.id in self._cancelled:
                 self._furthest.pop(job.id, None)
@@ -336,9 +342,13 @@ class Downloader:
                 result = DownloadError(FOLDER, problem)
             if isinstance(result, (HttpError, DownloadError)) and \
                     result.kind in BLOCKING + (FOLDER,):
-                self._blocked = result
                 current.published = False
                 self.queue.requeue(job.id)
+                if outdated:
+                    # Seen before resume(): the next attempt tells
+                    # whether it is still so.
+                    return [replace(current)]
+                self._blocked = result
                 self._cancel_running()
                 return [replace(current), None]
             kind, retry, missing = attempt.classify(result)
