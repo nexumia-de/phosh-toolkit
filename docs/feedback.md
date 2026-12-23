@@ -90,6 +90,9 @@ feedback.install(app, repo="nexumia-de/<app>", app_name="<Visible Name>",
 - `keyring` and `client` are optional: the app's own `Keyring` (the
   token is kind `feedback.GITHUB_TOKEN`) and `http.Client`; without them
   the module makes its own with the app id and the app's User-Agent.
+- The dialog is English, or in the app's language after
+  `i18n.use(locale)`; the issue it makes always has English headings
+  ([translations](translations.md)).
 - The About dialog's **Report an Issue** goes to the filled-in form:
   `Adw.AboutDialog(issue_url=feedback.issue_url(repo, VERSION), …)`.
 - Tests and screenshots set `PHOSH_TOOLKIT_TEST_KEYRING=memory` (or use

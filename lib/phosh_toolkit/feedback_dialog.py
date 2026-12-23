@@ -8,6 +8,7 @@ from gi.repository import Adw, Gdk, Gtk
 from phosh_toolkit import tasks
 from phosh_toolkit import feedback_github as github
 from phosh_toolkit import feedback_report as rp
+from phosh_toolkit.i18n import N_, _
 from phosh_toolkit.widgets import weakly
 
 log = logging.getLogger("phosh_toolkit.feedback")
@@ -20,18 +21,18 @@ GITHUB_TOKEN = "github-token"
 TOKEN_PAGE = ("https://github.com/settings/tokens/new"
               "?scopes=public_repo&description=Report%20a%20Problem")
 
-_KINDS = ((rp.PROBLEM, "Problem"), (rp.IDEA, "Idea"))
+_KINDS = ((rp.PROBLEM, N_("Problem")), (rp.IDEA, N_("Idea")))
 _FAILED = {
-    github.NO_ACCESS: "GitHub did not accept the token. Check that it may "
-                      "write issues in this repository.",
-    github.OFFLINE: "GitHub cannot be reached right now.",
-    github.FAILED: "GitHub did not create the issue.",
+    github.NO_ACCESS: N_("GitHub did not accept the token. Check that it may "
+                         "write issues in this repository."),
+    github.OFFLINE: N_("GitHub cannot be reached right now."),
+    github.FAILED: N_("GitHub did not create the issue."),
 }
 _NOT_SAVED = {
-    github.NO_ACCESS: "GitHub did not accept the token. Check that it is "
-                      "valid and has the “public_repo” scope.",
+    github.NO_ACCESS: N_("GitHub did not accept the token. Check that it is "
+                         "valid and has the “public_repo” scope."),
     github.OFFLINE: _FAILED[github.OFFLINE],
-    github.FAILED: "GitHub did not check the token.",
+    github.FAILED: N_("GitHub did not check the token."),
 }
 
 
@@ -46,7 +47,7 @@ class ReportDialog(Adw.Dialog):
 
     def __init__(self, *, repo, app_name, version, keyring, client,
                  api=github.API, environ=None, opener=launch):
-        super().__init__(title="Report a Problem", content_width=480,
+        super().__init__(title=_("Report a Problem"), content_width=480,
                          content_height=680)
         self.repo, self.version = repo, version
         self.keyring, self.client, self.api = keyring, client, api
@@ -57,7 +58,7 @@ class ReportDialog(Adw.Dialog):
 
         self.toolbar = Adw.ToolbarView()
         self.toolbar.add_top_bar(Adw.HeaderBar())
-        self.banner = Adw.Banner(button_label="Open on GitHub")
+        self.banner = Adw.Banner(button_label=_("Open on GitHub"))
         self.banner.connect("button-clicked", weakly(self.open_form))
         self.toolbar.add_top_bar(self.banner)
         self.toolbar.set_content(self._form(app_name))
@@ -69,14 +70,14 @@ class ReportDialog(Adw.Dialog):
 
     def _form(self, app_name):
         page = Adw.PreferencesPage()
-        about = Adw.PreferencesGroup(description=(
-            f"Goes to the public issue list of {app_name} on GitHub. Only "
+        about = Adw.PreferencesGroup(description=_(
+            "Goes to the public issue list of {app_name} on GitHub. Only "
             "what you write here, the app version and the kind of device "
-            "are sent."))
-        self.kind_row = Adw.ComboRow(title="Kind", model=Gtk.StringList.new(
-            [label for _, label in _KINDS]))
+            "are sent.").format(app_name=app_name))
+        self.kind_row = Adw.ComboRow(title=_("Kind"), model=Gtk.StringList.new(
+            [_(label) for _kind, label in _KINDS]))
         self.kind_row.connect("notify::selected", weakly(self._update))
-        self.title_row = Adw.EntryRow(title="Title")
+        self.title_row = Adw.EntryRow(title=_("Title"))
         self.title_row.connect("changed", weakly(self._update))
         about.add(self.kind_row)
         about.add(self.title_row)
@@ -93,29 +94,29 @@ class ReportDialog(Adw.Dialog):
         self.text_group.add(frame)
         page.add(self.text_group)
 
-        direct = Adw.PreferencesGroup(title="Send Directly", description=(
+        direct = Adw.PreferencesGroup(title=_("Send Directly"), description=_(
             "With a GitHub token the issue is created here. Without one, "
             "GitHub opens in the browser with everything filled in."))
-        self.token_row = Adw.PasswordEntryRow(title="GitHub Token")
+        self.token_row = Adw.PasswordEntryRow(title=_("GitHub Token"))
         self.token_row.connect("changed", weakly(self._update))
         self.save_button = Gtk.Button(
             icon_name="document-save-symbolic", valign=Gtk.Align.CENTER,
-            tooltip_text="Save Token")
+            tooltip_text=_("Save Token"))
         self.save_button.update_property(
-            [Gtk.AccessibleProperty.LABEL], ["Save Token"])
+            [Gtk.AccessibleProperty.LABEL], [_("Save Token")])
         self.save_button.add_css_class("flat")
         self.save_button.connect("clicked", weakly(self.save_token))
         self.token_row.add_suffix(self.save_button)
         self.help_row = Adw.ActionRow(
-            title="Create a Token", activatable=True,
-            subtitle="Classic, with the “public_repo” scope")
+            title=_("Create a Token"), activatable=True,
+            subtitle=_("Classic, with the “public_repo” scope"))
         self.help_row.add_suffix(Gtk.Image(
             icon_name="adw-external-link-symbolic"))
         self.help_row.connect("activated", weakly(self._on_open_page),
                               TOKEN_PAGE)
-        self.saved_row = Adw.ActionRow(title="Token Saved",
-                                       subtitle="Kept in the keyring")
-        forget = Gtk.Button(label="Forget", valign=Gtk.Align.CENTER)
+        self.saved_row = Adw.ActionRow(title=_("Token Saved"),
+                                       subtitle=_("Kept in the keyring"))
+        forget = Gtk.Button(label=_("Forget"), valign=Gtk.Align.CENTER)
         forget.add_css_class("flat")
         forget.connect("clicked", weakly(self.forget_token))
         self.saved_row.add_suffix(forget)
@@ -129,9 +130,9 @@ class ReportDialog(Adw.Dialog):
         """Bottom bar, in thumb reach: the main action on the right."""
         bar = Gtk.Box(spacing=12, margin_top=12,
                       margin_bottom=12, margin_start=12, margin_end=12)
-        self.form_button = Gtk.Button(label="Open on GitHub")
+        self.form_button = Gtk.Button(label=_("Open on GitHub"))
         self.form_button.connect("clicked", weakly(self.open_form))
-        self.send_button = Gtk.Button(label="Send")
+        self.send_button = Gtk.Button(label=_("Send"))
         self.send_button.connect("clicked", weakly(self.send))
         for button in (self.form_button, self.send_button):
             button.add_css_class("pill")
@@ -159,9 +160,9 @@ class ReportDialog(Adw.Dialog):
     def token(self):
         return self.saved_token or self.token_row.get_text().strip()
 
-    def _update(self, *_):
+    def _update(self, *_args):
         report = self.report()
-        self.text_group.set_title(rp.KINDS[report.kind].heading)
+        self.text_group.set_title(_(rp.KINDS[report.kind].heading))
         saved = bool(self.saved_token)
         self.token_row.set_visible(not saved)
         self.help_row.set_visible(not saved)
@@ -179,7 +180,7 @@ class ReportDialog(Adw.Dialog):
             else:
                 button.remove_css_class("suggested-action")
 
-    def forget_token(self, *_):
+    def forget_token(self, *_args):
         self.keyring.clear(GITHUB_TOKEN)
         self._read_saved_token()
         self.token_row.set_text("")
@@ -187,7 +188,7 @@ class ReportDialog(Adw.Dialog):
 
     # Actions
 
-    def save_token(self, *_):
+    def save_token(self, *_args):
         """Keep the typed token once GitHub accepts it, without sending
         a report."""
         token = self.token_row.get_text().strip()
@@ -196,11 +197,11 @@ class ReportDialog(Adw.Dialog):
         self.banner.set_revealed(False)
         self.save_button.set_sensitive(False)
 
-        def done(_, error):
+        def done(_user, error):
             if error is not None:
                 reason = getattr(error, "reason", github.FAILED)
                 log.warning("token not saved for %s: %s", self.repo, reason)
-                self.banner.set_title(_NOT_SAVED[reason])
+                self.banner.set_title(_(_NOT_SAVED[reason]))
                 self.banner.set_revealed(True)
             else:
                 log.info("token saved for %s", self.repo)
@@ -211,21 +212,21 @@ class ReportDialog(Adw.Dialog):
 
         tasks.run(github.check_token, done, self.client, token, self.api)
 
-    def send(self, *_):
+    def send(self, *_args):
         report, token = self.report(), self.token()
         if not (token and report.title and report.text):
             return
         typed = not self.saved_token
         self.banner.set_revealed(False)
         self.send_button.set_sensitive(False)
-        self.send_button.set_label("Sending…")
+        self.send_button.set_label(_("Sending…"))
 
         def done(url, error):
-            self.send_button.set_label("Send")
+            self.send_button.set_label(_("Send"))
             if error is not None:
                 reason = getattr(error, "reason", github.FAILED)
                 log.warning("issue not created in %s: %s", self.repo, reason)
-                self.banner.set_title(_FAILED[reason])
+                self.banner.set_title(_(_FAILED[reason]))
                 self.banner.set_revealed(True)
                 self._update()
                 return
@@ -237,7 +238,7 @@ class ReportDialog(Adw.Dialog):
         tasks.run(github.create_issue, done, self.client, token, self.repo,
                   report.title, rp.body(report), rp.labels(report), self.api)
 
-    def open_form(self, *_):
+    def open_form(self, *_args):
         """GitHub's issue form in the browser. When the text had to be
         shortened, the full text is on the clipboard to paste."""
         report = self.report()
@@ -252,12 +253,12 @@ class ReportDialog(Adw.Dialog):
 
     def _show_sent(self, url):
         self.issue_url = url
-        button = Gtk.Button(label="View Issue", halign=Gtk.Align.CENTER)
+        button = Gtk.Button(label=_("View Issue"), halign=Gtk.Align.CENTER)
         button.add_css_class("pill")
         button.connect("clicked", weakly(self._on_open_page), url)
         page = Adw.StatusPage(icon_name="emblem-ok-symbolic",
-                              title="Thank You",
-                              description="The issue is on GitHub.",
+                              title=_("Thank You"),
+                              description=_("The issue is on GitHub."),
                               child=button)
         self.toolbar.set_content(page)
         self.toolbar.set_reveal_bottom_bars(False)
