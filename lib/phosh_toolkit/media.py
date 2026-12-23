@@ -23,6 +23,7 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, GObject, Gst  # noqa: E402
 
+from phosh_toolkit import playbin  # noqa: E402
 from phosh_toolkit import proxy as media_proxy  # noqa: E402
 from phosh_toolkit.redact import redact  # noqa: E402
 
@@ -107,9 +108,7 @@ class Media(GObject.Object):
         super().__init__()
         self._proxy = proxy or media_proxy.find(uri)
         init()
-        self.pipeline = Gst.ElementFactory.make("playbin3", None) or \
-            Gst.ElementFactory.make("playbin", None)
-        self.pipeline.props.uri = uri
+        self.pipeline = playbin.make(uri)
         # The media proxy's secret is the first path segment of its URLs.
         parts = urlsplit(uri)
         self._secret = parts.path.split("/")[1] \
@@ -176,30 +175,15 @@ class Media(GObject.Object):
             return
         if playing and self.ended:
             self.ended = False
-        self._start_decoder()
+        if not self._decoder_started:
+            self._decoder_started = True
+            playbin.start_decoder(self.pipeline)
         state = Gst.State.PLAYING if playing else Gst.State.PAUSED
         if self.pipeline.set_state(state) == Gst.StateChangeReturn.FAILURE:
             self._fail("Can\u2019t start playback")
             return
         if playing != self.playing:
             self.playing = playing
-
-    def _start_decoder(self):
-        """Take decodebin3 to PAUSED before the pipeline starts its source.
-        uridecodebin3 (GStreamer 1.24.2, the same code in 1.28.7) starts
-        the source first: when a local file's data then reached decodebin3
-        too early, it was refused as flushing, the source stopped for good
-        and the song never started, without an error (nexumia-de/nauta#156).
-        A failure is left to the state change that follows."""
-        if self._decoder_started:
-            return
-        self._decoder_started = True
-        if self.pipeline.set_state(Gst.State.READY) == Gst.StateChangeReturn.FAILURE:
-            return
-        found, decoder = self.pipeline.iterate_all_by_element_factory_name(
-            "decodebin3").next()
-        if found == Gst.IteratorResult.OK:
-            decoder.set_state(Gst.State.PAUSED)
 
     def seek(self, timestamp):
         """Seek to `timestamp` µs."""
@@ -244,17 +228,11 @@ class Media(GObject.Object):
             bus.disconnect(self._bus_handler)
             bus.remove_signal_watch()
             self._bus_handler = 0
-        self._shut_down(self.pipeline)
+        playbin.shut_down(self.pipeline)
         self.pipeline = None
         self.paintable = None
         if self.playing:
             self.playing = False
-
-    @staticmethod
-    def _shut_down(pipeline):
-        pipeline.set_state(Gst.State.READY)
-        pipeline.get_state(Gst.SECOND)
-        pipeline.set_state(Gst.State.NULL)
 
     # --- bus -----------------------------------------------------------
 

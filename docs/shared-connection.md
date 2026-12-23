@@ -80,7 +80,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode); `read(kind)` is `lookup` that raises `KeyringUnavailable` when the keyring could not be asked (no libsecret or Secret portal, unlock prompt dismissed) instead of answering `None` as for "no entry"; outside a Flatpak that includes a keyring never unlocked since login, which `read` and `lookup` ask to unlock when it has the app's entry; each failed `read` or `lookup` of a locked keyring prompts again, so never repeat it on a timer; `clear(kind)` is `True` when the entry is gone or never was there and `False` when it may still be there (keyring locked or not reachable, no libsecret): after a sign-out the app then says so or tries again later. Outside a Flatpak `clear` never prompts, in a Flatpak the Secret portal may, so call it in a worker thread there |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
-| `media` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
+| `media`, `playbin` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
 | `folders`, `folder_picker`, `folder_group`, `folder_row` | picker, group and row | A list of media folders and a single folder the user chooses through the file chooser portal; `FolderGroup`, `FolderRow` ([folders](folders.md)) |
 | `downloads`, `download_attempt`, `download_fetch`, `download_publish`, `download_queue`, `download_storage`, `download_network`, `download_budget` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit shared by its workers and a network condition; a root outside the app with `state_dir`, hidden parts, `safe_name()` ([downloads](downloads.md)) |
 | `uploads`, `webdav`, `upload_queue`, `upload_channel`, `upload_form` | form only | `Uploader(state_dir, send, notify)`: local files to a WebDAV folder beside the server, queued, one at a time, never replacing a file, with the download network condition; `UploadForm` for the connection page ([uploads](uploads.md)) |
@@ -661,6 +661,9 @@ phone, 2026-11-04). `video=False` plays sound only.
   file through its `suburi` made later selections hang ("Still have
   streams to activate", GStreamer 1.28.7; the audio switched in 2 of 8
   runs). Apps that show subtitles draw them (Ephyra).
+  playbin3's `flags` have no `text` (`playbin.make()`), so `playsink`
+  builds no overlay for the embedded subtitle playbin3 selects before
+  `Media` can choose: see the first deadlock below.
 - `position_now()` reads the position from the pipeline, between the
   250 ms `timestamp` updates.
 - **Starting**: before the first play or pause `Media` takes the pipeline
@@ -671,6 +674,26 @@ phone, 2026-11-04). `video=False` plays sound only.
   error. With a local FLAC file on a busy machine (GStreamer 1.24.2) 66
   of 1510 starts got stuck, with the fix 0 of 34736. Not measured on a
   phone or with 1.28 (nexumia-de/nauta#156).
+- **Two deadlocks at `stop()`** froze the app for good (found with a
+  debug build of GStreamer 1.24.2, #211; not seen on a phone, 1.28 not
+  tested). Both are avoided in `playbin.py`:
+  - *A paused video with an embedded subtitle.* When `Media` deselected
+    the subtitle, `playsink` removed its overlay on a streaming thread
+    (`gst_play_sink_do_reconfigure`), holding its lock and waiting for
+    the video thread inside the overlay. That one waits for the paused
+    sink, and `set_state(READY)` in `stop()` waits for the lock. Without
+    the `text` flag there is no overlay to remove. With a file with a
+    subtitle, paused and stopped in a loop, 3 of 3 runs hung within the
+    first four players before, and none of 120 players after.
+  - *A stop right after the start.* `urisourcebin`'s typefind thread
+    takes the bin's state lock to add its parser (`type_found`);
+    `set_state(READY)` holds that lock and waits for the thread.
+    `shut_down()` therefore first waits for a start that is still
+    running, without a lock, at most 200 ms: a start that takes longer
+    (a slow server) is cut off, and the main loop stands still that
+    long. Starting and stopping a local file at once in a loop hung in
+    15 of 15 runs before, 12 of them within 100 players; after it, in
+    none of 8 runs with 200 to 550 players each.
 - **Stopping**: nothing to pass: `Media` finds the serving `MediaProxy`
   whose URLs its `uri` is one of (`proxy.find()`, a weak registry that
   `start()` fills and `stop()` empties). `Media(url, proxy=proxy)` still
@@ -700,7 +723,8 @@ phone, 2026-11-04). `video=False` plays sound only.
   After `stop()` the object does nothing more.
 - Tested (`tests/lib/test_media.py`): the German of two audio tracks
   plays, no subtitle, switching to English without a restart; stop()
-  then a release on another thread.
+  then a release on another thread. `tests/lib/test_playbin.py`: the two
+  deadlocks, each in a process of its own.
 
 # Own location (`location`)
 
