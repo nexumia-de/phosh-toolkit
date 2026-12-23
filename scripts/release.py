@@ -64,6 +64,9 @@ TYPES = ("feature", "improvement", "fix")
 FRAGMENT = re.compile(r"[a-z0-9][a-z0-9._-]*\.(%s)\.md" % "|".join(TYPES))
 # Files in the fragment directory that are not fragments.
 IGNORED = {"README.md", ".gitkeep"}
+# Longest entry in characters: one sentence that reads quickly in the
+# app's What's New dialog on a phone.
+MAX_ENTRY = 120
 # A pull request that changes only these needs no fragment.
 EXEMPT = ("docs/*", "tests/*", ".github/*", "*.md", "LICENSES/*",
           "REUSE.toml", ".gitignore", "release.toml")
@@ -379,8 +382,17 @@ def flathub_manifest(manifest, url, tag, commit):
 
 # Commands
 
+def too_long(config, found):
+    """One line per entry longer than MAX_ENTRY."""
+    return [f"{config.fragments.name}/{path.name}: {len(entry)} characters: "
+            f"{entry[:40]}…"
+            for path, _, entries in found for entry in entries
+            if len(entry) > MAX_ENTRY]
+
+
 def cmd_check(config, args):
     found = fragments(config)
+    checked = found
     if args.changed:
         changed = [line.strip() for line in
                    Path(args.changed).read_text().splitlines() if line.strip()]
@@ -391,6 +403,18 @@ def cmd_check(config, args):
                 f"add a changelog fragment {rel}/<slug>.<{'|'.join(TYPES)}>.md "
                 "with one sentence for users, or the label no-changelog if "
                 "nothing changes for them (docs/releases.md in phosh-toolkit)")
+        checked = [f for f in found
+                   if str(f[0].relative_to(config.root)) in changed]
+    long = too_long(config, checked)
+    if long:
+        message = (f"changelog entries are one sentence of at most {MAX_ENTRY} "
+                   "characters (docs/releases.md in phosh-toolkit):\n  "
+                   + "\n  ".join(long))
+        # Only a pull request's own fragments fail: those merged before
+        # the limit must not turn every other pull request red.
+        if args.changed:
+            raise ReleaseError(message)
+        print(f"warning: {message}", file=sys.stderr)
     for path, kind, entries in found:
         print(f"{path.name} ({kind}): {' | '.join(entries)}")
 

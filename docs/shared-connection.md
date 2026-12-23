@@ -85,7 +85,8 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `home_networks`, `connection_check` | yes | parts of `ConnectionForm`: `HomeNetworks` is the home Wi-Fi list (saved networks, Add Current Wi-Fi, Add Wi-Fi by Name); `connection_check` is `check()` with the proxy's login page and `describe_error()`. Apps keep importing `ConnectionForm` and `describe_error` from `connection_form` |
 | `form_message` | yes | `FormMessage(group)`: the wrapping error or note line under a preferences group ([form messages](#form-messages)) |
 | `location` | yes (libportal) | `Location(distance_m)`: own location through the XDG location portal, signals `changed(latitude, longitude, accuracy)` and `failed(message)` ([own location](#own-location-location)) |
-| `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; `find()`, `newest()` without GTK ([What's New](#whats-new-release_notes)) |
+| `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; without GTK `find()`, `newest()`, and for `whats_new` `releases()`, `new_since()`, `worth_a_toast()` ([What's New](#whats-new-release_notes)) |
+| `whats_new`, `whats_new_dialog` | yes | `install(app, source=None)`: action `app.whats-new` with the notes of the missed releases; `announce(add_toast)` shows the toast after an update ([after an update](#after-an-update-whats_new)) |
 | `feedback`, `feedback_dialog`, `feedback_report`, `feedback_github` | dialog only | `install(app, repo=…, app_name=…, version=…)`: action `app.report-problem` with the Report a Problem dialog; `issue_url(repo, version)` for the About dialog; `feedback_dialog` is the dialog, `feedback_report` and `feedback_github` (no GTK) build the issue and send it ([feedback](feedback.md)) |
 | `services`, `geocode`, `place_search` | dialog only | Place search and place names from Nominatim within its usage policy, a search dialog, and a switch file that moves or pauses a public service without a release ([place search](place-search.md)) |
 | `testing` | no | `make_pki()` (its `client.p12` is one GLib reads, see [mutual TLS](#mutual-tls-tls-http-certificate)), `server_context()`, `run_until()` for the apps' tests; `run_until()` prints the stacks of all threads before its `TimeoutError`, so a hang that only happens in CI can be read from the run's log |
@@ -631,6 +632,48 @@ release_notes.add_to(dialog, APP_ID, source=SOURCE_METAINFO)
   directories (`/app/share` in a Flatpak); `newest(path)` returns
   `(version, markup)` with AppStream's `<p>`, `<ul>`, `<li>`, which
   `AdwAboutDialog` takes as it is.
+
+## After an update (`whats_new`)
+
+The About dialog is two taps deep and has only the newest release.
+`whats_new` shows after an update what changed (#196):
+
+```python
+from phosh_toolkit import whats_new
+
+# in the application's __init__, like feedback.install():
+self.whats_new = whats_new.install(self, source=SOURCE_METAINFO)
+# at the end of do_activate, after window.present():
+self.whats_new.announce(window.toasts.add_toast)
+# main menu, above About:
+menu.append("What's New", "app.whats-new")
+```
+
+- **Toast** "Updated to 1.4" with the button *What's New*, once, on the
+  first start of a newer version, and only when a missed release brings a
+  feature (patch number 0, as `release.py` counts). None on a fresh
+  install, after fixes only or without notes. An app that gets this module
+  with an update knows no earlier version: its first toast comes with the
+  update after that.
+- **Dialog** (`app.whats-new`): every release newer than the last version
+  run, else the last five. A release shows its first three entries
+  (`HIGHLIGHTS`; `release.py` writes features first, then improvements,
+  then fixes) and the others behind the row *More Improvements and Fixes*
+  with their number. The missed releases stay listed until the app ends.
+- Call `announce()` only with a window on screen: a start in the
+  background (autostart, a command) would use the toast up unseen. It
+  may run on every activation; it does something once.
+- The version is that of the newest `<release>` with notes, not the app's
+  own constant. It is kept in `whats-new.json` in the app's data
+  directory (`state` names another file), nothing leaves the phone.
+- **Nightly app**: its development release has another version in every
+  build, so the *text* is compared: a build with the same entries is not
+  new, and the toast ("Updated to Nightly 1.5") appears only when one of
+  the three highlights is new and the pending fragments contain a
+  feature. A new feature beyond the third entry gives no toast; it is in
+  the dialog.
+- `install()` is a call of its own because `add_to()` runs only when the
+  user opens the About dialog, too late for a toast.
 
 # Security notes
 
