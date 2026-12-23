@@ -3,10 +3,14 @@
 # a pull request (update-check.yml, job "publish"). The bundle comes from
 # the job that ran the checker and is treated as untrusted data.
 #
+# Where the repository does not let GitHub Actions open pull requests (a
+# setting only its admins can change), an issue names the pushed branch
+# instead, one per base branch and manifest.
+#
 # Environment: BUNDLE (git bundle file), BASE (base branch), BASE_SHA
 # (commit the checker started from), MANIFEST, GITHUB_REPOSITORY,
-# GH_TOKEN (contents
-# and pull requests write), RUN_URL. Runs in a checkout of BASE_SHA.
+# GH_TOKEN (contents and pull requests write; GITHUB_TOKEN also issues
+# write), RUN_URL. Runs in a checkout of BASE_SHA.
 set -euo pipefail
 
 fail() {
@@ -76,8 +80,56 @@ body="${body:-$title}
 
 Created by [flatpak-external-data-checker](https://github.com/flathub-infra/flatpak-external-data-checker) ([run log]($RUN_URL))."
 
-created=$(gh api "repos/$repo/pulls" -f "title=$title" -f "body=$body" \
-    -f "head=$branch" -f "base=$BASE" --jq '"\(.number) \(.user.login) \(.html_url)"')
+# Ask for the pull request in an issue. A newer update moves the open issue
+# on; one closed by somebody else is not repeated for the same content.
+open_issue() {
+    local marker="<!-- update-check: $BASE $MANIFEST -->"
+    local bot='github-actions[bot]' issues known number text url
+    issues=$(gh api -X GET "repos/$repo/issues" -f state=all \
+        -f "creator=$bot" -f per_page=100 |
+        jq --arg marker "$marker" '[.[] | select(.pull_request == null
+            and ((.body // "") | contains($marker)))]')
+    known=$(jq -r --arg branch "\`$branch\`" --arg bot "$bot" 'map(select(
+        (.body | contains($branch))
+        and (.state == "open" or .closed_by.login != $bot)))
+        | .[0].number // empty' <<<"$issues")
+    if [[ -n $known ]]; then
+        echo "::warning::No pull request for $branch; issue #$known has asked for it."
+        return
+    fi
+
+    text="GitHub Actions may not open pull requests in this repository, so this update waits on the branch \`$branch\`.
+
+Open a pull request from it into \`$BASE\` that closes this issue: [compare](${GITHUB_SERVER_URL:-https://github.com}/$repo/compare/$BASE...$branch?expand=1). CI runs on it, because it is not opened by GitHub Actions. Older \`update-$BASE-*\` branches without a pull request are superseded and can be deleted.
+
+To get these pull requests directly, see [Setting up an app](https://github.com/nexumia-de/phosh-toolkit/blob/main/docs/dependency-updates.md#setting-up-an-app), steps 4 and 5.
+
+## The update
+
+$body
+
+$marker"
+    number=$(jq -r 'map(select(.state == "open")) | .[0].number // empty' <<<"$issues")
+    if [[ -n $number ]]; then
+        url=$(gh api -X PATCH "repos/$repo/issues/$number" \
+            -f "title=Open the update pull request: $title" -f "body=$text" --jq .html_url)
+    else
+        url=$(gh api "repos/$repo/issues" \
+            -f "title=Open the update pull request: $title" -f "body=$text" --jq .html_url)
+    fi
+    echo "::warning::GitHub Actions may not open pull requests here; asked for it in $url"
+}
+
+refusal=$(mktemp)
+trap 'rm -f "$refusal"' EXIT
+if ! created=$(gh api "repos/$repo/pulls" -f "title=$title" -f "body=$body" \
+    -f "head=$branch" -f "base=$BASE" \
+    --jq '"\(.number) \(.user.login) \(.html_url)"' 2>"$refusal"); then
+    cat "$refusal" >&2
+    grep -q 'GitHub Actions is not permitted to create' "$refusal" || exit 1
+    open_issue
+    exit 0
+fi
 read -r number author url <<<"$created"
 echo "::notice::Opened $url"
 
