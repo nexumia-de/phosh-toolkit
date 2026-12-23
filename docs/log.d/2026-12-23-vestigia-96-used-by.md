@@ -1,0 +1,1 @@
+* **Update**: [Used by](../shared-connection.md#used-by): Vestigia uses `closing` (nexumia-de/vestigia#96). [Closed pages](../closed-pages.md#measured): its visit, history, setup and two-factor pages stayed as well; what held its preferences was their tracking page and certificate group.
