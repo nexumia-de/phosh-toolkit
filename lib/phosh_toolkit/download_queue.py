@@ -133,13 +133,23 @@ class Queue:
     def add(self, job):
         """Queue `job`; a job with that id that is already there stays
         as it is (False)."""
-        if job.id in self._jobs:
-            return False
-        self._jobs[job.id] = replace(job, state=QUEUED, attempts=0,
-                                     retry_at=0, error="", message="",
-                                     missing=0)
-        self.save()
-        return True
+        return self.add_many([job])[0]
+
+    def add_many(self, jobs):
+        """Queue `jobs` in their order with one write of the file, which
+        holds the whole queue; the answer of add() for each, in a list.
+        Of two with the same id the first counts."""
+        added = []
+        for job in jobs:
+            new = job.id not in self._jobs
+            if new:
+                self._jobs[job.id] = replace(job, state=QUEUED, attempts=0,
+                                             retry_at=0, error="",
+                                             message="", missing=0)
+            added.append(new)
+        if any(added):
+            self.save()
+        return added
 
     def remove(self, job_id):
         job = self._jobs.pop(job_id, None)

@@ -105,6 +105,38 @@ def test_downloads_the_queue_and_empties_it(downloader, events, files):
     assert downloader.used() >= 2 * len(DATA)
 
 
+def test_many_downloads_are_queued_with_one_write(downloader, events, files,
+                                                  monkeypatch):
+    writes = []
+    save = downloader.queue.save
+    monkeypatch.setattr(downloader.queue, "save",
+                        lambda: writes.append(1) or save())
+    jobs = [Job(name, name) for name in "abc"]
+    with pytest.raises(ValueError):
+        downloader.add_many([*jobs, Job("x", "../x")])
+    assert (downloader.jobs(), writes, events.seen) == ([], [], [])
+    assert downloader.add_many(jobs[:2]) == [True, True]
+    assert downloader.add_many(jobs) == [False, False, True]
+    assert len(writes) == 2
+    assert [(job.id, job.state) for job in events.seen] == \
+        [("a", QUEUED), ("b", QUEUED), ("c", QUEUED)]
+    run(downloader)
+    wait_for(lambda: events.done("a", "b", "c"))
+
+
+def test_a_job_that_is_gone_before_its_notify_is_not_told_as_none(
+        files, tmp_path):
+    seen = []
+
+    def listener(job):
+        seen.append(job)
+        downloader.cancel("b")      # as a worker that finished it
+    downloader = make(files, tmp_path, listener)
+    assert downloader.add_many([Job("a", "a"), Job("b", "b")]) == \
+        [True, True]
+    assert [job and job.id for job in seen] == ["a"]
+
+
 def test_nothing_runs_until_it_is_allowed(downloader, events, files):
     downloader.add(Job("a", "a"))
     downloader.start()
