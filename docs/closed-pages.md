@@ -66,7 +66,10 @@ Only classes of the app's package and plain `Adw.Dialog` and
 - **Objects that outlive the page** (settings, the player) must not keep
   its handlers: disconnect them when it is closed.
 - **A test** as in Nauta's `tests/test_closed_pages_ui.py`: open and close
-  each page, then no `weakref` to it is left.
+  each page, then nothing of it is left. Watch the widget with
+  `page.weak_ref()`, not with Python's `weakref.ref(page)`: with PyGObject
+  3.56 the Python object goes while the widget is still shown, so a dead
+  `weakref` proves nothing (nexumia-de/taberna#125).
 
 # Measured
 

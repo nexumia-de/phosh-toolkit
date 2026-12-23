@@ -1,0 +1,1 @@
+* **Fix**: [`weakly`](../shared-connection.md#closed-pages-weakly) watches the widget, not its Python object, which PyGObject 3.56 drops while the widget is shown: v0.22.0's handlers did nothing there, for example every button of Report a Problem. [Closed pages](../closed-pages.md): tests watch `page.weak_ref()`.
