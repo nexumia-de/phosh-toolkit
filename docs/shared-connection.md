@@ -117,7 +117,11 @@ holds the button too, and Python's cycle collector follows a widget's
 handlers only while nobody but Python holds the widget, so it never sees
 the cycle. Every toolkit widget and form therefore connects its own
 children with `widgets.weakly(self._on_…)`, which calls the method while
-its object lives.
+its object lives. For a widget that is GTK's object, not Python's: with
+PyGObject 3.56 a shown widget loses its Python object once no Python code
+refers to it (3.48 kept it if it had attributes). In v0.22.0 `weakly()`
+watched the Python object, so with the GNOME 51 runtime's PyGObject
+(3.58.1) the buttons of the report dialog do nothing: do not pin v0.22.0.
 
 - A widget (`FolderGroup`, `FolderRow`, `ReportDialog`, `SearchDialog`)
   lives while it is shown. `ConnectionForm`, `UploadForm`,
