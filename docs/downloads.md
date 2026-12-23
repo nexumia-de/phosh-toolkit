@@ -136,9 +136,9 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
   when the app gave one: a body that ends with the connection can be
   cut short without an error. Without `size` either (live conversion)
   it is complete at its end.
-- **Room**: `room()` is asked before the first byte when the length is
-  known, and before every chunk (`space`, with the bytes missing):
-  another download or another app may take the room meanwhile.
+- **Room**: `room(needed)` is asked before the first byte when the
+  length is known, and before every chunk (`space`, with the bytes
+  missing): another download or another app may take the room meanwhile.
 - **Cancel**: a `Gio.Cancellable`, checked between chunks (64 KiB) and
   passed to the request: `Client.open()` ends its wait for the headers
   at once (`HttpError` `cancelled`, which `fetch()` turns into
@@ -207,7 +207,12 @@ are `failed` at once. Being stopped from outside (network condition,
   `Downloader.jobs()`: it runs without the budget's lock, and a job that
   ends during the count, or whose part a restart removes, makes it count
   again (nexumia-de/phosh-toolkit#143). A file that was published before
-  the count but whose job is released after it counts once. The reserve
+  the count but whose job is released after it counts once. What a part
+  grows during a count is counted twice, never missed; where only that
+  would refuse a job, at its start or at a chunk, it is counted again (up
+  to 3 times) while the other jobs wait before their next chunk. Each
+  check reads a part's size once, so a chunk written meanwhile is not
+  missed (nexumia-de/phosh-toolkit#239). The reserve
   is checked against the disk before every chunk. During a file its part counts as it is on
   disk, not the job's `done` (the last attempt's count, whose part may
   be gone); a part that a restart

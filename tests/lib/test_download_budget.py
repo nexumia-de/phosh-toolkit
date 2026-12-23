@@ -3,6 +3,7 @@ import threading
 
 import pytest
 
+from phosh_toolkit import download_budget
 from phosh_toolkit.download_budget import Budget
 from phosh_toolkit.download_storage import used
 
@@ -162,4 +163,122 @@ def test_a_restarted_job_that_publishes_after_the_count_is_counted(tmp_path):
     a.replace(tmp_path / "a")
     budget.release("a", 400)
     assert counts == [300, 0, 0]
+    assert budget.room("b", FREE, 1000, 0) == 600
+
+
+def test_a_job_is_not_refused_for_bytes_counted_twice(tmp_path):
+    # a grows by 100 while b, which does not fit, is counted (#239).
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    a.write_bytes(b"x" * 100)
+    budget, counts = _count_during(tmp_path,
+                                   lambda: a.write_bytes(b"x" * 200))
+    assert budget.claim("a", a, 450, 350, FREE, 500, 0) == 0
+    assert budget.claim("b", b, 400, 400, FREE, 500, 0) > 0
+    a.write_bytes(b"x" * 300)
+    # Enough for the next chunk: no count.
+    assert budget.room("a", FREE, 500, 0, 50) == 100
+    assert counts == [100, 200]
+    # Not enough for this one, but only by what was counted twice.
+    assert budget.room("a", FREE, 500, 0, 150) == 200
+    assert counts == [100, 200, 300]
+    # Exact now: what does not fit is refused without another count.
+    assert budget.room("a", FREE, 500, 0, 201) == 200
+    assert counts == [100, 200, 300]
+
+
+def test_a_job_that_fits_starts_beside_one_that_grows(tmp_path):
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    a.write_bytes(b"x" * 100)
+    budget, counts = _count_during(tmp_path,
+                                   lambda: a.write_bytes(b"x" * 200))
+    assert budget.claim("a", a, 400, 300, FREE, 1000, 0) == 0
+    assert budget.claim("b", b, 600, 600, FREE, 1000, 0) == 0
+    assert counts == [100, 200, 200]
+    assert budget.room("b", FREE, 1000, 0, 600) == 600
+
+
+def test_growth_after_the_part_was_counted_is_not_missed_at_the_start(
+        tmp_path):
+    # used() saw a's part before it grew: b must not start into room
+    # that a's new bytes took.
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    a.write_bytes(b"x" * 100)
+    counts = []
+
+    def count():
+        counts.append(used(tmp_path))
+        if len(counts) == 2:
+            a.write_bytes(b"x" * 200)
+        return counts[-1]
+    budget = Budget(count)
+    assert budget.claim("a", a, 400, 300, FREE, 1000, 0) == 0
+    assert budget.claim("b", b, 700, 700, FREE, 1000, 0) == 100
+
+
+def test_the_others_write_nothing_while_it_is_counted_again(tmp_path):
+    # Else a slow count of a large library is never exact.
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    a.write_bytes(b"x" * 100)
+    counts, workers, answers = [], [], []
+
+    def write():
+        answers.append(budget.room("a", FREE, 1000, 0, 50))
+        a.write_bytes(b"x" * 250)
+
+    def count():
+        if len(counts) == 1:
+            a.write_bytes(b"x" * 200)
+        if len(counts) == 2:
+            workers.append(threading.Thread(target=write, daemon=True))
+            workers[0].start()
+            workers[0].join(0.2)
+            assert workers[0].is_alive() and not answers
+        counts.append(used(tmp_path))
+        return counts[-1]
+    budget = Budget(count)
+    assert budget.claim("a", a, 400, 300, FREE, 1000, 0) == 0
+    assert budget.claim("b", b, 600, 600, FREE, 1000, 0) == 0
+    workers[0].join(5)
+    assert not workers[0].is_alive()
+    assert counts == [100, 200, 200]
+    assert answers and answers[0] >= 50
+
+
+def test_a_count_that_fails_lets_the_others_go_on(tmp_path):
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    a.write_bytes(b"x" * 100)
+    counts = []
+
+    def count():
+        counts.append(1)
+        if len(counts) == 2:
+            a.write_bytes(b"x" * 200)
+        if len(counts) == 3:
+            raise OSError("card removed")
+        return used(tmp_path)
+    budget = Budget(count)
+    assert budget.claim("a", a, 400, 300, FREE, 1000, 0) == 0
+    with pytest.raises(OSError):
+        budget.claim("b", b, 600, 600, FREE, 1000, 0)
+    worker = threading.Thread(target=budget.room, daemon=True,
+                              args=("a", FREE, 1000, 0, 50))
+    worker.start()
+    worker.join(5)
+    assert not worker.is_alive()
+
+
+def test_a_chunk_written_while_the_parts_are_read_is_not_missed(
+        tmp_path, monkeypatch):
+    # a grows after every reading of its part. It will have 400 bytes in
+    # the end, so that is what it takes, however far it is.
+    a = tmp_path / ".a.part"
+    budget = Budget(lambda: used(tmp_path))
+    assert budget.claim("a", a, 400, 400, FREE, 1000, 0) == 0
+    read = download_budget._size
+
+    def grow_after(path):
+        size = read(path)
+        a.write_bytes(b"x" * min(size + 50, 400))
+        return size
+    monkeypatch.setattr(download_budget, "_size", grow_after)
     assert budget.room("b", FREE, 1000, 0) == 600

@@ -454,6 +454,40 @@ def test_two_workers_share_the_space_limit(files, tmp_path, events, second):
         downloader.stop()
 
 
+@pytest.mark.parametrize("second", [
+    {"size": len(DATA)}, {"estimate": len(DATA)}, {}])
+def test_bytes_counted_twice_do_not_end_a_running_download(
+        files, tmp_path, events, second):
+    # A slow count while the first job writes: what its part grew then is
+    # in used() and in the growth since. Before #239 the second job was
+    # refused and the first one too, although it fits alone.
+    files.rate = 2 * 1024 * 1024
+    limit = len(DATA) + 50_000
+    counts = []
+
+    def used():
+        counts.append(1)
+        if len(counts) == 2:
+            wait_for(lambda: any(part_path(downloader.root / i).exists()
+                                 for i in "ab"))
+            time.sleep(0.06)
+        return storage.used(downloader.root)
+    downloader = make(files, tmp_path, events, workers=2, limit=limit,
+                      used=used)
+    downloader.add(Job("a", "a", size=len(DATA)))
+    downloader.add(Job("b", "b", **second))
+    run(downloader)
+    try:
+        wait_for(lambda: all(events.of(i, DONE) or events.of(i, FAILED)
+                             for i in "ab"), timeout=30)
+        assert storage.used(downloader.root) <= limit
+        done = [i for i in "ab" if events.of(i, DONE)]
+        assert len(done) == 1
+        assert downloader.get("b" if done == ["a"] else "a").error == SPACE
+    finally:
+        downloader.stop()
+
+
 def test_used_may_ask_the_engine_while_another_worker_finishes(
         files, tmp_path, events):
     # Nauta's used() reads jobs() for a folder of the user. In v0.15.0 one
