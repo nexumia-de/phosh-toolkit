@@ -35,7 +35,9 @@ break the build on the phone.
 - Updates arrive as small pull requests every week; merging them is the
   only manual work.
 - Pull requests opened with `GITHUB_TOKEN` do not start CI; each app
-  needs an `UPDATE_TOKEN` secret for fully automatic checks.
+  needs an `UPDATE_TOKEN` secret for fully automatic checks. Where they
+  are not allowed at all, an [issue](update-issue-fallback.md) asks for
+  the pull request.
 - Adding a module means adding `x-checker-data`, a licence install and an
   inventory entry, or CI fails.
 - Bundles grow by a source bundle per architecture in the shared
