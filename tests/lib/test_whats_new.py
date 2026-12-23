@@ -101,7 +101,11 @@ def test_nightly(start):
 @pytest.mark.parametrize("old, new", [
     ("0.9.1", "0.10.0"), ("0.9.1", "0.10.0~dev.20261223120000.fffffff")])
 def test_the_toast_shows_the_whole_version_at_360_px(start, old, new):
-    """With the font of this host at its normal size."""
+    """With Inter, which GNOME's Adwaita Sans is made from, at its normal
+    size. Not the host's font: the DejaVu Sans of a bare CI runner is a
+    fifth wider and cuts the stable title off too."""
+    settings = Gtk.Settings.get_default()
+    settings.props.gtk_font_name = "Inter 11"
     start((old, "A"))
     _, (toast,) = start((new, "B"), (old, "A"))
     overlay = Adw.ToastOverlay(child=Gtk.Box())
@@ -116,11 +120,15 @@ def test_the_toast_shows_the_whole_version_at_360_px(start, old, new):
                      and w.get_width() > 0), None)
     try:
         run_until(title)
+        assert "Inter" in [family.get_name() for family in
+                           title().get_pango_context().list_families()], \
+            "install fonts-inter (scripts/check.sh lib does)"
         assert window.get_width() <= 360
         assert "0.10" in toast.get_title()
         assert not title().get_layout().is_ellipsized()
     finally:
         window.destroy()
+        settings.reset_property("gtk-font-name")
 
 
 def test_no_metainfo(tmp_path):
