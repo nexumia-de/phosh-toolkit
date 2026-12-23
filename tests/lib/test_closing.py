@@ -3,6 +3,9 @@ them any more (#200). The pages here hold themselves the usual way: a
 button in them calls one of their methods. Needs a display. What this does
 not show: the late answers of a real app, and the memory of a phone."""
 import gc
+import subprocess
+import sys
+import threading
 import time
 import weakref
 
@@ -13,6 +16,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, Gtk  # noqa: E402
 
+from phosh_toolkit import collector  # noqa: E402
 from phosh_toolkit.closing import Closer, _inside, closed, keep  # noqa: E402
 from phosh_toolkit.testing import run_until  # noqa: E402
 
@@ -489,3 +493,81 @@ def test_a_kept_page_outlives_its_window():
     run_until(lambda: closed(window))
     wait(0.2)
     assert not closed(page) and page.get_child() is not None
+
+
+@pytest.fixture
+def no_automatic_runs():
+    """Only what the toolkit collects itself."""
+    enabled = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    yield
+    if enabled:
+        gc.enable()
+
+
+def looping_window():
+    """A window that a Python object of its own refers to, as an app's
+    helper does: only the cycle collector frees it. Returns it with the
+    list of the threads it is destroyed on."""
+    Adw.init()
+    window = Window()
+    window.helper = {"window": window}
+    threads = []
+    window.weak_ref(lambda: threads.append(threading.current_thread()))
+    return window, threads
+
+
+def test_a_closed_window_is_collected_on_the_main_thread(no_automatic_runs):
+    """At once, not when Python's collector happens to run (#253)."""
+    window, threads = looping_window()
+    window.close()
+    del window
+    run_until(lambda: threads, collector.AGAIN / 2)
+    assert threads == [threading.main_thread()]
+
+
+def test_a_window_a_worker_still_holds_is_collected_later(
+        no_automatic_runs, monkeypatch):
+    monkeypatch.setattr(collector, "AGAIN", 1)
+    window, threads = looping_window()
+    done = threading.Event()
+    worker = threading.Thread(target=lambda window: done.wait(), args=(window,))
+    worker.start()
+    window.close()
+    del window
+    wait(0.5)
+    assert threads == []
+    done.set()
+    worker.join()
+    run_until(lambda: threads)
+    assert threads == [threading.main_thread()]
+
+
+def test_a_window_held_for_good_is_not_looked_at_for_ever(monkeypatch):
+    monkeypatch.setattr(collector, "AGAIN", 0)
+    runs = []
+    monkeypatch.setattr(gc, "collect", lambda generation=2: runs.append(generation))
+    window, threads = looping_window()
+    window.close()
+    run_until(lambda: len(runs) >= collector.TRIES)
+    wait(0.3)
+    # The collector's own timer may come in between once.
+    assert len(runs) <= collector.TRIES + 1 and threads == []
+
+
+def test_a_closer_keeps_the_collector_off_the_workers():
+    """Closed pages are not collected at once, so an app without `tasks`
+    needs the collector on the main loop too."""
+    code = """if True:
+        import gc
+        from gi.repository import GLib
+        from phosh_toolkit.closing import Closer
+        Closer("app")
+        loop = GLib.MainLoop()
+        GLib.timeout_add(50, loop.quit)
+        loop.run()
+        print(gc.isenabled())"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                            text=True, env={"PYTHONPATH": ":".join(sys.path)})
+    assert result.stdout.strip() == "False", result.stderr
