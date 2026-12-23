@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from gi.repository import Adw, Gio, Gtk, Pango
 
 from phosh_toolkit import release_notes
+from phosh_toolkit.i18n import _
 from phosh_toolkit.settings import JsonStore, app_dir
 from phosh_toolkit.whats_new_dialog import WhatsNewDialog
 
@@ -33,7 +34,7 @@ def update_toast(title):
     """The toast with the button What's New. With Large Text the last word
     of `title`, the version, goes on a second line: a toast's own title is
     always one line, cut off at 360 px (#215)."""
-    toast = Adw.Toast(title=title, button_label="What's New",
+    toast = Adw.Toast(title=title, button_label=_("What's New"),
                       action_name="app.whats-new", timeout=TOAST_TIMEOUT)
     # In 1024ths of a dot per inch; 96 is the normal text size.
     if Gtk.Settings.get_default().props.gtk_xft_dpi > 96 * 1024:
@@ -86,7 +87,8 @@ class WhatsNew:
         # The title is cut off at 360 px next to the button: "Updated to
         # Nightly 1.5" lost its version there (#203).
         add_toast(update_toast(newest.name if newest.development
-                               else f"Updated to {newest.name}"))
+                               else _("Updated to {version}").format(
+                                   version=newest.name)))
         return True
 
     def _current(self):

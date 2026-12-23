@@ -4,6 +4,8 @@ import datetime
 
 from gi.repository import Adw, GLib, Gtk
 
+from phosh_toolkit.i18n import _
+
 
 def date_text(date):
     """"2026-12-23" as "23 December 2026" with the month in the user's
@@ -13,14 +15,14 @@ def date_text(date):
     except ValueError:
         return ""
     return GLib.DateTime.new_utc(day.year, day.month, day.day, 0, 0, 0) \
-        .format("%-d %B %Y")
+        .format(_("%-d %B %Y"))
 
 
 class WhatsNewDialog(Adw.Dialog):
     """`releases` are release_notes.Release objects, newest first."""
 
     def __init__(self, releases):
-        super().__init__(title="What's New", content_width=480,
+        super().__init__(title=_("What's New"), content_width=480,
                          content_height=640)
         page = Adw.PreferencesPage()
         for release in releases:
@@ -33,12 +35,12 @@ class WhatsNewDialog(Adw.Dialog):
         # The name is digits and dots, so it needs no markup escaping.
         group = Adw.PreferencesGroup(
             title=release.name if release.development
-            else f"Version {release.name}",
+            else _("Version {version}").format(version=release.name),
             description=date_text(release.date))
         for entry in release.highlights:
             group.add(self._row(entry))
         if release.rest:
-            more = Adw.ExpanderRow(title="More Improvements and Fixes")
+            more = Adw.ExpanderRow(title=_("More Improvements and Fixes"))
             count = Gtk.Label(label=str(len(release.rest)))
             count.add_css_class("dim-label")
             count.add_css_class("numeric")

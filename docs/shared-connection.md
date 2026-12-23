@@ -85,6 +85,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `collector` | no | `install()`: Python's cycle collector runs on the main loop only, looked at every 5 s (all objects at the latest after 5 minutes, unless the app is idle), never on a worker, where it freed closed pages while the main thread drew and crashed GTK (nexumia-de/nauta#153). `tasks` installs it on import; an app whose threads do not come from `tasks` calls it itself. It starts with the main loop; a process without one keeps Python's automatic runs |
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed), except a temporary file changed in the last 10 minutes, which a fetch may be writing; files are written to a temporary name and renamed, and a cached file that does not decode is deleted and fetched once more, so a write cut short never hides an image for good |
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
+| `i18n`, `i18n_de` | no | `use(locale)`: the toolkit's own texts in the app's language, English by default ([translations](translations.md)) |
 | `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `weakly(method)`, the handler for a widget inside the object whose method it calls ([closed pages](#closed-pages-weakly)); `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
 | `closing` | yes | `Closer(package)`: `follow(window, nav)` empties the app's closed pages and dialogs so that they are freed, `replace(nav, pages)`; `closed(page)` for late answers, `keep(page)` for a page shown again ([closed pages](closed-pages.md)) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
@@ -740,6 +741,8 @@ menu.append("What's New", "app.whats-new")
   the three highlights is new and the pending fragments contain a
   feature. A new feature beyond the third entry gives no toast; it is in
   the dialog.
+- **Language**: English, or the app's after `i18n.use(locale)`
+  ([translations](translations.md)).
 - `install()` is a call of its own because `add_to()` runs only when the
   user opens the About dialog, too late for a toast.
 
