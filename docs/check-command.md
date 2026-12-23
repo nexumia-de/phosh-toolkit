@@ -11,6 +11,9 @@ sources:
   - id: issue171
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/171
     title: "examples/check.sh: two runs side by side fail at git init"
+  - id: issue177
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/177
+    title: "Apps' tests/conftest.py puts the sibling toolkit before the pinned commit"
 ---
 
 # Why
@@ -53,7 +56,18 @@ In this repository the first argument picks the CI job (`validate` or
 2. Ignore `/.phosh-toolkit/` in `.gitignore`.
 3. The test job becomes the checkout and one step
    `run: scripts/check.sh`. Keep the job's name: the ruleset requires it.
-4. Name the command in the app's development docs instead of the single
+4. Where `tests/conftest.py` adds the sibling checkout
+   (`../phosh-toolkit/lib`) to the path, use `sys.path.append(…)`, never
+   `sys.path.insert(0, …)`: an inserted path wins over the script's
+   `PYTHONPATH`, and in a cloud session the tests then run against the
+   sibling's `main` instead of the pinned commit [^issue177]. To check,
+   after one run of the script; it must print a path in `.phosh-toolkit`:
+
+   ```sh
+   PYTHONPATH=.phosh-toolkit/lib /usr/bin/python3.12 -c "import sys; sys.path.insert(0, 'tests'); import conftest, phosh_toolkit; print(phosh_toolkit.__path__)"
+   ```
+
+5. Name the command in the app's development docs instead of the single
    steps.
 
 The script reads URL and commit from the manifest's `phosh-toolkit`
@@ -87,3 +101,4 @@ with a stand-in for apt. Pulsus is the first app
 
 [^issue161]: One check command per repository that runs exactly what CI's test job runs
 [^issue171]: examples/check.sh: two runs side by side fail at git init
+[^issue177]: Apps' tests/conftest.py puts the sibling toolkit before the pinned commit
