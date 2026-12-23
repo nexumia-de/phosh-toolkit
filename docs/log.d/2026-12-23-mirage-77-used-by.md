@@ -1,0 +1,1 @@
+* **Update**: [Used by](../shared-connection.md#used-by): Mirage uses `closing` (nexumia-de/mirage#77). [Closed pages](../closed-pages.md#measured): its places page and its three dialogs with an entry stayed as well and are freed with `Closer`.
