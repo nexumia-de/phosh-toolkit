@@ -152,10 +152,18 @@ class Queue:
         return added
 
     def remove(self, job_id):
-        job = self._jobs.pop(job_id, None)
-        if job is not None:
+        """Take a job out; the job, or None if there is none."""
+        return self.remove_many([job_id])[0]
+
+    def remove_many(self, job_ids):
+        """Take out several jobs with one write of the file; the answer
+        of remove() for each, in a list. The ids are read first: if that
+        fails, every job stays."""
+        job_ids = list(job_ids)
+        removed = [self._jobs.pop(job_id, None) for job_id in job_ids]
+        if any(job is not None for job in removed):
             self.save()
-        return job
+        return removed
 
     def clear(self):
         jobs = self.jobs()

@@ -187,25 +187,20 @@ class Downloader:
     def cancel(self, job_id):
         """Take a job out of the queue and delete what it downloaded so
         far. A finished file is the app's to delete."""
+        return self.cancel_many([job_id])[0]
+
+    def cancel_many(self, job_ids):
+        """Cancel several jobs with one write of the queue file: use it
+        for an album or a playlist, cancel() writes the file every time.
+        Returns the answer of cancel() for each, in a list."""
         with self._wake:
-            job = self.queue.remove(job_id)
-            if job is None:
-                return False
-            if job_id in self._running:
-                self._cancelled.add(job_id)
-                self._running[job_id].cancel()
-            else:
-                self._discard(job)
-        return True
+            removed = self.queue.remove_many(job_ids)
+            self._drop(job for job in removed if job is not None)
+        return [job is not None for job in removed]
 
     def cancel_all(self):
         with self._wake:
-            for job in self.queue.clear():
-                if job.id in self._running:
-                    self._cancelled.add(job.id)
-                    self._running[job.id].cancel()
-                else:
-                    self._discard(job)
+            self._drop(self.queue.clear())
         self._tell(None)
 
     def pause(self, job_id):
@@ -239,6 +234,16 @@ class Downloader:
     def _cancel_running(self):
         for cancellable in self._running.values():
             cancellable.cancel()
+
+    def _drop(self, jobs):
+        """Stop jobs that left the queue and delete their parts; the
+        worker does that for a running one."""
+        for job in jobs:
+            if job.id in self._running:
+                self._cancelled.add(job.id)
+                self._running[job.id].cancel()
+            else:
+                self._discard(job)
 
     def _discard(self, job):
         job.published = False   # the part is gone: nothing of ours left
