@@ -103,7 +103,10 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
   job. A job whose id is queued already stays as it is; one refused
   target (`ValueError`) and none of them is queued. The same way out:
   `downloader.cancel_many(ids)`, one write and the answers of `cancel()`
-  as a list.
+  as a list. `pause_many(ids)` and `resume_many(ids)` hold and continue
+  many jobs, each with one write and one `notify` per changed job. An
+  empty list changes nothing: `resume_many([])` leaves `blocked`, while
+  `resume()` without an id resumes every job.
 - The app keeps the index of finished files (reference counts,
   metadata, quality) and deletes finished files itself;
   `download_storage.remove_all(root)` is "Remove All Downloads",
@@ -237,7 +240,7 @@ are `failed` at once. Being stopped from outside (network condition,
   complete while it was being cancelled); `cancel_many(ids)`;
   `cancel_all()`; `pause(id)` keeps the part, also when the request that
   was open then fails; `resume(id)` or `resume()` queues paused and
-  failed jobs again at once.
+  failed jobs again at once; `pause_many(ids)` and `resume_many(ids)`.
 - `stop()` waits 5 s for the workers; one still inside a request ends
   when that returns, also if `start()` was called meanwhile.
 

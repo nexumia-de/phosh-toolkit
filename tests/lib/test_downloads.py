@@ -285,6 +285,96 @@ def test_pause_keeps_the_part_and_resume_continues(downloader, events,
     assert (downloader.root / "a").read_bytes() == DATA
 
 
+def test_many_downloads_are_paused_and_resumed_with_one_write(
+        downloader, events, files, monkeypatch):
+    files.rate = 100_000
+    files.files["/d"] = DATA
+    downloader.add_many([Job(name, name) for name in "abcd"])
+    run(downloader)     # two workers: a and b run, the others wait
+    wait_for(lambda: all(any(j.done for j in events.of(n)) for n in "ab"))
+    writes = []
+    save = downloader.queue.save
+    with monkeypatch.context() as patch:
+        patch.setattr(downloader.queue, "save",
+                      lambda: writes.append(1) or save())
+        with downloader._wake:      # no write of a worker in between
+            assert downloader.pause_many(iter(["a", "c", "x", "b", "a"])) \
+                == [True, True, False, True, False]
+            assert len(writes) == 1
+            for name in "abc":
+                assert len(events.of(name, PAUSED)) == 1
+            assert downloader.pause_many(["a", "x"]) == [False, False]
+            assert downloader.pause_many([]) == []
+            assert len(writes) == 1
+    files.rate = 0
+    wait_for(lambda: events.done("d"))
+    wait_for(lambda: not downloader._running)
+    assert [(job.id, job.state) for job in downloader.jobs()] == \
+        [(name, PAUSED) for name in "abc"]
+    have = part_path(downloader.root / "a").stat().st_size
+    assert 0 < have < len(DATA)
+    files.requests.clear()
+    writes.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(downloader.queue, "save",
+                      lambda: writes.append(1) or save())
+        with downloader._wake:
+            downloader.resume_many(iter(["a", "x", "c", "a"]))
+            assert len(writes) == 1
+            assert [len(events.of(name, QUEUED)) for name in "abc"] == \
+                [2, 1, 2]       # the first when it was added
+    wait_for(lambda: events.done("a", "c"))
+    # a went on where it was; b was not asked for and stays.
+    assert [files.headers(n)["range"] for n, request
+            in enumerate(files.requests) if request[1] == "/a"] == \
+        [f"bytes={have}-"]
+    assert (downloader.root / "a").read_bytes() == DATA
+    assert [(job.id, job.state) for job in downloader.jobs()] == \
+        [("b", PAUSED)]
+
+
+def test_resume_many_clears_blocked_unless_nothing_is_asked_for(
+        files, tmp_path, events):
+    files.token = "Bearer good"
+    downloader = make(files, tmp_path, events, token="Bearer old")
+    downloader.add_many([Job("a", "a"), Job("b", "b")])
+    run(downloader)
+    try:
+        wait_for(lambda: downloader.blocked is not None)
+        downloader.pause("a")
+        downloader.credentials["token"] = "Bearer good"
+        downloader.resume_many([])
+        assert downloader.blocked.kind == AUTH
+        events.seen.clear()
+        downloader.resume_many(["a"])
+        assert downloader.blocked is None and None in events.seen
+        wait_for(lambda: events.done("a", "b"))
+    finally:
+        downloader.stop()
+
+
+@pytest.mark.parametrize("change, state", [
+    (lambda d: d.pause_many(["a", "b"]), PAUSED),
+    (lambda d: d.resume_many(["a", "b"]), QUEUED),
+    (lambda d: d.resume(), QUEUED)],
+    ids=["pause_many", "resume_many", "resume"])
+def test_a_job_that_is_gone_before_its_notify_is_not_told_any_more(
+        files, tmp_path, change, state):
+    seen = []
+
+    def listener(job):
+        seen.append(job and (job.id, job.state))
+        downloader.cancel("b")      # as a worker that finished it
+    downloader = make(files, tmp_path)
+    downloader.add_many([Job("a", "a"), Job("b", "b")])
+    if state == QUEUED:
+        for name in "ab":
+            downloader.pause(name)
+    downloader.notify = listener
+    change(downloader)
+    assert seen == [("a", state)]
+
+
 def test_signed_out_blocks_the_queue_until_resume(files, tmp_path, events):
     files.token = "Bearer good"
     downloader = make(files, tmp_path, events, token="Bearer old")

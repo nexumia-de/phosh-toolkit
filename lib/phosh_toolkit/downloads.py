@@ -177,11 +177,7 @@ class Downloader:
                 if new:
                     self._furthest.pop(job.id, None)
             self._wake.notify_all()
-        for job, new in zip(jobs, added):
-            # A worker may have finished it by now and said so itself.
-            current = self.get(job.id) if new else None
-            if current is not None:
-                self._tell(current)
+        self._tell_current(job.id for job, new in zip(jobs, added) if new)
         return added
 
     def cancel(self, job_id):
@@ -205,27 +201,46 @@ class Downloader:
 
     def pause(self, job_id):
         """Hold a job until resume(); its part file stays."""
+        return self.pause_many([job_id])[0]
+
+    def pause_many(self, job_ids):
+        """Pause several jobs with one write of the queue file: use it
+        for an album or a playlist, pause() writes the file every time.
+        Returns the answer of pause() for each, in a list."""
+        job_ids = list(job_ids)
         with self._wake:
-            if not self.queue.pause(job_id):
-                return False
-            if job_id in self._running:
-                self._running[job_id].cancel()
-        self._tell(self.get(job_id))
-        return True
+            paused = self.queue.pause_many(job_ids)
+            changed = [job_id for job_id, held in zip(job_ids, paused)
+                       if held]
+            for job_id in changed:
+                if job_id in self._running:
+                    self._running[job_id].cancel()
+        self._tell_current(changed)
+        return paused
 
     def resume(self, job_id=None):
         """Run a paused or failed job again (all without an id) and
         clear `blocked`: the user signed in again, or asks to retry."""
+        self._resume(lambda: self.queue.retry(job_id))
+
+    def resume_many(self, job_ids):
+        """Resume several jobs with one write of the queue file: use it
+        for an album or a playlist, resume(id) writes the file every
+        time. An empty list does nothing; it also leaves `blocked`."""
+        job_ids = list(job_ids)
+        if job_ids:
+            self._resume(lambda: self.queue.retry_many(job_ids))
+
+    def _resume(self, retry):
         with self._wake:
             unblocked = self._blocked is not None
             self._blocked = None
             # What these attempts ran into may be solved: they must not
             # block the queue again.
             self._outdated.update(self._running)
-            changed = [replace(job) for job in self.queue.retry(job_id)]
+            changed = [job.id for job in retry()]
             self._wake.notify_all()
-        for job in changed:
-            self._tell(job)
+        self._tell_current(changed)
         if unblocked:
             self._tell(None)
 
@@ -259,6 +274,14 @@ class Downloader:
             self.notify(job)
         except Exception:   # a listener's bug must not end a worker
             log.exception("download listener failed")
+
+    def _tell_current(self, job_ids):
+        """Tell the listener how these jobs are now. A worker may have
+        finished one by now and said so itself: that one is left out."""
+        for job_id in job_ids:
+            current = self.get(job_id)
+            if current is not None:
+                self._tell(current)
 
     def _take(self):
         """The next job to run, marked as running; None to wait."""

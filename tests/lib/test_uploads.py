@@ -404,6 +404,63 @@ def test_many_uploads_are_cancelled_with_one_write(dav, song, tmp_path,
     assert [p.name for p in dav.root.glob("*.flac")] == ["1.flac"]
 
 
+def test_many_uploads_are_paused_and_resumed_with_one_write(
+        dav, song, tmp_path, monkeypatch):
+    dav.rate = 128 * 1024
+    up, events = uploader(tmp_path, folder(dav))
+    writes = []
+    save = up.queue.save
+    try:
+        up.add_many([UploadJob(str(n), str(song), f"{n}.flac")
+                     for n in range(4)])
+        wait_for(lambda: any(j.done for j in events.of("0")))
+        with monkeypatch.context() as patch, up._wake:
+            patch.setattr(up.queue, "save",
+                          lambda: writes.append(1) or save())
+            assert up.pause_many(iter(["0", "2", "x", "3", "0"])) == \
+                [True, True, False, True, False]
+            assert len(writes) == 1
+            assert up.pause_many(["0", "x"]) == [False, False]
+            assert len(writes) == 1
+        dav.rate = 0
+        wait_for(lambda: events.of("1", DONE))
+        wait_for(lambda: up._running is None)
+        assert [(job.id, job.state) for job in up.jobs()] == \
+            [(name, PAUSED) for name in "023"]
+        writes.clear()
+        with monkeypatch.context() as patch, up._wake:
+            patch.setattr(up.queue, "save",
+                          lambda: writes.append(1) or save())
+            up.resume_many(iter(["0", "x", "3", "0"]))
+            assert len(writes) == 1
+            up.resume_many([])
+            assert len(writes) == 1
+        wait_for(lambda: events.of("0", DONE) and events.of("3", DONE))
+        assert [(job.id, job.state) for job in up.jobs()] == [("2", PAUSED)]
+    finally:
+        up.stop()
+    assert sorted(p.name for p in dav.root.glob("*.flac")) == \
+        ["0.flac", "1.flac", "3.flac"]
+
+
+def test_resume_many_clears_blocked_unless_nothing_is_asked_for(
+        dav, song, tmp_path):
+    dav.auth = basic_auth("anna", "secret")
+    send = folder(dav, "anna", "old")
+    up, events = uploader(tmp_path, send)
+    try:
+        up.add(UploadJob("1", str(song), "1.flac"))
+        wait_for(lambda: up.blocked is not None)
+        send._auth = basic_auth("anna", "secret")
+        up.resume_many([])
+        assert up.blocked.kind == AUTH
+        up.resume_many(["1"])
+        wait_for(lambda: events.of("1", DONE))
+        assert up.blocked is None
+    finally:
+        up.stop()
+
+
 def test_the_queue_survives_a_restart(dav, song, tmp_path):
     up, _ = uploader(tmp_path, folder(dav))
     up.set_allowed(False)
