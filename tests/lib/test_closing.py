@@ -14,7 +14,7 @@ import pytest
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 from phosh_toolkit import collector  # noqa: E402
 from phosh_toolkit.closing import Closer, _inside, closed, keep  # noqa: E402
@@ -571,3 +571,74 @@ def test_a_closer_keeps_the_collector_off_the_workers():
     result = subprocess.run([sys.executable, "-c", code], capture_output=True,
                             text=True, env={"PYTHONPATH": ":".join(sys.path)})
     assert result.stdout.strip() == "False", result.stderr
+
+
+# Split views and libadwaita's idle callback (#256)
+
+def turn(split):
+    """Turn the page of the collapsed `split`, for which libadwaita adds an
+    idle callback that writes into the view without a reference to it.
+    Returns the list of what happens next: "callback" (an idle source added
+    right after libadwaita's runs right after it) and "freed". The write
+    itself shows only in valgrind or as a crash later on."""
+    events = []
+    split.weak_ref(lambda: events.append("freed"))
+    split.set_show_content(not split.get_show_content())
+    GLib.idle_add(lambda: events.append("callback"),
+                  priority=GLib.PRIORITY_DEFAULT_IDLE)
+    return events
+
+
+def test_a_split_view_outlives_its_callback_when_its_window_closes():
+    Adw.init()
+    window = Window()
+    window.split.set_collapsed(True)
+    window.nav.pop()
+    wait(0.4)
+    events = turn(window.split)
+    window.close()
+    del window
+    run_until(lambda: len(events) == 2)
+    assert events == ["callback", "freed"]
+
+
+@pytest.mark.parametrize("make", [Page, Dialog])
+def test_a_split_view_outlives_its_callback_when_its_page_closes(window, make):
+    """Without animations a page leaves at once."""
+    settings = Gtk.Settings.get_default()
+    animated = settings.props.gtk_enable_animations
+    settings.props.gtk_enable_animations = False
+    try:
+        page = make()
+        split = Adw.NavigationSplitView(
+            collapsed=True, sidebar=Adw.NavigationPage(title="Sidebar"),
+            content=Adw.NavigationPage(title="Content"))
+        page.get_child().append(split)
+        if make is Page:
+            window.nav.push(page)
+            run_until(page.get_mapped)
+        else:
+            show(window, page)
+        wait(0.2)
+        events = turn(split)
+        if make is Page:
+            window.nav.pop()
+        else:
+            page.force_close()
+        del page, split
+        run_until(lambda: len(events) == 2)
+    finally:
+        settings.props.gtk_enable_animations = animated
+    assert events == ["callback", "freed"]
+
+
+def test_a_window_its_split_view_refers_to_is_collected_at_once(
+        no_automatic_runs):
+    """The view is held for its callback; the collection comes after that,
+    not collector.AGAIN later."""
+    window, threads = looping_window()
+    window.split.connect("notify::collapsed", lambda *_, w=window: w.act())
+    window.close()
+    del window
+    run_until(lambda: threads, collector.AGAIN / 2)
+    assert threads == [threading.main_thread()]

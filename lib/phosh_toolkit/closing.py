@@ -96,8 +96,9 @@ class Closer:
         window.set_content(None)
         _forget(window, inner)
         # Not left to the collector's timer as a page is: a window is
-        # large, and the timer may take 5 minutes.
-        collector.free(window)
+        # large, and the timer may take 5 minutes. After the split views:
+        # their handlers may refer to the window.
+        _hold_split_views(inner, lambda: collector.free(window))
         return GLib.SOURCE_REMOVE
 
     def replace(self, nav, pages):
@@ -177,6 +178,28 @@ class Closer:
         else:
             widget.set_child(None)
         _forget(widget, inner)
+        _hold_split_views(inner)
+
+
+def _hold_split_views(inner, then=lambda: None):
+    """Keep the split views in `inner`, which was just emptied, until
+    libadwaita is done with them, then call `then`. Turning the page of a
+    collapsed AdwNavigationSplitView adds an idle callback that writes into
+    the view without a reference to it (1.5.0 and 1.9.1): freed before, the
+    app crashes later, anywhere (#256). An idle source of the same priority
+    that is added later runs later."""
+    views = [widget for widget in inner
+             if isinstance(widget, Adw.NavigationSplitView)]
+
+    def release():
+        views.clear()
+        then()
+        return GLib.SOURCE_REMOVE
+
+    if views:
+        GLib.idle_add(release, priority=GLib.PRIORITY_DEFAULT_IDLE)
+    else:
+        then()
 
 
 def _forget(widget, inner):
