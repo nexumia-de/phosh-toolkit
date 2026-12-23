@@ -4,7 +4,7 @@ title: Place search and switchable services
 description: Place names and search from Nominatim in the shared package - the usage policy and how the modules keep it, the switch file that moves or pauses a service without a release, the search dialog, how an app uses them.
 tags: [shared-code, places, nominatim, openstreetmap, policy, services]
 resource: ../lib/phosh_toolkit/geocode.py
-generated: { by: claude-code/2.1.355, at: 2026-12-22T13:02:00Z }
+generated: { by: claude-code/2.1.355, at: 2026-12-23T05:40:00Z }
 sources:
   - id: nominatim-policy
     resource: https://operations.osmfoundation.org/policies/nominatim/
@@ -18,8 +18,8 @@ sources:
 ---
 
 Three modules, moved out of Cirro when Mirage needed the same
-(nexumia-de/mirage#20). Cirro uses its own copies until it adopts the
-toolkit tag with them.
+(nexumia-de/mirage#20). Cirro uses them instead of its own copies since
+nexumia-de/cirro#143.
 
 | Module | GTK | What |
 |---|---|---|
@@ -94,14 +94,39 @@ answer. A locale Python cannot read asks for English names. The
 dialog drops the answer, and also the failure, of a search that a
 newer one replaced.
 
+# When a search fails
+
+`SearchDialog` logs a warning to `phosh_toolkit.place_search` with the
+cause: types and numbers only, never the text of an error, which may
+contain the URL with the query.
+
+| Log line `search failed: …` | What happened | Page says |
+|---|---|---|
+| `HTTPError 503` | the server refused, with this status | search service has a problem |
+| `JSONDecodeError at 0 of 5120 characters` | an answer that is no JSON, e.g. an HTML page of a proxy; `0 of 0` is an empty one | search service has a problem |
+| `ValueError from RemoteDisconnected` | the connection was closed without an answer | search service has a problem |
+| `ValueError from IncompleteRead` | the answer was cut off | search service has a problem |
+| `URLError from gaierror -2`, `TimeoutError` | no network, no DNS, no answer in time | check the internet connection |
+| `ServiceOff` | paused by the switch file | search is paused |
+
+**No automatic retry** (decided 2026-12-23, #162). About one search in
+ten once failed in Cirro in the cloud container and worked right after,
+without a trace of the cause; 30 more searches on 2026-12-23 all worked.
+As long as no log shows a passing server error (`502`, `503`), a retry
+would only hide the cause and send a busy public server more requests;
+pressing Enter again does the same. Failures are not cached, so that
+asks the server again. Look at this again when a log names the cause.
+
 # Verified
 
 2026-12-22, cloud container: tests `test_services.py`,
 `test_geocode.py` and `test_place_search.py` with recorded answers and
 a stand-in for the network; one live search each for a landmark and for
-an address through `Geocoder` on `nominatim.openstreetmap.org`. Not
-verified: a switch on a phone, and the policy page itself, which was
-last read for Cirro on 2026-12-01.
+an address through `Geocoder` on `nominatim.openstreetmap.org`.
+2026-12-23, same place: 30 live searches 2 s apart through `Geocoder`,
+none failed. Not verified: a failure of the live server in the log, a
+switch on a phone, and the policy page itself, which was last read for
+Cirro on 2026-12-01.
 
 [^nominatim-policy]: <https://operations.osmfoundation.org/policies/nominatim/>
 [^cirro-switch]: <https://github.com/nexumia-de/cirro/blob/main/docs/decisions/service-switch.md>

@@ -1,4 +1,8 @@
 """The place search dialog with a stand-in for the geocoder."""
+import errno
+import http.client
+import json
+import logging
 import threading
 import urllib.error
 
@@ -9,7 +13,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw  # noqa: E402
 
-from phosh_toolkit.geocode import Result  # noqa: E402
+from phosh_toolkit import geocode  # noqa: E402
+from phosh_toolkit.geocode import Geocoder, Result  # noqa: E402
 from phosh_toolkit.place_search import SearchDialog  # noqa: E402
 from phosh_toolkit.services import ServiceOff  # noqa: E402
 from phosh_toolkit.testing import run_until  # noqa: E402
@@ -87,6 +92,46 @@ def test_no_results_and_errors(answer, title, text):
     assert wait(dialog) == "status"
     assert dialog.status.get_title() == title
     assert text in dialog.status.get_description()
+
+
+def not_json():
+    try:
+        json.loads("<html>Geheimort</html>")
+    except ValueError as error:
+        return error
+
+
+@pytest.mark.parametrize("error, cause", [
+    (urllib.error.HTTPError("https://x/search?q=Geheimort", 503,
+                            "Geheimort", {}, None), "HTTPError 503"),
+    (urllib.error.URLError(OSError(errno.ENETUNREACH, "Geheimort")),
+     f"URLError from OSError {errno.ENETUNREACH}"),
+    (urllib.error.URLError("Geheimort"), "URLError"),
+    (TimeoutError("Geheimort"), "TimeoutError"),
+    (ServiceOff("Geheimort"), "ServiceOff"),
+    (not_json(), "JSONDecodeError at 0 of 22 characters"),
+    # urllib names the whole URL when the address has no scheme.
+    (ValueError("unknown url type: 'x/search?q=Geheimort'"), "ValueError")])
+def test_the_log_names_the_cause_but_not_the_query(error, cause, caplog):
+    dialog = SearchDialog(Places({"Geheimort": error}))
+    search(dialog, "Geheimort")
+    assert wait(dialog) == "status"
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] \
+        == [(logging.WARNING, f"search failed: {cause}")]
+
+
+def test_the_log_tells_a_dropped_connection_from_a_bad_answer(
+        monkeypatch, caplog):
+    """Both are a ValueError of the geocoder."""
+    def dropped(*_args, **_kwargs):
+        raise http.client.RemoteDisconnected("closed without response")
+    monkeypatch.setattr(geocode.urllib.request, "urlopen", dropped)
+    monkeypatch.setattr(geocode, "MIN_INTERVAL", 0)
+    dialog = SearchDialog(Geocoder("Test/1", lambda: "https://x.example/"))
+    search(dialog, "Geheimort")
+    assert wait(dialog) == "status"
+    assert caplog.messages \
+        == ["search failed: ValueError from RemoteDisconnected"]
 
 
 def test_a_late_answer_of_an_earlier_search_is_dropped():
