@@ -34,7 +34,7 @@ repositories[^gh-milestones][^gh-projects]. Decision:
 | What a milestone is for, its exit criteria, risks | The app's `docs/roadmap.md` (goals only, no task checklists) |
 | Ideas not scheduled yet | Open issues **without a milestone** (the backlog) |
 | A decision that was made | `docs/decisions/` as before; the issue that asked for it links to it and is closed |
-| What changed | `docs/log.md` and the changelog fragments as before |
+| What changed | An entry in `docs/log.d/` ([decision](decisions/log-entries-as-files.md)) and the changelog fragments as before |
 | Everything across repositories at a glance | Optional organisation **Project** (see below) |
 
 The roadmap links each milestone's page

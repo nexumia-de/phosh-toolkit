@@ -22,15 +22,10 @@ jobs:
         run: ./setup.sh
         env:
           SETUP_PROFILE: ci
-      # .pre-commit-config.yaml: metadata, shellcheck, reuse lint; the
-      # same hooks a commit runs locally.
-      - name: Run the pre-commit hooks
-        run: pre-commit run --all-files --show-diff-on-failure
-      - name: Test the release script
-        run: |
-          scripts/apt-install.sh python3-pytest
-          python3 -m pytest -v tests --ignore=tests/lib
-          python3 scripts/release.py --root examples check
+      # The same command as before a push (docs/check-command.md):
+      # pre-commit hooks, tests of the scripts, release.py check.
+      - name: Check
+        run: scripts/check.sh validate
       # Dependabot bumps the digest; this shows the new image still runs.
       - name: The pinned external data checker reads the demo manifest
         run: |
@@ -55,16 +50,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install dependencies
-        run: |
-          scripts/apt-install.sh \
-            python3-pytest python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
-            gir1.2-soup-3.0 gir1.2-secret-1 glib-networking \
-            gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base \
-            gstreamer1.0-plugins-good gir1.2-webkit-6.0 bubblewrap \
-            gir1.2-xdp-1.0 gir1.2-xdpgtk4-1.0 openssl xvfb xauth dbus
-      - name: Run tests
-        run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -m pytest -v tests/lib
+      - name: Check
+        run: scripts/check.sh lib
 
   flatpak:
     # The reusable workflow's release job declares contents: write; a

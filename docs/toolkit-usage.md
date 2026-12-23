@@ -217,6 +217,11 @@ holding Cirro's metainfo, desktop file and fragments: both hooks pass;
 with `X-Purism-FormFactor=Workstation;` the commit is refused. Run time
 under a second after the first run.
 
+# 3f. The check command
+
+Copy `examples/check.sh` to `scripts/check.sh` and call it from the test
+job: [one check command](check-command.md).
+
 # 3d. Shared Flatpak modules
 
 Manifest modules that two apps need live in `flatpak/`

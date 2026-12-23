@@ -31,7 +31,7 @@ release that was already running, and it contradicted
 1. **Plain tags** `v<major>.<minor>.<patch>` on `main`, made with the
    manual workflow *Tag release*. No changelog fragments or release pull
    request for the toolkit: its users are the apps' agents, who read
-   `docs/log.md`.
+   `docs/log.d/` (until 2026-12 `docs/log.md`).
 2. **Apps pin** all reusable workflows to the commit of a tag,
    `@<sha> # v0.7.0`; Dependabot's `github-actions` updates propose the
    next tag.
