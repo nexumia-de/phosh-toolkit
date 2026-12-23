@@ -204,12 +204,13 @@ class Client:
         elif body is not None:
             msg.set_request_body_from_bytes(content_type,
                                             GLib.Bytes.new(body))
-        # Without a certificate libsoup fails the handshake with
+        # Without a certificate the handshake fails with
         # CERTIFICATE_REQUIRED when the server asks for one, which the
         # connection form turns into "choose your client certificate".
         certificate = self._certificate_for(redirects.host(url), asked)
         if certificate is not None:
             msg.set_tls_client_certificate(certificate)
+        msg.connect("network-event", _before_handshake, certificate)
         key = origin(url)
         cookie = self.cookies.get(key)
         if cookie:
@@ -310,6 +311,21 @@ class Client:
             headers = redirects.carried_headers(headers, url, next_url)
             method, url, body = next_method, next_url, None
         raise HttpError(NETWORK, "Too many redirects")
+
+
+def _before_handshake(_msg, event, connection, certificate):
+    """Give a new TLS connection its client certificate, or None, before
+    the server can ask for it.
+
+    Otherwise GnuTLS's handshake thread asks libsoup through a
+    Gio.TlsInteraction, which answers on the application's main context:
+    the request waits for the main loop, and while no main loop runs, that
+    thread runs the app's timers and redraws itself, which crashes or
+    hangs GTK (nexumia-de/vestigia#94)."""
+    if event == Gio.SocketClientEvent.TLS_HANDSHAKING:
+        if certificate is not None:
+            connection.set_certificate(certificate)
+        connection.set_interaction(None)
 
 
 def _wants_json(headers):
