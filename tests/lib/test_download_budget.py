@@ -3,6 +3,7 @@ import threading
 
 import pytest
 
+from phosh_toolkit import download_budget
 from phosh_toolkit.download_budget import Budget
 from phosh_toolkit.download_storage import used
 
@@ -264,3 +265,20 @@ def test_a_count_that_fails_lets_the_others_go_on(tmp_path):
     worker.start()
     worker.join(5)
     assert not worker.is_alive()
+
+
+def test_a_chunk_written_while_the_parts_are_read_is_not_missed(
+        tmp_path, monkeypatch):
+    # a grows after every reading of its part. It will have 400 bytes in
+    # the end, so that is what it takes, however far it is.
+    a = tmp_path / ".a.part"
+    budget = Budget(lambda: used(tmp_path))
+    assert budget.claim("a", a, 400, 400, FREE, 1000, 0) == 0
+    read = download_budget._size
+
+    def grow_after(path):
+        size = read(path)
+        a.write_bytes(b"x" * min(size + 50, 400))
+        return size
+    monkeypatch.setattr(download_budget, "_size", grow_after)
+    assert budget.room("b", FREE, 1000, 0) == 600

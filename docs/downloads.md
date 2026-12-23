@@ -210,8 +210,9 @@ are `failed` at once. Being stopped from outside (network condition,
   the count but whose job is released after it counts once. What a part
   grows during a count is counted twice, never missed; where only that
   would refuse a job, at its start or at a chunk, it is counted again (up
-  to 3 times) while the other jobs wait before their next chunk
-  (nexumia-de/phosh-toolkit#239). The reserve
+  to 3 times) while the other jobs wait before their next chunk. Each
+  check reads a part's size once, so a chunk written meanwhile is not
+  missed (nexumia-de/phosh-toolkit#239). The reserve
   is checked against the disk before every chunk. During a file its part counts as it is on
   disk, not the job's `done` (the last attempt's count, whose part may
   be gone); a part that a restart

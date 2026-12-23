@@ -50,7 +50,7 @@ class Budget:
             self._count()
             self._settle(key, missing)
             with self._lock:
-                short = missing(self._estimate() + self._pending(key))
+                short = missing(self._taken(key))
                 if not short:
                     self._claims[key] = _Claim(part, total, _size(part))
                 return short
@@ -77,7 +77,7 @@ class Budget:
             with self._counting:
                 self._settle(key, refused)
         with self._lock:
-            return storage.room(self._estimate() + self._pending(key),
+            return storage.room(self._taken(key),
                                 free, limit, reserve)
 
     def _count(self):
@@ -129,7 +129,7 @@ class Budget:
         """`refused(used)`: is the job refused with so many bytes used?
         True if it is, but not without what may be counted twice."""
         with self._lock:
-            used = self._estimate() + self._pending(key)
+            used = self._taken(key)
             return bool(self._twice and refused(used)
                         and not refused(used - self._twice))
 
@@ -143,15 +143,17 @@ class Budget:
                     published = 0       # the last count saw the file
                 self._base += _size(claim.part) - claim.seen + published
 
-    def _estimate(self):
-        return self._base + sum(_size(c.part) - c.seen
-                                for c in self._claims.values())
-
-    def _pending(self, key):
-        """Bytes the other running jobs still expect to write."""
-        return sum(max(c.total - _size(c.part), 0)
-                   for k, c in self._claims.items()
-                   if k != key and c.total is not None)
+    def _taken(self, key):
+        """Bytes used, plus what the running jobs other than `key` still
+        expect to write. Each part is read once: a chunk written between
+        two readings would be in neither sum."""
+        taken = self._base
+        for k, claim in self._claims.items():
+            size = _size(claim.part)
+            taken += size - claim.seen
+            if k != key and claim.total is not None:
+                taken += max(claim.total - size, 0)
+        return taken
 
 
 class _Claim:
