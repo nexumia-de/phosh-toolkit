@@ -43,7 +43,7 @@ class Closer:
         """From now on free the closed dialogs of `window` and the pages
         popped off `nav`, if the window has a navigation view."""
         if nav is not None:
-            nav.connect("popped", lambda nav, page: self.when_out(page))
+            nav.connect("popped", self._popped)
         dialogs = window.get_dialogs()
 
         def changed(dialogs, position, removed, added):
@@ -56,9 +56,19 @@ class Closer:
         """nav.replace(), which pops nothing, then free the pages that
         were on it and are not in `pages`."""
         old = [page for page in nav.get_navigation_stack() if page not in pages]
+        taken = _take_focus(nav, old)
         nav.replace(pages)
+        if taken and _give_focus(nav):
+            nav.add_tick_callback(_give_focus)
         for page in old:
             self.when_out(page)
+
+    def _popped(self, nav, page):
+        # libadwaita has moved the focus already, unless nothing on the
+        # page below takes it.
+        if _take_focus(nav, [page]) and _give_focus(nav):
+            nav.add_tick_callback(_give_focus)
+        self.when_out(page)
 
     def when_out(self, widget, *_):
         """Free `widget`, which is closing, once it has no parent: it is
@@ -121,6 +131,34 @@ class Closer:
                 value if isinstance(value, (list, tuple)) else (value,)
             if any(isinstance(part, Gtk.Widget) and part in inner for part in parts):
                 delattr(widget, name)
+
+
+def _take_focus(nav, pages):
+    """Whether the keyboard focus was in one of `pages`, which leave
+    `nav`; then nothing has it any more. GTK 4.14 with libadwaita 1.5 keeps
+    a page for good that leaves with the focus in its back button (#232)."""
+    root = nav.get_root()
+    focus = root.get_focus() if root is not None else None
+    if focus is None or not any(focus is page or focus.is_ancestor(page)
+                                for page in pages):
+        return False
+    root.set_focus(None)
+    return True
+
+
+def _give_focus(nav, *_):
+    """The focus to the visible page of `nav`, where GTK would have moved
+    it, unless the app has set it meanwhile. Not through `nav`: it would
+    try the page that slides out too. Not before the page has its size:
+    GTK goes by the position of the widgets, and without one a text field
+    comes before the back button and opens the on-screen keyboard."""
+    page, root = nav.get_visible_page(), nav.get_root()
+    if page is None or root is None or root.get_focus() is not None:
+        return GLib.SOURCE_REMOVE
+    if page.get_width() == 0:
+        return GLib.SOURCE_CONTINUE
+    page.child_focus(Gtk.DirectionType.TAB_FORWARD)
+    return GLib.SOURCE_REMOVE
 
 
 def _inside(widget):
