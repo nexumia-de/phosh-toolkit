@@ -1,0 +1,244 @@
+"""closing.Closer empties closed pages and dialogs, so that nothing holds
+them any more (#200). The pages here hold themselves the usual way: a
+button in them calls one of their methods. Needs a display. What this does
+not show: the late answers of a real app, and the memory of a phone."""
+import gc
+import time
+import weakref
+
+import gi
+import pytest
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gtk  # noqa: E402
+
+from phosh_toolkit.closing import Closer, closed, keep  # noqa: E402
+from phosh_toolkit.testing import run_until  # noqa: E402
+
+
+def held(widget):
+    """Content for `widget` with a button that keeps `widget` alive."""
+    widget.button = Gtk.Button(label="Save")
+    widget.button.connect("clicked", widget.on_clicked)
+    widget.rows = {"save": widget.button}
+    box = Gtk.Box()
+    box.append(widget.button)
+    return box
+
+
+class Page(Adw.NavigationPage):
+    def __init__(self):
+        super().__init__(title="Page")
+        self.set_child(held(self))
+
+    def on_clicked(self, *_):
+        pass
+
+
+class Dialog(Adw.Dialog):
+    def __init__(self):
+        super().__init__(title="Dialog")
+        self.set_child(held(self))
+
+    def on_clicked(self, *_):
+        pass
+
+
+class Preferences(Adw.PreferencesDialog):
+    waiting = False
+
+    def __init__(self):
+        super().__init__()
+        group = Adw.PreferencesGroup()
+        group.add(held(self))
+        page = Adw.PreferencesPage()
+        page.add(group)
+        self.add(page)
+
+    def on_clicked(self, *_):
+        pass
+
+
+class Alert(Adw.AlertDialog):
+    def __init__(self):
+        super().__init__(heading="Alert")
+        self.add_response("cancel", "Cancel")
+        self.set_extra_child(held(self))
+
+    def on_clicked(self, *_):
+        pass
+
+
+@pytest.fixture
+def window():
+    Adw.init()
+    win = Adw.ApplicationWindow(default_width=360, default_height=720)
+    win.nav = Adw.NavigationView()
+    win.root = Adw.NavigationPage(title="Root", child=Gtk.Label())
+    win.nav.add(win.root)
+    win.set_content(win.nav)
+    win.closer = Closer(__name__)
+    win.closer.follow(win, win.nav)
+    win.present()
+    run_until(lambda: win.nav.get_height() > 0)
+    yield win
+    win.destroy()
+
+
+def wait(seconds):
+    end = time.monotonic() + seconds
+    run_until(lambda: time.monotonic() > end)
+
+
+def is_freed(ref, seconds=3):
+    def gone():
+        gc.collect()
+        return ref() is None
+    try:
+        run_until(gone, seconds)
+    except TimeoutError:
+        return False
+    return True
+
+
+def pop(window, page):
+    window.nav.pop()
+    run_until(lambda: page.get_parent() is None)
+
+
+def show(window, dialog):
+    dialog.present(window)
+    run_until(lambda: dialog.get_height() > 0)
+
+
+def close(dialog):
+    # libadwaita 1.5 forgets a close() that comes while the dialog opens.
+    run_until(lambda: (dialog.force_close(), dialog.get_parent() is None)[1])
+
+
+def test_a_page_nobody_empties_stays(window):
+    """Without a closer the page stays: if this fails, the tests below
+    show nothing."""
+    nav = Adw.NavigationView()
+    nav.add(Adw.NavigationPage(title="Root", child=Gtk.Label()))
+    window.set_content(nav)
+    page = Page()
+    nav.push(page)
+    ref = weakref.ref(page)
+    nav.pop()
+    run_until(lambda: page.get_parent() is None)
+    del page
+    assert not is_freed(ref, 0.5)
+
+
+def test_a_popped_page_is_freed(window):
+    page = Page()
+    window.nav.push(page)
+    ref = weakref.ref(page)
+    window.nav.pop()
+    # It slides out with its content.
+    assert page.get_parent() is not None and page.get_child() is not None
+    assert not closed(page)
+    run_until(lambda: closed(page))
+    assert page.get_parent() is None and page.get_child() is None
+    # Its attributes held the button too.
+    assert not hasattr(page, "button") and not hasattr(page, "rows")
+    del page
+    assert is_freed(ref)
+
+
+def test_all_pages_popped_at_once_are_freed(window):
+    refs = []
+    for _ in range(3):
+        page = Page()
+        window.nav.push(page)
+        refs.append(weakref.ref(page))
+    del page
+    window.nav.pop_to_page(window.root)
+    assert all(is_freed(ref) for ref in refs)
+
+
+def test_replaced_pages_are_freed_but_not_those_that_remain(window):
+    stays, goes = Page(), Page()
+    window.nav.push(stays)
+    window.nav.push(goes)
+    ref = weakref.ref(goes)
+    del goes
+    window.closer.replace(window.nav, [window.root, stays])
+    assert is_freed(ref)
+    assert not closed(stays) and stays.get_child() is not None
+
+
+@pytest.mark.parametrize("make", [Dialog, Preferences, Alert])
+def test_a_closed_dialog_is_freed(window, make):
+    dialog = make()
+    show(window, dialog)
+    ref = weakref.ref(dialog)
+    close(dialog)
+    del dialog
+    assert is_freed(ref)
+
+
+def test_a_window_without_a_navigation_view_can_be_followed():
+    Adw.init()
+    window = Adw.ApplicationWindow(content=Gtk.Label())
+    Closer(__name__).follow(window)
+    window.present()
+    dialog = Dialog()
+    show(window, dialog)
+    ref = weakref.ref(dialog)
+    close(dialog)
+    del dialog
+    assert is_freed(ref)
+    window.destroy()
+
+
+def test_a_subpage_of_preferences_is_freed(window):
+    dialog, page = Preferences(), Page()
+    show(window, dialog)
+    dialog.push_subpage(page)
+    refs = [weakref.ref(dialog), weakref.ref(page)]
+    close(dialog)
+    del dialog, page
+    assert all(is_freed(ref) for ref in refs)
+
+
+def test_a_page_shown_again_at_once_keeps_its_content(window):
+    page = Page()
+    window.nav.push(page)
+    pop(window, page)
+    window.nav.push(page)
+    wait(0.3)
+    assert not closed(page) and page.get_child() is not None
+
+
+def test_a_kept_page_can_be_shown_again_later(window):
+    page = keep(Page())
+    for _ in range(2):
+        window.nav.push(page)
+        pop(window, page)
+        wait(0.2)
+        assert not closed(page) and page.get_child() is not None
+
+
+def test_a_page_of_another_package_is_left_alone(window):
+    window.closer.package = "test_clos"     # a prefix, not a package of it
+    page = Page()
+    window.nav.push(page)
+    pop(window, page)
+    wait(0.2)
+    assert not closed(page) and page.get_child() is not None
+
+
+def test_a_waiting_dialog_keeps_its_fields_until_the_answer(window):
+    dialog = Preferences()
+    show(window, dialog)
+    dialog.waiting = True
+    ref = weakref.ref(dialog)
+    close(dialog)
+    wait(0.7)       # longer than closing.AGAIN
+    assert not closed(dialog) and dialog.button.get_label() == "Save"
+    dialog.waiting = False
+    del dialog
+    assert is_freed(ref)

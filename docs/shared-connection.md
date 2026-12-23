@@ -57,6 +57,9 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 for Ephyra (nexumia-de/ephyra#145).
 FP6 Settings has no releases, so no notes to show.
 
+`closing` (#200) is not used yet: every GTK app has an issue to adopt it
+([closed pages](closed-pages.md#measured)).
+
 A change to a module is adopted in every app listed for it, in the same
 task (`AGENTS.md`, "Shared code"). Keep this table current.
 
@@ -84,6 +87,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed), except a temporary file changed in the last 10 minutes, which a fetch may be writing; files are written to a temporary name and renamed, and a cached file that does not decode is deleted and fetched once more, so a write cut short never hides an image for good |
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
 | `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `weakly(method)`, the handler for a widget inside the object whose method it calls ([closed pages](#closed-pages-weakly)); `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
+| `closing` | yes | `Closer(package)`: `follow(window, nav)` empties the app's closed pages and dialogs so that they are freed, `replace(nav, pages)`; `closed(page)` for late answers, `keep(page)` for a page shown again ([closed pages](closed-pages.md)) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
 | `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account)`; `add_to(group)`. For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
 | `connection_form` | yes | `ConnectionForm`: server address, client certificate (through `certificate_rows`), home Wi-Fi groups |
@@ -120,6 +124,8 @@ its object lives.
   `FolderGroup`'s "changed") is the app's to connect weakly.
 - `run_dispose()` on the parts of a closed page is no way out: it crashed
   or hung GTK 4.14 (nexumia-de/nauta#180).
+- An app's own pages and dialogs are emptied by `closing.Closer`:
+  [closed pages](closed-pages.md).
 
 `tests/lib/test_closed_widgets.py` shows each of them in a window, takes
 it out and checks that it is gone (GTK 4.14.5, libadwaita 1.5.0); a new

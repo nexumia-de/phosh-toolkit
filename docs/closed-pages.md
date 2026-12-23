@@ -1,0 +1,109 @@
+---
+type: Concept
+title: Closed pages are freed
+description: Why an app's closed pages and dialogs stay in memory for good, how phosh_toolkit.closing frees them, what an app has to observe, and what was measured in each app.
+tags: [shared-code, memory, navigation, gtk, pygobject]
+resource: ../lib/phosh_toolkit/closing.py
+generated: { by: claude-code/2.1.332, at: 2026-12-23T14:20:00Z }
+sources:
+  - id: nauta-180
+    resource: https://github.com/nexumia-de/nauta/issues/180
+    title: Nauta, closed pages are never freed
+  - id: toolkit-200
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/200
+    title: phosh-toolkit, check the other apps and share Nauta's helper
+---
+
+# Why they stay
+
+A button's handler that refers to its page (`self._on_save`, a lambda
+with `self`) keeps the page alive: page → its content → button → handler
+→ page. Python's cycle collector follows a widget's handlers only while
+nobody but Python holds the widget, and the button's parent holds it
+too.[^nauta-180] Every app connects handlers this way, so nearly every
+page and dialog stayed until the app quit ([measured](#measured)).
+
+# How an app frees them
+
+```python
+closer = closing.Closer("nauta")        # the app's Python package
+closer.follow(window, window.nav)       # once, when the window is built
+```
+
+`follow()` watches the navigation view's `popped` and the window's
+dialogs (a window without a navigation view: `follow(window)`). Once a
+page has no parent any more (it is drawn while it slides out), it loses
+its content and its attributes that are widgets in it; GTK then frees the
+content with its handlers. `nav.replace()` pops nothing: use
+`closer.replace(nav, pages)`.
+
+Only classes of the app's package and plain `Adw.Dialog` and
+`Adw.AlertDialog` are emptied, not the toolkit's own pages.
+
+# What the app has to observe
+
+- **Late answers.** A worker's result (`tasks.run`), a timer or an idle
+  callback asks `closing.closed(self)` before it touches the page: its
+  widgets are gone, `self.list` raises `AttributeError`.
+- **Pages shown again.** A page or dialog that the app holds and opens
+  again (Taberna's filter page) would come back empty: wrap it in
+  `closing.keep(page)`.
+- **An answer that still reads the fields** (saving a form): the page has
+  a property `waiting` that is true until the answer came; it is emptied
+  after that.
+- **Widgets inside the page** that hold themselves, because their own
+  children call them (a row, a preferences group, a menu), also hold the
+  page if they refer to it. They connect with `widgets.weakly()`
+  ([toolkit widgets](shared-connection.md#closed-pages-weakly)). The same
+  goes for the actions of a `Gio.SimpleActionGroup` the page inserts.
+- **Objects that outlive the page** (settings, the player) must not keep
+  its handlers: disconnect them when it is closed.
+- **A test** as in Nauta's `tests/test_closed_pages_ui.py`: open and close
+  each page, then no `weakref` to it is left.
+
+# Measured
+
+On 2026-12-23, Ubuntu 24.04, GTK 4.14.5, libadwaita 1.5.0, Xvfb, demo
+data: each page opened and closed 8 to 10 times, a weak reference to
+each, `gc.collect()`.[^toolkit-200] "Stay" means that every one of them
+stayed. In the last column the app's code was unchanged, except that the
+probe called `Closer(…).follow()`.
+
+| App | Stay | Freed without help | Still stay with `Closer` |
+|---|---|---|---|
+| Ephyra | detail pages (film, series, season, album), search, preferences | shelf | preferences |
+| Vestigia | statistics, preferences | – | preferences |
+| Pensum | task, planner, notes, search, preferences | archive | planner |
+| Pulsus | metric, preferences | workout | – |
+| Mirage | tracks, host setup, preferences | places | – |
+| Taberna | place | – | place |
+| Reperio | account, preferences | – | preferences |
+| Cirro | warnings, preferences | – | – |
+| FP6 Settings | push server dialog | preferences | – |
+
+What still stays has a widget or action inside that holds itself, by the
+code: Pensum's planner its action group's `activate`, Taberna's place
+page its `LinkMenu` (confirmed with `gc.get_referrers`), the three
+preferences a group or page of the app (not traced one by one).
+
+Memory of Ephyra's process from the 5th to the 30th time the page of a
+series was opened and closed, one run each: 295 → 319 MB before,
+301 → 310 MB with `Closer`.
+
+Not measured: pages not named here (Ephyra's player, Pensum's journey
+pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
+runtime. Taberna's page was opened in a bare window, because its main
+page needs libadwaita 1.6.
+
+# Findings
+
+- **No `run_dispose()`** on the parts of a closed page: it crashed in
+  PyGObject or looped for ever in `gtk_widget_unparent()`, GTK
+  4.14.5.[^nauta-180]
+- libadwaita 1.5.0 forgets `Adw.Dialog.close()` while the dialog still
+  opens; tests repeat it.
+- A popover menu whose row goes first crashes GTK: Nauta opens menus
+  through its `actions.popup()`.[^nauta-180]
+
+[^nauta-180]: Nauta's `docs/closed-pages.md` and nexumia-de/nauta#188.
+[^toolkit-200]: nexumia-de/phosh-toolkit#200.
