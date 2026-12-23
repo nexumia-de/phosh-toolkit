@@ -15,6 +15,8 @@ result, an idle callback) asks closed(page) before it touches them. Moved
 here from Nauta."""
 from gi.repository import Adw, Gio, GLib, Gtk
 
+from phosh_toolkit import collector
+
 # Milliseconds between two looks at a page that waits for an answer.
 AGAIN = 500
 
@@ -39,6 +41,9 @@ class Closer:
 
     def __init__(self, package):
         self.package = package
+        # An emptied page that refers to itself is left to the cycle
+        # collector, which must not run on a worker (#253).
+        collector.install()
 
     def follow(self, window, nav=None):
         """From now on free the closed dialogs of `window` and the pages
@@ -90,6 +95,9 @@ class Closer:
                 window.remove_action(name)
         window.set_content(None)
         _forget(window, inner)
+        # Not left to the collector's timer as a page is: a window is
+        # large, and the timer may take 5 minutes.
+        collector.free(window)
         return GLib.SOURCE_REMOVE
 
     def replace(self, nav, pages):

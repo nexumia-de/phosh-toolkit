@@ -4,7 +4,7 @@ title: Closed pages are freed
 description: Why an app's closed pages, dialogs and windows stay in memory for good, how phosh_toolkit.closing frees them, what an app has to observe, and what was measured in each app.
 tags: [shared-code, memory, navigation, gtk, pygobject]
 resource: ../lib/phosh_toolkit/closing.py
-generated: { by: claude-code/2.1.332, at: 2026-12-23T18:35:00Z }
+generated: { by: claude-code/2.1.332, at: 2026-12-23T21:20:00Z }
 sources:
   - id: reperio-113
     resource: https://github.com/nexumia-de/reperio/issues/113
@@ -18,6 +18,9 @@ sources:
   - id: toolkit-232
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/232
     title: phosh-toolkit, a page replaced with the focus in it stays
+  - id: toolkit-253
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/253
+    title: phosh-toolkit, closed windows can be destroyed on a worker thread
 ---
 
 # Why they stay
@@ -64,12 +67,33 @@ attributes that are widgets in it. Hiding a window changes nothing. A
 page with `waiting` keeps its fields until the answer came, also in a
 split view.
 
+What is left of the window are often Python objects that refer to each
+other (a helper that knows its window), which only Python's cycle collector
+frees. In Cirro a worker that ran it destroyed the closed windows on its
+own thread, where GTK must not be used.[^toolkit-253] So `free_window()` runs
+it on the main loop right after the window is emptied, and again every 5 s,
+12 times at most, while something still holds the window, such as a worker
+whose request has not ended (`collector.free()`). An app needs no
+`gc.collect()` of its own for this, and must not call it on a worker.
+
 It is a call of its own, not a part of `follow()`: the window's late
 answers must ask `closing.closed(self)` first, and an app whose process
 ends with its window needs none of it. What outlives the window (a store,
 a player, a timer) must let go of its handlers in `unrealize`, **not in
 `destroy`**: GTK 4 emits `destroy` only when nothing holds the window any
 more, so it never came for a window that stays (GTK 4.14.5).
+
+# Collected on the main loop only
+
+A page or dialog is mostly gone as soon as it is emptied, without the
+collector. One that refers to itself (a handler on its own signal) stays
+until the collector runs: tried with a page, one with a header bar, a
+dialog, preferences and an alert, `gc.disable()`, versions as
+[below](#measured).[^toolkit-253] A `Closer` therefore turns off Python's
+automatic runs, which can come on a worker, and leaves them to the timer of
+[`collector`](shared-connection.md#modules), at the latest after 5 minutes
+of use. Pages are not collected at once like windows: a run looks at every
+object of the app and would hold up the way back to the page below.
 
 # What the app has to observe
 
@@ -212,3 +236,4 @@ probe:[^reperio-113]
 [^nauta-180]: Nauta's `docs/closed-pages.md` and nexumia-de/nauta#188.
 [^toolkit-200]: nexumia-de/phosh-toolkit#200.
 [^toolkit-232]: nexumia-de/phosh-toolkit#232 and nexumia-de/reperio#114.
+[^toolkit-253]: nexumia-de/phosh-toolkit#253, measured in nexumia-de/cirro#175.

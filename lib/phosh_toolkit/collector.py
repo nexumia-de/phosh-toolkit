@@ -7,8 +7,9 @@ only be freed on the main thread: the process crashes with a segmentation
 fault in GTK (nexumia-de/nauta#153). So the automatic runs are turned off
 and a timer on the main loop collects instead.
 
-tasks.py installs this; an app whose threads do not come from tasks.py
-calls install() itself. No GTK."""
+tasks.py and closing.Closer install this; an app with other threads and
+neither of them calls install() itself. free() does not wait for the timer.
+No GTK."""
 import gc
 
 from gi.repository import GLib
@@ -25,6 +26,10 @@ FULL = 70_000
 # came and went between two looks does not show, and a page that was open
 # for a while before it was closed is freed only by a look at all.
 LOOKS = 60
+# free(): seconds between two runs, and how many: a worker may hold the
+# object until its request ends.
+AGAIN = 5
+TRIES = 12
 
 _installed = False
 _since_full = 0     # allocations
@@ -66,3 +71,26 @@ def _tick():
     elif allocated > YOUNG:
         gc.collect(1)
     return GLib.SOURCE_CONTINUE
+
+
+def free(target):
+    """Collect `target`, a GObject that is done with (a closed window), now
+    on the main loop, and again while something still holds it; after TRIES
+    runs it is left to the timer. For something large and rare: each run
+    looks at all objects."""
+    alive = target.weak_ref()
+    left = TRIES
+
+    def again():
+        nonlocal left
+        gc.collect()
+        left -= 1
+        return left > 0 and alive() is not None
+
+    def first():
+        if again():
+            GLib.timeout_add_seconds(AGAIN, again)
+        return GLib.SOURCE_REMOVE
+
+    # Not at once: the caller still refers to it.
+    GLib.idle_add(first, priority=GLib.PRIORITY_DEFAULT)
