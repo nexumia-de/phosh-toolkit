@@ -3,7 +3,7 @@ type: Playbook
 title: One check command per repository
 description: scripts/check.sh runs the test and lint steps of a repository's CI; the CI job calls the same script, and an app's script fetches the phosh-toolkit commit its manifest pins.
 tags: [ci, testing, agents, toolkit]
-generated: { by: claude-code/2.1.318, at: 2026-12-23T00:30:00Z }
+generated: { by: claude-code/2.1.318, at: 2026-12-23T07:45:00Z }
 sources:
   - id: issue161
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/161
@@ -11,6 +11,9 @@ sources:
   - id: issue171
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/171
     title: "examples/check.sh: two runs side by side fail at git init"
+  - id: issue178
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/178
+    title: "examples/check.sh: dbus-run-session with the real XDG_RUNTIME_DIR can unmount the document portal"
 ---
 
 # Why
@@ -60,11 +63,12 @@ The script reads URL and commit from the manifest's `phosh-toolkit`
 module, fetches that commit into `.phosh-toolkit/` and discards changes
 made there. It drops an inherited `GIT_DIR` first: Git sets it for hooks
 in a linked worktree, and it would turn these commands on the app's own
-repository. Installing packages and validating metadata are the pinned
-toolkit's `scripts/apt-install.sh` and `scripts/precheck.sh`; the fetch
-cannot be shared, because nothing of the toolkit is there before it. An
-app with the toolkit as a submodule runs `git submodule update --init`
-in place of the fetch.
+repository. Installing packages, validating metadata and the session for
+the tests are the pinned toolkit's `scripts/apt-install.sh`,
+`scripts/precheck.sh` and `scripts/test-session.sh` (in the tag after
+v0.19.0); the fetch cannot be shared, because nothing of the toolkit is
+there before it. An app with the toolkit as a submodule runs
+`git submodule update --init` in place of the fetch.
 
 The script takes Python from Debian's own setting
 (`/usr/share/python3/debian_defaults`): PyGObject is built for that
@@ -80,10 +84,43 @@ there. The runs must pin the same commit. They also need a pinned
 toolkit whose `apt-install.sh` skips installed packages (the tag after
 v0.17.0); before, they meet at apt's lock.
 
-Tests: `tests/test_app_check.py` runs the template against a stand-in
-for the toolkit's repository, `tests/test_apt_install.py` the installer
-with a stand-in for apt. Pulsus is the first app
+# The session of the tests
+
+[`scripts/test-session.sh`](../scripts/test-session.sh) runs a command
+with its own session bus, a virtual display and an empty private
+`XDG_RUNTIME_DIR`, so the check can also run inside a real desktop or
+Phosh session. Do not call `dbus-run-session` alone there: it keeps the
+real runtime directory, and a document portal started on the new bus
+then works on the user's own mount `/run/user/<uid>/doc`. On the owner's
+phone that unmounted it and Flatpak apps stopped starting (2026-12-10,
+fp6-settings' `AGENTS.md`) [^issue178].
+
+Tried on 2026-12-23 with xdg-desktop-portal 1.18.4 (Ubuntu 24.04), a
+portal running in an outer session and a second one started inside:
+
+| Second session | As root | As a normal user |
+| --- | --- | --- |
+| real runtime directory | mounts over the first portal until it ends | fails to mount |
+| `test-session.sh` | own mount, the first untouched | own mount, the first untouched |
+
+The unmounting itself did not happen with this version, and nothing was
+tried on the phone.
+
+The private directory is removed with `rm --one-file-system`. A portal
+in the new session shares the user's document list, and deleting a file
+through its mount deletes the original (tried with a file made for it),
+so the removal must never enter a mount that is still there. The portal
+unmounts a moment after its bus ended; the script tries again for two
+seconds and otherwise leaves the folder and says so.
+
+# Tests
+
+`tests/test_app_check.py` runs the template against a stand-in for the
+toolkit's repository, `tests/test_apt_install.py` the installer with a
+stand-in for apt, `tests/test_test_session.py` the session with stand-ins for bus, display and mount; the mount test skips itself where
+user namespaces are forbidden. Pulsus is the first app
 (nexumia-de/pulsus); the others have an issue each, listed on issue 161.
 
 [^issue161]: One check command per repository that runs exactly what CI's test job runs
 [^issue171]: examples/check.sh: two runs side by side fail at git init
+[^issue178]: examples/check.sh: dbus-run-session with the real XDG_RUNTIME_DIR can unmount the document portal
