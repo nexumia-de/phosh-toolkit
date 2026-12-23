@@ -68,7 +68,10 @@ Only classes of the app's package and plain `Adw.Dialog` and
 - **Objects that outlive the page** (settings, the player) must not keep
   its handlers: disconnect them when it is closed.
 - **A test** as in Nauta's `tests/test_closed_pages_ui.py`: open and close
-  each page, then no `weakref` to it is left.
+  each page, then nothing of it is left. Watch the widget with
+  `page.weak_ref()`, not with Python's `weakref.ref(page)`: with PyGObject
+  3.56 the Python object goes while the widget is still shown, so a dead
+  `weakref` proves nothing (nexumia-de/taberna#125).
 
 # Measured
 
@@ -98,6 +101,10 @@ preferences a group or page of the app (not traced one by one).
 Memory of Ephyra's process from the 5th to the 30th time the page of a
 series was opened and closed, one run each: 295 → 319 MB before,
 301 → 310 MB with `Closer`.
+
+In Mirage's own test its places page with one saved place stayed too, as
+did its coordinate, place and route dialogs; with `Closer` all are freed
+(nexumia-de/mirage#77).
 
 Not measured: pages not named here (Ephyra's player, Pensum's journey
 pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
