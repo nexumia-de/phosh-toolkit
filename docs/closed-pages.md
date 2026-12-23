@@ -106,6 +106,10 @@ In Mirage's own test its places page with one saved place stayed too, as
 did its coordinate, place and route dialogs; with `Closer` all are freed
 (nexumia-de/mirage#77).
 
+FP6 Settings' Trust Network dialog stayed too. `Closer` frees it, except
+the last one opened, which its group held in an attribute: the group now
+lets go of it when it closes (nexumia-de/fp6-settings#26).
+
 Not measured: pages not named here (Ephyra's player, Pensum's journey
 pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
 runtime. Taberna's page was opened in a bare window, because its main
