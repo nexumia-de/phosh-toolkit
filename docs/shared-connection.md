@@ -52,8 +52,8 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 | [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/vestigia#93 on; `certificate_rows` instead of its own copy once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#88) |
 | [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on; `keyring` in `fmd/keys.py` (the account's two keys), from nexumia-de/reperio#27 on; `settings`, `style` (preferences), `tasks`, `widgets`, `location` (the `locate` command), `feedback` and `release_notes` from nexumia-de/reperio#15 on |
 
-`whats_new` (#196) is not adopted yet; it comes with the first toolkit tag
-that contains it (#198): nexumia-de/ephyra#145, nexumia-de/nauta#187,
+`whats_new` (#196, in the toolkit from `v0.21.0` on) is not listed yet
+for these apps: nexumia-de/ephyra#145, nexumia-de/nauta#187,
 nexumia-de/pulsus#76, nexumia-de/cirro#169, nexumia-de/mirage#75,
 nexumia-de/taberna#123, nexumia-de/reperio#110,
 nexumia-de/pensum#174. FP6 Settings has no releases, so no notes to show.
