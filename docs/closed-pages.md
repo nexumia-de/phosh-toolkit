@@ -97,6 +97,9 @@ Memory of Ephyra's process from the 5th to the 30th time the page of a
 series was opened and closed, one run each: 295 → 319 MB before,
 301 → 310 MB with `Closer`.
 
+FP6 Settings' Trust Network dialog stayed too, and is freed with `Closer`
+(nexumia-de/fp6-settings#26).
+
 Not measured: pages not named here (Ephyra's player, Pensum's journey
 pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
 runtime. Taberna's page was opened in a bare window, because its main
