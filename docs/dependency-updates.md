@@ -28,7 +28,7 @@ and an update is one reviewable change. Why:
 
 | Pinned thing | Tool | Result |
 |---|---|---|
-| Flatpak module sources (tarballs, wheels, files) | flatpak-external-data-checker in the reusable [update-check workflow](../.github/workflows/update-check.yml), weekly | one pull request with new URLs and checksums |
+| Flatpak module sources (tarballs, wheels, files) | flatpak-external-data-checker in the reusable [update-check workflow](../.github/workflows/update-check.yml), weekly | one pull request with new URLs and checksums, or an issue that asks for it ([when](#without-the-permission-to-open-pull-requests)) |
 | The toolkit's shared modules (`flatpak/`, [inventory](dependencies.md)) | the same checker, run here by `.github/workflows/updates.yml` on the demo manifest that includes them | one pull request in phosh-toolkit; apps get the versions with the next toolkit tag |
 | `runtime-version` (GNOME runtime) | same workflow, job `runtime` | an issue "GNOME runtime N is available" |
 | GitHub Actions, pinned to the commit of an exact release (`actions/checkout@3d3c42e… # v7.0.1`) | Dependabot, `.github/dependabot.yml` in every repository, weekly; it updates the SHA and the version comment together | one grouped pull request |
@@ -117,15 +117,27 @@ comment which source they follow.
    [workflow](../.github/workflows/update-check.yml)).
 2. `.github/dependabot.yml` with the `github-actions` ecosystem.
 3. `x-checker-data` on every source of the manifest.
-4. Repository settings → Actions → General → *Allow GitHub Actions to
-   create and approve pull requests*, otherwise the checker cannot open
-   pull requests.
+4. Recommended: repository settings → Actions → General → *Allow GitHub
+   Actions to create and approve pull requests*. Without it and without
+   step 5 the update arrives as an [issue](#without-the-permission-to-open-pull-requests).
 5. Optional but recommended: a fine-grained token as secret
    `UPDATE_TOKEN` (repository access: the app; permissions: contents and
    pull requests read/write). Pull requests opened with the
    default `GITHUB_TOKEN` do not trigger CI, so without the token start
    the build by hand (*Run workflow* on the Flatpak workflow for the
    update branch).
+
+## Without the permission to open pull requests
+
+GitHub answers "GitHub Actions is not permitted to create or approve pull
+requests" when step 4 is off and there is no `UPDATE_TOKEN`. The workflow
+then opens the issue "Open the update pull request: …", which names the
+pushed branch, and the run stays green with a warning. Whoever takes the
+issue opens the pull request from that branch; CI runs on it. There is
+one such issue per base branch and manifest: a newer update rewrites the
+open one, and one a maintainer closed is not repeated for the same
+content. Any other refusal still fails the run. Why:
+[decision](decisions/update-issue-fallback.md).
 
 Run the checker locally (read-only) to test new `x-checker-data`:
 
