@@ -293,6 +293,35 @@ worker).
   without an error with 3.4.4, 3.6.6 and 3.8.0, which attach the timer
   the same way. Not tested: the phone.
 
+# The client certificate and the main loop (`http`)
+
+When a server asks for the client certificate, GnuTLS's handshake thread
+asks libsoup through a `GTlsInteraction`, and GLib answers that on the
+main context that was the thread's default when the connection was made:
+in a worker the application's (nexumia-de/vestigia#94, libsoup 3.4.4;
+`g_tls_interaction_invoke_request_certificate` in GLib). So
+
+- while the main loop runs, the request waited until it was idle enough
+  to answer;
+- while none runs (a test between two steps; in an app after its main
+  loop ended, with a request under way) the handshake thread took the
+  context and ran the app's timers and redraws itself: GTK aborted or
+  hung.
+
+`http._before_handshake()` gives each new TLS connection its certificate,
+or none, before the handshake and takes the interaction away, so nobody
+is asked. A missing certificate is still `CERTIFICATE_REQUIRED`.
+
+- Tested (`tests/lib/test_http_certificate_thread.py`): a request ends
+  while the main loop is busy; the application's sources never run on
+  another thread, with and without a certificate; a stream works.
+- Vestigia's certificate tests, repeated 10 times per process, four
+  processes at a time: 6 of 8 processes hung before, 0 of 20 after.
+- Checked by hand against nginx 1.24 with the main context held: HTTP/2
+  and 1.1, TLS 1.2 and 1.3, certificate required and optional. Not
+  tested: the phone, libsoup newer than 3.4.4 (3.6.6 and 3.8.0 have the
+  same code in `soup-connection.c`).
+
 # Redirects (`redirects`, `http`)
 
 `http.Client` follows redirects itself (`SOUP_MESSAGE_NO_REDIRECT`), up
