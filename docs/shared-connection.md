@@ -24,6 +24,9 @@ sources:
   - id: glib-networking-p12
     resource: https://gitlab.gnome.org/GNOME/glib-networking/-/blob/2.90.1/tls/gnutls/gtlscertificate-gnutls.c
     title: glib-networking 2.90.1, gtlscertificate-gnutls.c (maybe_import_pkcs12)
+  - id: glib-networking-session
+    resource: https://github.com/GNOME/glib-networking/blob/2.80.0/tls/base/gtlsconnection-base.c
+    title: glib-networking 2.80.0, gtlsconnection-base.c (g_tls_connection_base_constructed); 2.90.1 read as well
 ---
 
 # Why
@@ -45,19 +48,19 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 |---|---|
 | [Ephyra](https://github.com/nexumia-de/ephyra) (Jellyfin) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` off; `release_notes` from nexumia-de/ephyra#7 on; `downloads` with `download_*` not yet, from nexumia-de/ephyra#42 on; `uploads` with `upload_*` and `webdav` not yet, from nexumia-de/ephyra#74 on; `download_publish.copy_new()` instead of its own copy step in `offline/relocate.py` once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#132) |
 | [Nauta](https://github.com/nexumia-de/nauta) (Navidrome, MeTube) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` on; `downloads` with `download_*` not yet, from nexumia-de/nauta#54 on; `uploads` with `upload_*` and `webdav` not yet, from nexumia-de/nauta#118 on; `download_publish.copy_new()` instead of its own copy step in `offline_move.py` once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#132) |
-| [Pulsus](https://github.com/nexumia-de/pulsus) (Amazfish's data, display only) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pulsus#76 on |
+| [Pulsus](https://github.com/nexumia-de/pulsus) (Amazfish's data, display only) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pulsus#76 on; `closing` (with `weakly` from `widgets`) from nexumia-de/pulsus#78 on |
 | [Cirro](https://github.com/nexumia-de/cirro) (rain radar) | `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/cirro#84 on; `location` and `flatpak/libshumate.yml` from nexumia-de/cirro#49 on; `services`, `geocode` and `place_search` (with `widgets`) from nexumia-de/cirro#143 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/cirro#169 on |
-| [Mirage](https://github.com/nexumia-de/mirage) (Location Simulator) | `settings`, `style`, `location` and `flatpak/libshumate.yml`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `services`, `geocode` and `place_search` (with `widgets`) from nexumia-de/mirage#20 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/mirage#75 on |
+| [Mirage](https://github.com/nexumia-de/mirage) (Location Simulator) | `settings`, `style`, `location` and `flatpak/libshumate.yml`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `services`, `geocode` and `place_search` (with `widgets`) from nexumia-de/mirage#20 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/mirage#75 on; `closing` from nexumia-de/mirage#77 on |
 | [Taberna](https://github.com/nexumia-de/taberna) (Good Places) | `settings` (its settings file); `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`), `release_notes`, from nexumia-de/taberna#50 on; `style` with the style row (nexumia-de/taberna#9), `location` and `flatpak/libshumate.yml` with the map (milestone M1); `whats_new` (with `whats_new_dialog`) from nexumia-de/taberna#123 on |
 | [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/vestigia#93 on; `certificate_rows` instead of its own copy once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#88) |
 | [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on; `keyring` in `fmd/keys.py` (the account's two keys), from nexumia-de/reperio#27 on; `settings`, `style` (preferences), `tasks`, `widgets`, `location` (the `locate` command), `feedback` and `release_notes` from nexumia-de/reperio#15 on; `whats_new` (with `whats_new_dialog`) from nexumia-de/reperio#110 on |
 | [Pensum](https://github.com/nexumia-de/pensum) (Super Productivity's data) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pensum#174 on |
 
-`whats_new` (#196, in the toolkit from `v0.21.0` on) is not listed yet
-for Ephyra (nexumia-de/ephyra#145).
-FP6 Settings has no releases, so no notes to show.
+`whats_new` (#196, in the toolkit from `v0.21.0` on) is used by every app
+above. FP6 Settings has no releases, so no notes to show.
 
-`closing` (#200) is not used yet: every GTK app has an issue to adopt it
+`closing` (#200, in the toolkit from `v0.22.0` on) is used by the apps that
+list it above; every other GTK app has an issue to adopt it
 ([closed pages](closed-pages.md#measured)).
 
 A change to a module is adopted in every app listed for it, in the same
@@ -331,6 +334,57 @@ is asked. A missing certificate is still `CERTIFICATE_REQUIRED`.
   and 1.1, TLS 1.2 and 1.3, certificate required and optional. Not
   tested: the phone, libsoup newer than 3.4.4 (3.6.6 and 3.8.0 have the
   same code in `soup-connection.c`).
+
+# A changed client certificate (`http`)
+
+A certificate that is chosen, removed or replaced counts from the next
+request on (issue
+[#210](https://github.com/nexumia-de/phosh-toolkit/issues/210)). Two
+things brought the old one back, both seen with nginx 1.24, libsoup 3.4.4
+and glib-networking 2.80.0:
+
+- **TLS 1.3 session tickets.** glib-networking keeps them per process for
+  10 minutes under the server's name and a hash of the client
+  certificate[^glib-networking-session], but takes the hash when the
+  connection is made, before libsoup or `http._before_handshake()` sets
+  the certificate. So connections with and without one shared tickets,
+  also between two `Client`s: a removed certificate was still accepted,
+  and one chosen after a refused request was still "required".
+  `_before_handshake()` now switches `session-resumption-enabled` off for
+  every connection. Up to 2.90.1 the property only stops tickets from
+  being stored, not from being used; that is enough as long as all
+  connections to the server in the process come from `http.Client`. An
+  app with a `Soup.Session` of its own to the same server (Nauta's sync
+  WebSocket) has to switch the property off there too, in the
+  message's `network-event` at `TLS_HANDSHAKING`; otherwise its ticket
+  brings the old certificate back (seen with nginx).
+- **Open connections.** libsoup reuses one whatever certificate it was
+  made with. `Client._session()` starts a new session in a thread when
+  `Client.certificate` is another one (the same file loaded again is
+  not, the same certificate with another chain is). A stream that is
+  still open keeps the old session until it is closed. A request uses
+  the certificate its session was taken with for every hop, so a change
+  half way through leaves no connection of the other one behind.
+
+Cost: a full handshake per new connection. It needs no more round trips
+than a resumed one in TLS 1.3, only the certificates and signatures: with
+nginx on the same machine 5.0 instead of 3.5 ms per connection (P-256
+keys, 300 connections). Requests on an open connection cost nothing.
+
+- Tested (`tests/lib/test_http_certificate_change.py`): chosen, removed
+  and replaced, with a new client and the same one, and during a request
+  (simulated between taking the session and sending, no real race); a
+  stream survives the change. The tests of a new client fail without the
+  fix when run one at a time; in one process, tickets left by an earlier
+  test's server can hide it.
+- Checked by hand against nginx: HTTP/2 and 1.1, TLS 1.2 and 1.3,
+  certificate required and optional; 12 threads with open streams while
+  the certificate changed every 20 ms, 15 s each, without an error. Not
+  tested: the phone, newer versions of libsoup and glib-networking. Not
+  covered: a change of `certificate_hosts` alone, which leaves open
+  connections as they are, and a host that is asked both directly and
+  through a redirect that withholds the certificate: libsoup may use one
+  connection for both.
 
 # Redirects (`redirects`, `http`)
 
@@ -789,3 +843,4 @@ form with real widgets under `xvfb-run`.
 [^soup-cert]: libsoup 3, soup_message_set_tls_client_certificate
 [^nm-dbus]: NetworkManager D-Bus API
 [^glib-networking-p12]: glib-networking 2.90.1, gtlscertificate-gnutls.c
+[^glib-networking-session]: glib-networking 2.80.0, gtlsconnection-base.c

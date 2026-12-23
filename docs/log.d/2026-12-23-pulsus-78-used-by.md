@@ -1,0 +1,1 @@
+* **Update**: [Used by](../shared-connection.md#used-by): Pulsus uses `closing` (nexumia-de/pulsus#78). [Closed pages](../closed-pages.md): a gesture that a widget connects to its own method holds the widget, too.

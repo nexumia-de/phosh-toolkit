@@ -21,7 +21,8 @@ MEDIA = bytes(range(256)) * 4096   # 1 MiB for range tests
 
 class FakeServer:
     """GET /info answers {"id": server_id}; /media serves MEDIA with
-    ranges; /private needs "Authorization: Bearer good" (else 401); /nginx
+    ranges; /certificate answers {"client": the client certificate's name
+    or null}; /private needs "Authorization: Bearer good" (else 401); /nginx
     answers like nginx without a client certificate; /page is a web page;
 /redirect?status=302&to=URL redirects to URL; /away redirects to the
     attribute away_to (no query, for the web view); /loop redirects to
@@ -178,6 +179,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
         elif path == "/info":
             self._send(200, json.dumps({"id": owner.server_id}).encode())
+        elif path == "/certificate":
+            subject = (self.connection.getpeercert() or {}).get("subject", ())
+            names = dict(pair for part in subject for pair in part)
+            self._send(200, json.dumps(
+                {"client": names.get("commonName")}).encode())
         elif path == "/private":
             ok = self.headers.get("Authorization") == "Bearer good"
             self._send(200 if ok else 401, b"{}")
