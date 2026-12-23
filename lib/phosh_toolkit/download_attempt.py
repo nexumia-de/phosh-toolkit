@@ -60,12 +60,12 @@ def run(engine, job, cancellable, lock, budget, tell):
                             short)
     last = [0.0]
 
-    def room():
+    def room(needed):
         # The parts as they are now (not `have` or the job's `done`:
         # fetch() may have removed it, a restart), this job's and the
         # others', plus what the others still expect.
         return budget.room(job.id, storage.free(engine.root),
-                           engine.limit, engine.reserve)
+                           engine.limit, engine.reserve, needed)
 
     def progress(done, total):
         with lock:
