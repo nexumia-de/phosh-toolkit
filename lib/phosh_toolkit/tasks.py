@@ -5,8 +5,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 from gi.repository import GLib
 
+from phosh_toolkit import collector
+
 log = logging.getLogger("phosh_toolkit.tasks")
 _pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="worker")
+# Objects of closed pages are never freed on the workers.
+collector.install()
 
 # Results go to the main loop at default priority, not as idle sources:
 # GTK's redraw (priority 120) runs before idle sources (200), and while
