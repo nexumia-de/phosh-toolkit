@@ -1,11 +1,14 @@
 ---
 type: Concept
 title: Closed pages are freed
-description: Why an app's closed pages and dialogs stay in memory for good, how phosh_toolkit.closing frees them, what an app has to observe, and what was measured in each app.
+description: Why an app's closed pages, dialogs and windows stay in memory for good, how phosh_toolkit.closing frees them, what an app has to observe, and what was measured in each app.
 tags: [shared-code, memory, navigation, gtk, pygobject]
 resource: ../lib/phosh_toolkit/closing.py
-generated: { by: claude-code/2.1.332, at: 2026-12-23T14:20:00Z }
+generated: { by: claude-code/2.1.332, at: 2026-12-23T18:35:00Z }
 sources:
+  - id: reperio-113
+    resource: https://github.com/nexumia-de/reperio/issues/113
+    title: Reperio, the main window stays in memory after it is closed
   - id: nauta-180
     resource: https://github.com/nexumia-de/nauta/issues/180
     title: Nauta, closed pages are never freed
@@ -44,6 +47,29 @@ dialog stays where it is.
 
 Only classes of the app's package and plain `Adw.Dialog` and
 `Adw.AlertDialog` are emptied, not the toolkit's own pages.
+
+# Closed windows
+
+An app that runs on without a window (a tracker, a device client) keeps
+each closed one: its actions, the handlers on its navigation view and its
+pages refer to it.[^reperio-113] Next to `follow()` it calls
+
+```python
+closer.free_window(window)              # once, when the window is built
+```
+
+Once the window is closed for good, its pages and open dialogs are emptied
+as above, its actions are removed, and it loses its content and the
+attributes that are widgets in it. Hiding a window changes nothing. A
+page with `waiting` keeps its fields until the answer came, also in a
+split view.
+
+It is a call of its own, not a part of `follow()`: the window's late
+answers must ask `closing.closed(self)` first, and an app whose process
+ends with its window needs none of it. What outlives the window (a store,
+a player, a timer) must let go of its handlers in `unrealize`, **not in
+`destroy`**: GTK 4 emits `destroy` only when nothing holds the window any
+more, so it never came for a window that stays (GTK 4.14.5).
 
 # What the app has to observe
 
@@ -141,8 +167,22 @@ visit page and others), the phone, the GTK of the GNOME runtime. In the
 table, Taberna's page was opened in a bare window, because its main page
 needs libadwaita 1.6.
 
+Closed windows, same day and versions, one window each, closed 0.5 s
+after it was shown, then `free_window()` called from the
+probe:[^reperio-113]
+
+| App | Without | With `free_window()` |
+|---|---|---|
+| Reperio (its `Application`, 4 windows) | all stay | freed |
+| Vestigia | stays | freed |
+| Mirage, Cirro | stays | still stays, cause not traced |
+| Pensum | stays | still stays, its tracker bar, notes and task rows are freed; cause not traced |
+
 # Findings
 
+- A window destroyed under an open preferences dialog stayed with it when
+  the focus was in the dialog; `free_window()` takes the focus out
+  first.[^reperio-113]
 - **No `run_dispose()`** on the parts of a closed page: it crashed in
   PyGObject or looped for ever in `gtk_widget_unparent()`, GTK
   4.14.5.[^nauta-180]
@@ -168,6 +208,7 @@ needs libadwaita 1.6.
 - A popover menu whose row goes first crashes GTK: Nauta opens menus
   through its `actions.popup()`.[^nauta-180]
 
+[^reperio-113]: nexumia-de/reperio#113.
 [^nauta-180]: Nauta's `docs/closed-pages.md` and nexumia-de/nauta#188.
 [^toolkit-200]: nexumia-de/phosh-toolkit#200.
 [^toolkit-232]: nexumia-de/phosh-toolkit#232 and nexumia-de/reperio#114.

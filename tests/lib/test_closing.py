@@ -11,7 +11,7 @@ import pytest
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, Gtk  # noqa: E402
 
 from phosh_toolkit.closing import Closer, _inside, closed, keep  # noqa: E402
 from phosh_toolkit.testing import run_until  # noqa: E402
@@ -349,3 +349,143 @@ def test_a_widget_called_waiting_is_no_pending_answer(window):
     pop(window, page)
     del page
     assert is_freed(ref)
+
+
+# Closed windows
+
+class Window(Adw.ApplicationWindow):
+    """Holds itself in the usual ways: by an action, by a handler on its
+    navigation view and by its pages."""
+
+    def __init__(self, free=True):
+        super().__init__(default_width=360, default_height=720)
+        action = Gio.SimpleAction.new("act", None)
+        action.connect("activate", lambda *_: self.act())
+        self.add_action(action)
+        self.nav = Adw.NavigationView()
+        self.nav.connect("popped", lambda *_: self.act())
+        self.toasts = Adw.ToastOverlay(child=self.nav)
+        self.set_content(self.toasts)
+        self.list = Page()
+        self.split = Adw.NavigationSplitView(sidebar=self.list,
+                                             content=Page())
+        self.nav.replace([Adw.NavigationPage(title="Main", child=self.split)])
+        self.nav.push(Page())
+        closer = Closer(__name__)
+        closer.follow(self, self.nav)
+        if free:
+            closer.free_window(self)
+        self.present()
+        run_until(lambda: self.nav.get_height() > 0)
+
+    def act(self):
+        pass
+
+
+def window_refs(window):
+    """To GTK's objects: a shown widget can be without its Python object."""
+    pages = [part.weak_ref() for part in _inside(window)
+             if type(part) is Page]
+    assert len(pages) == 3
+    return [window.weak_ref(), *pages]
+
+
+def test_a_closed_window_nobody_frees_stays():
+    """The reason for free_window(): fails once GTK or PyGObject frees it."""
+    Adw.init()
+    window = Window(free=False)
+    refs = window_refs(window)
+    window.close()
+    del window
+    wait(0.3)
+    gc.collect()
+    assert all(ref() for ref in refs)
+
+
+@pytest.mark.parametrize("how", ["close", "destroy"])
+def test_a_closed_window_is_freed_with_its_pages(how):
+    Adw.init()
+    refs = []
+    for _ in range(3):
+        window = Window()
+        refs += window_refs(window)
+        getattr(window, how)()
+        del window
+    assert all(is_freed(ref) for ref in refs)
+
+
+@pytest.mark.parametrize("make", [Dialog, Preferences, Alert])
+def test_a_window_destroyed_with_an_open_dialog_is_freed(make):
+    """With the focus in the dialog, as after a tap."""
+    Adw.init()
+    window = Window()
+    dialog = make()
+    show(window, dialog)
+    dialog.button.grab_focus()
+    refs = [*window_refs(window), dialog.weak_ref()]
+    window.destroy()
+    del window, dialog
+    assert all(is_freed(ref) for ref in refs)
+
+
+def test_a_hidden_window_keeps_its_content():
+    """Nauta hides its window while music plays."""
+    Adw.init()
+    window = Window()
+    window.set_visible(False)
+    wait(0.2)
+    assert not closed(window) and window.toasts.get_child() is window.nav
+    window.present()
+    run_until(window.get_mapped)
+    assert window.lookup_action("act") is not None
+    window.destroy()
+
+
+def test_a_late_answer_can_ask_whether_its_window_is_closed():
+    Adw.init()
+    window = Window()
+    assert not closed(window)
+    window.close()
+    run_until(lambda: closed(window))
+    assert not hasattr(window, "nav") and window.get_content() is None
+    assert window.list_actions() == []
+
+
+@pytest.mark.parametrize("collapsed", [False, True])
+def test_a_window_with_a_split_view_is_freed(collapsed):
+    """Collapsed, libadwaita puts its pages on a navigation view."""
+    Adw.init()
+    window = Window()
+    window.split.set_collapsed(collapsed)
+    wait(0.1)
+    refs = window_refs(window)
+    window.close()
+    del window
+    assert all(is_freed(ref) for ref in refs)
+
+
+@pytest.mark.parametrize("where", ["pushed", "in a split view"])
+def test_a_waiting_page_keeps_its_fields_when_its_window_is_closed(where):
+    Adw.init()
+    window = Window()
+    page = window.nav.get_visible_page() if where == "pushed" else window.list
+    page.waiting = True
+    window.close()
+    run_until(lambda: closed(window))
+    wait(0.7)       # longer than closing.AGAIN
+    assert not closed(page) and page.button.get_label() == "Save"
+    page.waiting = False
+    ref = page.weak_ref()
+    del page, window
+    assert is_freed(ref)
+
+
+def test_a_kept_page_outlives_its_window():
+    Adw.init()
+    window = Window()
+    page = keep(Page())
+    window.nav.push(page)
+    window.close()
+    run_until(lambda: closed(window))
+    wait(0.2)
+    assert not closed(page) and page.get_child() is not None
