@@ -146,7 +146,7 @@ Layout and responsiveness are covered by
    icon follows the GNOME app icon style (full colour, `.svg`).
 6. **Feedback patterns.**
    - Empty, error and offline views: `AdwStatusPage` with an icon, a short
-     title and, where it helps, one `pill` button ("Retry").
+     title and, where it helps, one `pill` button ("Try Again").
    - Transient confirmations and non-fatal errors: `AdwToast` in an
      `AdwToastOverlay`, never custom message bars.
    - Persistent state the user should know about (offline, stale data):

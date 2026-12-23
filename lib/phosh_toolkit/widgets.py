@@ -29,7 +29,7 @@ def error_page(title, description, retry=None,
     page = Adw.StatusPage(icon_name=icon_name, title=title,
                           description=description, vexpand=True)
     if retry:
-        button = Gtk.Button(label="Retry", halign=Gtk.Align.CENTER)
+        button = Gtk.Button(label="Try Again", halign=Gtk.Align.CENTER)
         button.add_css_class("pill")
         button.connect("clicked", lambda *_: retry())
         page.set_child(button)
