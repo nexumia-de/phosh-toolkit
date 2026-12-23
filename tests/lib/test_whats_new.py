@@ -98,37 +98,63 @@ def test_nightly(start):
     assert versions(new) == ["1.5.1~dev.20261204.ddd"]
 
 
-@pytest.mark.parametrize("old, new", [
-    ("0.9.1", "0.10.0"), ("0.9.1", "0.10.0~dev.20261223120000.fffffff")])
-def test_the_toast_shows_the_whole_version_at_360_px(start, old, new):
-    """With Inter, which GNOME's Adwaita Sans is made from, at its normal
-    size. Not the host's font: the DejaVu Sans of a bare CI runner is a
-    fifth wider and cuts the stable title off too."""
+@pytest.fixture
+def font():
+    """Sets Inter, which GNOME's Adwaita Sans is made from, at this text
+    scale. Not the host's font: the DejaVu Sans of a bare CI runner is a
+    fifth wider and cuts the title off at the normal size too."""
+    Adw.init()
     settings = Gtk.Settings.get_default()
-    settings.props.gtk_font_name = "Inter 11"
-    start((old, "A"))
-    _, (toast,) = start((new, "B"), (old, "A"))
+
+    def scale(factor):
+        settings.props.gtk_font_name = "Inter 11"
+        settings.props.gtk_xft_dpi = round(96 * 1024 * factor)
+    yield scale
+    settings.reset_property("gtk-font-name")
+    settings.reset_property("gtk-xft-dpi")
+
+
+@pytest.mark.parametrize("scale, lines", [(1, 1), (1.25, 2), (1.5, 2)])
+@pytest.mark.parametrize("new, text", [
+    ("0.10.0", "Updated to 0.10"), ("0.10.12", "Updated to 0.10.12"),
+    ("0.10.0~dev.20261223120000.fffffff", "Nightly 0.10")])
+def test_the_toast_shows_the_whole_version_at_360_px(start, font, new, text,
+                                                     scale, lines):
+    """At the normal size, with Large Text (1.25) and larger."""
+    font(scale)
+    start(("0.9.1", "A"))
+    releases = [(new, "B"), ("0.10.0", "B"), ("0.9.1", "A")]
+    _, (toast,) = start(*(releases if new == "0.10.12" else
+                          [releases[0], releases[2]]))
     overlay = Adw.ToastOverlay(child=Gtk.Box())
     window = Adw.Window(content=overlay, default_width=360,
                         default_height=720)
     window.present()
     overlay.add_toast(toast)
 
-    def title():
+    def label(text):
         return next((w for w in walk(overlay) if isinstance(w, Gtk.Label)
-                     and w.get_label() == toast.get_title()
+                     and " ".join(w.get_text().split()) == text
                      and w.get_width() > 0), None)
     try:
-        run_until(title)
+        run_until(lambda: label(text))
+        title = label(text)
         assert "Inter" in [family.get_name() for family in
-                           title().get_pango_context().list_families()], \
+                           title.get_pango_context().list_families()], \
             "install fonts-inter (scripts/check.sh lib does)"
         assert window.get_width() <= 360
-        assert "0.10" in toast.get_title()
-        assert not title().get_layout().is_ellipsized()
+        layout = title.get_layout()
+        assert layout.get_line_count() == lines
+        version = title.create_pango_layout(text.split()[-1])
+        assert version.get_pixel_size()[0] <= title.get_width()
+        # The toast is as high as its text.
+        assert layout.get_pixel_size()[1] <= title.get_height()
+        # Beyond Large Text "Updated to" and the button lose their end.
+        if scale <= 1.25:
+            assert not layout.is_ellipsized()
+            assert not label("What's New").get_layout().is_ellipsized()
     finally:
         window.destroy()
-        settings.reset_property("gtk-font-name")
 
 
 def test_no_metainfo(tmp_path):

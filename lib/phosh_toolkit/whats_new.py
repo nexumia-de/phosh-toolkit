@@ -5,7 +5,7 @@ action, announce() shows the toast."""
 import logging
 from dataclasses import dataclass, field
 
-from gi.repository import Adw, Gio
+from gi.repository import Adw, Gio, Gtk, Pango
 
 from phosh_toolkit import release_notes
 from phosh_toolkit.settings import JsonStore, app_dir
@@ -27,6 +27,23 @@ class Seen:
     development release (nightly app)."""
     version: str = ""
     entries: list = field(default_factory=list)
+
+
+def update_toast(title):
+    """The toast with the button What's New. With Large Text the last word
+    of `title`, the version, goes on a second line: a toast's own title is
+    always one line, cut off at 360 px (#215)."""
+    toast = Adw.Toast(title=title, button_label="What's New",
+                      action_name="app.whats-new", timeout=TOAST_TIMEOUT)
+    # In 1024ths of a dot per inch; 96 is the normal text size.
+    if Gtk.Settings.get_default().props.gtk_xft_dpi > 96 * 1024:
+        # A fixed break, not `wrap`: the toast is given the height for the
+        # width a label asks for, so a line that wraps later is cramped
+        # and squeezes the button.
+        toast.set_custom_title(Gtk.Label(
+            label="\n".join(title.rsplit(" ", 1)), xalign=0,
+            ellipsize=Pango.EllipsizeMode.END, css_classes=["heading"]))
+    return toast
 
 
 class WhatsNew:
@@ -66,14 +83,10 @@ class WhatsNew:
         if not release_notes.worth_a_toast(self.new, seen.entries):
             return False
         newest = self.new[0]
-        # A toast's title is one line, cut off at 360 px next to the
-        # button: "Updated to Nightly 1.5" lost its version there (#203).
-        title = (newest.name if newest.development
-                 else f"Updated to {newest.name}")
-        add_toast(Adw.Toast(title=title,
-                            button_label="What's New",
-                            action_name="app.whats-new",
-                            timeout=TOAST_TIMEOUT))
+        # The title is cut off at 360 px next to the button: "Updated to
+        # Nightly 1.5" lost its version there (#203).
+        add_toast(update_toast(newest.name if newest.development
+                               else f"Updated to {newest.name}"))
         return True
 
     def _current(self):
