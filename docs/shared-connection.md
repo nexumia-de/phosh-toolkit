@@ -24,6 +24,9 @@ sources:
   - id: glib-networking-p12
     resource: https://gitlab.gnome.org/GNOME/glib-networking/-/blob/2.90.1/tls/gnutls/gtlscertificate-gnutls.c
     title: glib-networking 2.90.1, gtlscertificate-gnutls.c (maybe_import_pkcs12)
+  - id: glib-networking-session
+    resource: https://github.com/GNOME/glib-networking/blob/2.80.0/tls/base/gtlsconnection-base.c
+    title: glib-networking 2.80.0, gtlsconnection-base.c (g_tls_connection_base_constructed); 2.90.1 read as well
 ---
 
 # Why
@@ -53,9 +56,8 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 | [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on; `keyring` in `fmd/keys.py` (the account's two keys), from nexumia-de/reperio#27 on; `settings`, `style` (preferences), `tasks`, `widgets`, `location` (the `locate` command), `feedback` and `release_notes` from nexumia-de/reperio#15 on; `whats_new` (with `whats_new_dialog`) from nexumia-de/reperio#110 on |
 | [Pensum](https://github.com/nexumia-de/pensum) (Super Productivity's data) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pensum#174 on |
 
-`whats_new` (#196, in the toolkit from `v0.21.0` on) is not listed yet
-for Ephyra (nexumia-de/ephyra#145).
-FP6 Settings has no releases, so no notes to show.
+`whats_new` (#196, in the toolkit from `v0.21.0` on) is used by every app
+above. FP6 Settings has no releases, so no notes to show.
 
 `closing` (#200, in the toolkit from `v0.22.0` on) is used by the apps that
 list it above; every other GTK app has an issue to adopt it
@@ -87,6 +89,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `collector` | no | `install()`: Python's cycle collector runs on the main loop only, looked at every 5 s (all objects at the latest after 5 minutes, unless the app is idle), never on a worker, where it freed closed pages while the main thread drew and crashed GTK (nexumia-de/nauta#153). `tasks` installs it on import; an app whose threads do not come from `tasks` calls it itself. It starts with the main loop; a process without one keeps Python's automatic runs |
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed), except a temporary file changed in the last 10 minutes, which a fetch may be writing; files are written to a temporary name and renamed, and a cached file that does not decode is deleted and fetched once more, so a write cut short never hides an image for good |
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
+| `i18n`, `i18n_de` | no | `use(locale)`: the toolkit's own texts in the app's language, English by default ([translations](translations.md)) |
 | `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `weakly(method)`, the handler for a widget inside the object whose method it calls ([closed pages](#closed-pages-weakly)); `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
 | `closing` | yes | `Closer(package)`: `follow(window, nav)` empties the app's closed pages and dialogs so that they are freed, `replace(nav, pages)`; `closed(page)` for late answers, `keep(page)` for a page shown again ([closed pages](closed-pages.md)) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
@@ -327,6 +330,57 @@ is asked. A missing certificate is still `CERTIFICATE_REQUIRED`.
   and 1.1, TLS 1.2 and 1.3, certificate required and optional. Not
   tested: the phone, libsoup newer than 3.4.4 (3.6.6 and 3.8.0 have the
   same code in `soup-connection.c`).
+
+# A changed client certificate (`http`)
+
+A certificate that is chosen, removed or replaced counts from the next
+request on (issue
+[#210](https://github.com/nexumia-de/phosh-toolkit/issues/210)). Two
+things brought the old one back, both seen with nginx 1.24, libsoup 3.4.4
+and glib-networking 2.80.0:
+
+- **TLS 1.3 session tickets.** glib-networking keeps them per process for
+  10 minutes under the server's name and a hash of the client
+  certificate[^glib-networking-session], but takes the hash when the
+  connection is made, before libsoup or `http._before_handshake()` sets
+  the certificate. So connections with and without one shared tickets,
+  also between two `Client`s: a removed certificate was still accepted,
+  and one chosen after a refused request was still "required".
+  `_before_handshake()` now switches `session-resumption-enabled` off for
+  every connection. Up to 2.90.1 the property only stops tickets from
+  being stored, not from being used; that is enough as long as all
+  connections to the server in the process come from `http.Client`. An
+  app with a `Soup.Session` of its own to the same server (Nauta's sync
+  WebSocket) has to switch the property off there too, in the
+  message's `network-event` at `TLS_HANDSHAKING`; otherwise its ticket
+  brings the old certificate back (seen with nginx).
+- **Open connections.** libsoup reuses one whatever certificate it was
+  made with. `Client._session()` starts a new session in a thread when
+  `Client.certificate` is another one (the same file loaded again is
+  not, the same certificate with another chain is). A stream that is
+  still open keeps the old session until it is closed. A request uses
+  the certificate its session was taken with for every hop, so a change
+  half way through leaves no connection of the other one behind.
+
+Cost: a full handshake per new connection. It needs no more round trips
+than a resumed one in TLS 1.3, only the certificates and signatures: with
+nginx on the same machine 5.0 instead of 3.5 ms per connection (P-256
+keys, 300 connections). Requests on an open connection cost nothing.
+
+- Tested (`tests/lib/test_http_certificate_change.py`): chosen, removed
+  and replaced, with a new client and the same one, and during a request
+  (simulated between taking the session and sending, no real race); a
+  stream survives the change. The tests of a new client fail without the
+  fix when run one at a time; in one process, tickets left by an earlier
+  test's server can hide it.
+- Checked by hand against nginx: HTTP/2 and 1.1, TLS 1.2 and 1.3,
+  certificate required and optional; 12 threads with open streams while
+  the certificate changed every 20 ms, 15 s each, without an error. Not
+  tested: the phone, newer versions of libsoup and glib-networking. Not
+  covered: a change of `certificate_hosts` alone, which leaves open
+  connections as they are, and a host that is asked both directly and
+  through a redirect that withholds the certificate: libsoup may use one
+  connection for both.
 
 # Redirects (`redirects`, `http`)
 
@@ -742,6 +796,8 @@ menu.append("What's New", "app.whats-new")
   the three highlights is new and the pending fragments contain a
   feature. A new feature beyond the third entry gives no toast; it is in
   the dialog.
+- **Language**: English, or the app's after `i18n.use(locale)`
+  ([translations](translations.md)).
 - `install()` is a call of its own because `add_to()` runs only when the
   user opens the About dialog, too late for a toast.
 
@@ -783,3 +839,4 @@ form with real widgets under `xvfb-run`.
 [^soup-cert]: libsoup 3, soup_message_set_tls_client_certificate
 [^nm-dbus]: NetworkManager D-Bus API
 [^glib-networking-p12]: glib-networking 2.90.1, gtlscertificate-gnutls.c
+[^glib-networking-session]: glib-networking 2.80.0, gtlsconnection-base.c
