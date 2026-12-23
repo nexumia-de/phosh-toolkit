@@ -1,1 +1,1 @@
-* **Update**: [Used by](../shared-connection.md#used-by): new row for FP6 Settings, which uses `closing` (nexumia-de/fp6-settings#26). [Closed pages](../closed-pages.md#measured): its Trust Network dialog stayed as well and is freed with `Closer`.
+* **Update**: [Used by](../shared-connection.md#used-by): new row for FP6 Settings, which uses `closing` (nexumia-de/fp6-settings#26). [Closed pages](../closed-pages.md#measured): its Trust Network dialog stayed as well and is freed with `Closer`, once its group no longer holds the last one opened.
