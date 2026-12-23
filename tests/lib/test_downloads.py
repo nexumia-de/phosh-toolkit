@@ -245,6 +245,37 @@ def test_signed_out_blocks_the_queue_until_resume(files, tmp_path, events):
         downloader.stop()
 
 
+def test_a_refusal_from_before_the_sign_in_does_not_block_again(
+        files, tmp_path, events):
+    files.token = "Bearer good"
+    downloader = make(files, tmp_path, events, token="Bearer old", workers=2)
+    refused, report = threading.Event(), threading.Event()
+    send = downloader.open_request
+
+    def open_request(job, headers, cancellable=None):
+        try:
+            return send(job, headers)
+        finally:
+            if job.id == "b" and not refused.is_set():
+                refused.set()
+                report.wait(20)
+    downloader.open_request = open_request
+    downloader.add(Job("b", "b"))
+    run(downloader)
+    try:
+        wait_for(refused.is_set)
+        downloader.add(Job("a", "a"))
+        wait_for(lambda: downloader.blocked is not None)
+        downloader.credentials["token"] = "Bearer good"
+        downloader.resume()
+        report.set()
+        wait_for(lambda: events.done("a", "b"), 5)
+        assert downloader.blocked is None
+    finally:
+        report.set()
+        downloader.stop()
+
+
 def test_a_server_error_is_tried_again_a_missing_file_is_not(
         downloader, events, files):
     files.statuses = [503, 502]
