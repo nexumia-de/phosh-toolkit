@@ -110,6 +110,11 @@ FP6 Settings' Trust Network dialog stayed too. `Closer` frees it, except
 the last one opened, which its group held in an attribute: the group now
 lets go of it when it closes (nexumia-de/fp6-settings#26).
 
+In Taberna's whole window (Ubuntu 26.04, libadwaita 1.9) its preferences
+stayed too, and so did the pins of every earlier search and the rows of
+removed favourites, which called themselves from their own children. With
+`Closer` and `weakly()` all are freed (nexumia-de/taberna#125).
+
 Cirro's layer picker stayed too, even with `Closer`: its rows held
 themselves and now connect with `weakly()` (nexumia-de/cirro#172).
 
@@ -126,9 +131,9 @@ With libadwaita 1.9.3, unlike 1.5.0, widgets that the handler of an
 is gone (found there, tried in a bare window): refer to them weakly.
 
 Not measured: pages not named here (Pensum's journey pages, Vestigia's
-visit page and others), the phone, the GTK of the GNOME runtime. Taberna's
-page was opened in a bare window, because its main page needs libadwaita
-1.6.
+visit page and others), the phone, the GTK of the GNOME runtime. In the
+table, Taberna's page was opened in a bare window, because its main page
+needs libadwaita 1.6.
 
 # Findings
 
