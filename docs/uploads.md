@@ -70,6 +70,10 @@ uploader.add(UploadJob(job_id, str(local_path), target,
                        local_path.stat().st_size))
 ```
 
+- **Many jobs** go in with `uploader.add_many(jobs)`, one write of the
+  queue file for all of them, as for
+  [downloads](downloads.md#how-an-app-uses-it); a refused target raises
+  `UploadError`.
 - **`Folder`** is the only place with the address and the password; the
   engine calls it as `folder(method, path, headers, body=None,
   length=None, progress=None, cancellable=None)` with paths relative to

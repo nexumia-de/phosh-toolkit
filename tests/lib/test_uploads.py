@@ -238,6 +238,31 @@ def test_uploads_run_in_order_and_leave_the_queue(dav, song, tmp_path):
     assert saved["jobs"] == []
 
 
+def test_many_uploads_are_queued_with_one_write(dav, song, tmp_path,
+                                                monkeypatch):
+    up, events = uploader(tmp_path, folder(dav))
+    up.set_allowed(False)
+    events.seen.clear()
+    writes = []
+    save = up.queue.save
+    monkeypatch.setattr(up.queue, "save", lambda: writes.append(1) or save())
+    jobs = [UploadJob(str(n), str(song), f"A/{n}.flac") for n in range(3)]
+    try:
+        with pytest.raises(webdav.UploadError):
+            up.add_many([*jobs, UploadJob("x", str(song), "../x.flac")])
+        assert (up.jobs(), writes, events.seen) == ([], [], [])
+        assert up.add_many(jobs[:2]) == [True, True]
+        assert up.add_many(jobs) == [False, False, True]
+        assert len(writes) == 2
+        assert [(job.id, job.state) for job in events.seen] == \
+            [("0", QUEUED), ("1", QUEUED), ("2", QUEUED)]
+        up.set_allowed(True)
+        wait_for(lambda: all(events.of(job.id, DONE) for job in jobs))
+    finally:
+        up.stop()
+    assert (dav.root / "A" / "2.flac").read_bytes() == DATA
+
+
 def test_a_broken_connection_is_retried_from_the_start(dav, song, tmp_path):
     dav.break_put = [100_000]
     up, events = uploader(tmp_path, folder(dav))
