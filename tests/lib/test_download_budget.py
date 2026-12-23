@@ -24,9 +24,10 @@ def test_running_jobs_count_their_growth_and_their_remaining_bytes(tmp_path):
     assert budget.room("b", FREE, 1000, 0) == 1000 - 450 - 250
     assert budget.room("a", FREE, 1000, 0) == 1000 - 450 - 300
     # a finishes: its part becomes the file, its bytes stay counted.
-    a.unlink()
-    (tmp_path / "a").write_bytes(b"x" * 400)
-    budget.release("a", 400)
+    a.write_bytes(b"x" * 400)
+    budget.publishing("a", tmp_path / "a")
+    a.replace(tmp_path / "a")
+    budget.release("a")
     assert budget.room("b", FREE, 1000, 0) == 1000 - 700
     # b is cancelled and its part removed: the room comes back.
     b.unlink()
@@ -51,9 +52,10 @@ def test_a_job_that_ends_during_the_count_is_counted_again(tmp_path):
     def count():
         counts.append(used(tmp_path))
         if len(counts) == 2:        # b's count: a finishes meanwhile
-            a.unlink()
-            (tmp_path / "a").write_bytes(b"x" * 400)
-            worker = threading.Thread(target=budget.release, args=("a", 400),
+            a.write_bytes(b"x" * 400)
+            budget.publishing("a", tmp_path / "a")
+            a.replace(tmp_path / "a")
+            worker = threading.Thread(target=budget.release, args=("a",),
                                       daemon=True)
             worker.start()
             worker.join(5)
@@ -136,6 +138,7 @@ def test_a_file_published_before_its_release_is_counted_once(tmp_path, during):
     a, b = tmp_path / ".a.part", tmp_path / ".b.part"
 
     def publish():
+        budget.publishing("a", tmp_path / "a")
         a.replace(tmp_path / "a")
     budget, counts = _count_during(tmp_path, publish if during else int)
     assert budget.claim("a", a, None, None, FREE, 1000, 0) == 0
@@ -145,14 +148,14 @@ def test_a_file_published_before_its_release_is_counted_once(tmp_path, during):
     if not during:
         publish()
     assert budget.claim("b", b, 500, 500, FREE, 1000, 0) == 0
-    budget.release("a", 400)
+    budget.release("a")
     assert set(counts[1:]) == {400}
     assert budget.room("b", FREE, 1000, 0) == 600
 
 
 def test_a_restarted_job_that_publishes_after_the_count_is_counted(tmp_path):
-    # The part a restart removed is not a published file: once the job
-    # asked for room again, release() adds what it published.
+    # The part a restart removed is not a published file: release() adds
+    # what the job published after the count.
     a, b = tmp_path / ".a.part", tmp_path / ".b.part"
     a.write_bytes(b"x" * 300)
     budget, counts = _count_during(tmp_path, a.unlink)
@@ -160,8 +163,9 @@ def test_a_restarted_job_that_publishes_after_the_count_is_counted(tmp_path):
     assert budget.claim("b", b, 500, 500, FREE, 1000, 0) == 0
     assert budget.room("a", FREE, 1000, 0) == 500
     a.write_bytes(b"x" * 400)
+    budget.publishing("a", tmp_path / "a")
     a.replace(tmp_path / "a")
-    budget.release("a", 400)
+    budget.release("a")
     assert counts == [300, 0, 0]
     assert budget.room("b", FREE, 1000, 0) == 600
 
@@ -282,3 +286,67 @@ def test_a_chunk_written_while_the_parts_are_read_is_not_missed(
         return size
     monkeypatch.setattr(download_budget, "_size", grow_after)
     assert budget.room("b", FREE, 1000, 0) == 600
+
+
+@pytest.mark.parametrize("total", [400, 700, None])
+def test_a_job_that_starts_while_another_is_published_fits(tmp_path, total):
+    # a's part is its file already, the engine has not released a yet
+    # (#250). 700: an estimate that was too high.
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    budget = Budget(lambda: used(tmp_path))
+    assert budget.claim("a", a, total, total, FREE, 1000, 0) == 0
+    a.write_bytes(b"x" * 400)
+    budget.room("a", FREE, 1000, 0)
+    budget.publishing("a", tmp_path / "a")
+    a.rename(tmp_path / "a")
+    assert budget.claim("b", b, 601, 601, FREE, 1000, 0) == 1
+    assert budget.claim("b", b, 600, 600, FREE, 1000, 0) == 0
+    assert budget.room("b", FREE, 1000, 0) == 600
+    budget.release("a")
+    assert budget.room("b", FREE, 1000, 0) == 600
+
+
+def test_a_part_published_during_the_count_is_counted_again(tmp_path):
+    # used() may have looked for the file before it had its name.
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    counts = []
+
+    def count():
+        counts.append(used(tmp_path))
+        if len(counts) == 2:
+            budget.publishing("a", tmp_path / "a")
+            a.rename(tmp_path / "a")
+            counts[-1] = 0
+        return counts[-1]
+    budget = Budget(count)
+    assert budget.claim("a", a, 400, 400, FREE, 1000, 0) == 0
+    a.write_bytes(b"x" * 400)
+    assert budget.claim("b", b, 601, 601, FREE, 1000, 0) == 1
+    assert counts == [0, 0, 400]
+
+
+def test_a_published_file_that_a_cancel_removes_gives_its_room_back(tmp_path):
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    budget = Budget(lambda: used(tmp_path))
+    assert budget.claim("a", a, 400, 400, FREE, 1000, 0) == 0
+    a.write_bytes(b"x" * 400)
+    budget.publishing("a", tmp_path / "a")
+    a.rename(tmp_path / "a")
+    assert budget.claim("b", b, 600, 600, FREE, 1000, 0) == 0
+    (tmp_path / "a").unlink()
+    budget.release("a")
+    assert budget.room("b", FREE, 1000, 0) == 1000
+
+
+def test_a_part_that_could_not_be_published_stays_counted(tmp_path):
+    # The user's folder has another file of that name: the part stays.
+    a, b = tmp_path / ".a.part", tmp_path / ".b.part"
+    (tmp_path / "a").write_bytes(b"x" * 50)
+    budget = Budget(lambda: used(tmp_path))
+    assert budget.claim("a", a, 400, 400, FREE, 1000, 0) == 0
+    a.write_bytes(b"x" * 400)
+    budget.publishing("a", tmp_path / "a")
+    assert budget.claim("b", b, 551, 551, FREE, 1000, 0) == 1
+    assert budget.claim("b", b, 550, 550, FREE, 1000, 0) == 0
+    budget.release("a")
+    assert budget.room("b", FREE, 1000, 0) == 550

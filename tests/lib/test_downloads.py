@@ -7,6 +7,7 @@ import time
 import pytest
 
 from download_server import DownloadServer
+from phosh_toolkit import download_fetch
 from phosh_toolkit import download_storage as storage
 from phosh_toolkit.download_fetch import SIZE, SPACE, part_path
 from phosh_toolkit.download_queue import (DONE, FAILED, PAUSED, QUEUED,
@@ -484,6 +485,35 @@ def test_bytes_counted_twice_do_not_end_a_running_download(
         done = [i for i in "ab" if events.of(i, DONE)]
         assert len(done) == 1
         assert downloader.get("b" if done == ["a"] else "a").error == SPACE
+    finally:
+        downloader.stop()
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_a_job_that_starts_while_another_is_published_fits(
+        files, tmp_path, events, monkeypatch, external):
+    # The first file has its name, but its worker still syncs the folder:
+    # its bytes and what its job expected were both counted (#250).
+    downloader = make(files, tmp_path, events, workers=2, external=external,
+                      limit=2 * len(DATA) + 50_000)
+    downloader.root.mkdir(parents=True, exist_ok=True)
+    sync, started = download_fetch.sync_directory, []
+
+    def slow_sync(directory):
+        if not started:
+            started.append(1)
+            assert (downloader.root / "a").exists()
+            downloader.add(Job("b", "b", size=len(DATA)))
+            wait_for(lambda: events.of("b", FAILED) or
+                     part_path(downloader.root / "b").exists() or
+                     (downloader.root / "b").exists())
+        sync(directory)
+    monkeypatch.setattr(download_fetch, "sync_directory", slow_sync)
+    downloader.add(Job("a", "a", size=len(DATA)))
+    run(downloader)
+    try:
+        wait_for(lambda: events.done("a", "b") or events.of("b", FAILED))
+        assert events.done("a", "b")
     finally:
         downloader.stop()
 

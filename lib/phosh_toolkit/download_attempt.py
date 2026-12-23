@@ -84,18 +84,20 @@ def run(engine, job, cancellable, lock, budget, tell):
         return fetching.call(engine.open_request, cancellable, job, headers)
 
     def publishing():
-        # Saved before the part is published: a file at the target
-        # after a crash here is the engine's own.
-        with lock:
-            current = engine.queue.get(job.id)
-            if current is not None and not current.published:
-                current.published = True
-                engine.queue.save()
+        if engine.external:
+            # Saved before the part is published: a file at the target
+            # after a crash here is the engine's own.
+            with lock:
+                current = engine.queue.get(job.id)
+                if current is not None and not current.published:
+                    current.published = True
+                    engine.queue.save()
+        budget.publishing(job.id, target)
 
     return fetching.fetch(open_request, target, cancellable, progress,
                           job.size, job.resumable, room,
                           overwrite=not engine.external,
-                          publishing=publishing if engine.external else None)
+                          publishing=publishing)
 
 
 def _is_published(engine, job, target, lock):

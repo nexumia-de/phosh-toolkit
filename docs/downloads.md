@@ -206,8 +206,13 @@ are `failed` at once. Being stopped from outside (network condition,
   (nexumia-de/phosh-toolkit#129). An app's `used()` may call
   `Downloader.jobs()`: it runs without the budget's lock, and a job that
   ends during the count, or whose part a restart removes, makes it count
-  again (nexumia-de/phosh-toolkit#143). A file that was published before
-  the count but whose job is released after it counts once. What a part
+  again (nexumia-de/phosh-toolkit#143). The engine tells the count right
+  before a part is published (`Budget.publishing()`): from then on the
+  job's bytes are its file's and it expects no more, so the file counts
+  once also while its worker still syncs the folder and saves the queue,
+  and does not refuse a job that starts then
+  (nexumia-de/phosh-toolkit#250). A part that is gone without that is a
+  restart, which needs its whole room. What a part
   grows during a count is counted twice, never missed; where only that
   would refuse a job, at its start or at a chunk, it is counted again (up
   to 3 times) while the other jobs wait before their next chunk. Each
@@ -299,7 +304,10 @@ in-app default:
   makes the folders itself. Which files move, the new names, the room
   check and the index stay in the app.
 - `used=` lets the app count its own files, since the folder may hold
-  others; `remove_all()` is not for such a folder.
+  others; `remove_all()` is not for such a folder. It must count a
+  finished file as soon as the file has its name, before the app hears
+  `DONE`: the engine expects it there, and a file missing in it is room
+  for the next job, past the limit.
 - `safe_name()` and `unique_name()` build the readable path parts;
   `resolve()` still refuses everything that leaves `root`.
 
