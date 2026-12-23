@@ -117,8 +117,8 @@ removed favourites, which called themselves from their own children. With
 
 Not measured: pages not named here (Ephyra's player, Pensum's journey
 pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
-runtime. Taberna's page was opened in a bare window, because its main
-page needs libadwaita 1.6.
+runtime. In the table, Taberna's page was opened in a bare window, because
+its main page needs libadwaita 1.6.
 
 # Findings
 
