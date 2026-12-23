@@ -154,7 +154,10 @@ class Client:
 
         libsoup reuses an open connection whatever certificate it was
         made with, so another `certificate` means a new session. The old
-        one goes when its last stream is closed."""
+        one goes when its last stream is closed. The request then uses
+        `_local.certificate` for every hop: `certificate` may change
+        meanwhile, and a connection made with the new one would stay in
+        the session of the old one."""
         certificate = self.certificate
         session = getattr(self._local, "session", None)
         if session is None or \
@@ -180,14 +183,15 @@ class Client:
         """The certificate for a hop to `host` of a request the app made
         to the host `asked`, or None: a redirect never chooses who the
         app identifies itself to."""
-        if self.certificate is None or \
+        certificate = self._local.certificate
+        if certificate is None or \
                 host.lower() not in {asked, *self.certificate_hosts}:
             return None
-        return self.certificate
+        return certificate
 
     def _withheld(self, host, first_url):
         """A hop to `host` got no certificate although there is one."""
-        return self.certificate is not None and self._certificate_for(
+        return self._local.certificate is not None and self._certificate_for(
             host, redirects.host(first_url)) is None
 
     def _message(self, method, url, headers, body, content_type, asked,
@@ -345,10 +349,12 @@ def _before_handshake(_msg, event, connection, certificate):
 
 
 def _same_certificate(one, other):
-    """Also for a file that was loaded again."""
+    """Also for a file that was loaded again. With the chain, which is
+    sent too and which is_same() leaves out."""
     if one is None or other is None:
         return one is other
-    return one.is_same(other)
+    return one.is_same(other) and \
+        _same_certificate(one.get_issuer(), other.get_issuer())
 
 
 def _wants_json(headers):

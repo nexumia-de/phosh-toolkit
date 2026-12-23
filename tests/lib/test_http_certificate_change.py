@@ -83,6 +83,38 @@ def test_the_same_certificate_loaded_again_keeps_the_connection(
     assert sessions[0] is sessions[1]
 
 
+def test_the_same_certificate_with_its_chain_is_another_one(new_client, pki):
+    client = new_client()
+    client.certificate = tls.load((pki / "client-combined.pem").read_bytes())
+    session = client._session()
+    client.certificate = tls.load(b"".join(
+        (pki / name).read_bytes()
+        for name in ("client.pem", "ca.pem", "client.key")))
+    assert client._session() is not session
+
+
+@pytest.mark.parametrize("before, meanwhile", CHANGES)
+def test_a_change_during_a_request_does_not_stay_in_the_session(
+        new_client, certificates, optional_server, monkeypatch,
+        before, meanwhile):
+    """The main thread changes the certificate after the worker took its
+    session and changes it back, as an app does that loads it again."""
+    client = new_client()
+    client.certificate = certificates[before]
+    take_session = client._session
+
+    def change_after():
+        session = take_session()
+        client.certificate = certificates[meanwhile]
+        return session
+
+    with monkeypatch.context() as patch:
+        patch.setattr(client, "_session", change_after)
+        assert seen(client, optional_server) == before
+    client.certificate = certificates[before]
+    assert seen(client, optional_server) == before
+
+
 def test_a_stream_survives_a_change_of_the_certificate(
         new_client, certificates, optional_server):
     client = new_client()

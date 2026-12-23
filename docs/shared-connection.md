@@ -349,12 +349,18 @@ and glib-networking 2.80.0:
   `_before_handshake()` now switches `session-resumption-enabled` off for
   every connection. Up to 2.90.1 the property only stops tickets from
   being stored, not from being used; that is enough as long as all
-  connections to the server in the process come from `http.Client`.
+  connections to the server in the process come from `http.Client`. An
+  app with a `Soup.Session` of its own to the same server (Nauta's sync
+  WebSocket) has to switch the property off there too, in the
+  message's `network-event` at `TLS_HANDSHAKING`; otherwise its ticket
+  brings the old certificate back (seen with nginx).
 - **Open connections.** libsoup reuses one whatever certificate it was
   made with. `Client._session()` starts a new session in a thread when
   `Client.certificate` is another one (the same file loaded again is
-  not). A stream that is still open keeps the old session until it is
-  closed.
+  not, the same certificate with another chain is). A stream that is
+  still open keeps the old session until it is closed. A request uses
+  the certificate its session was taken with for every hop, so a change
+  half way through leaves no connection of the other one behind.
 
 Cost: a full handshake per new connection. It needs no more round trips
 than a resumed one in TLS 1.3, only the certificates and signatures: with
@@ -362,16 +368,19 @@ nginx on the same machine 5.0 instead of 3.5 ms per connection (P-256
 keys, 300 connections). Requests on an open connection cost nothing.
 
 - Tested (`tests/lib/test_http_certificate_change.py`): chosen, removed
-  and replaced, with a new client and the same one; a stream survives the
-  change. The tests of a new client fail without the fix when run one at
-  a time; in one process, tickets left by an earlier test's server can
-  hide it.
+  and replaced, with a new client and the same one, and during a request
+  (simulated between taking the session and sending, no real race); a
+  stream survives the change. The tests of a new client fail without the
+  fix when run one at a time; in one process, tickets left by an earlier
+  test's server can hide it.
 - Checked by hand against nginx: HTTP/2 and 1.1, TLS 1.2 and 1.3,
   certificate required and optional; 12 threads with open streams while
   the certificate changed every 20 ms, 15 s each, without an error. Not
   tested: the phone, newer versions of libsoup and glib-networking. Not
   covered: a change of `certificate_hosts` alone, which leaves open
-  connections as they are.
+  connections as they are, and a host that is asked both directly and
+  through a redirect that withholds the certificate: libsoup may use one
+  connection for both.
 
 # Redirects (`redirects`, `http`)
 
