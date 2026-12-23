@@ -1,0 +1,1 @@
+* **Update**: [Shared code](../shared-connection.md) and [design](../design.md) rule 6: the button of `widgets.error_page()` says "Try Again" instead of "Retry" (nexumia-de/ephyra#120), the word banners already use (design P4); one action, one word. An app test that looks for "Retry" on such a page has to change with the pin: of the apps, Ephyra and Nauta use `error_page()`.
