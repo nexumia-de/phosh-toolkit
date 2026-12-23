@@ -4,6 +4,8 @@ row per saved network with a remove button, "Add Current Wi-Fi" and
 connection_form.ConnectionForm."""
 from gi.repository import Adw, GLib, Gtk
 
+from phosh_toolkit.widgets import weakly
+
 
 class HomeNetworks:
     """The Wi-Fi list in `group` (an Adw.PreferencesGroup), after the rows
@@ -22,11 +24,11 @@ class HomeNetworks:
         self.add_current = Adw.ActionRow(title="Add Current Wi-Fi",
                                          activatable=True)
         self.add_current.add_prefix(Gtk.Image(icon_name="list-add-symbolic"))
-        self.add_current.connect("activated", self.on_add_current)
+        self.add_current.connect("activated", weakly(self.on_add_current))
         group.add(self.add_current)
         self.add_named = Adw.EntryRow(title="Add Wi-Fi by Name",
                                       show_apply_button=True)
-        self.add_named.connect("apply", self._on_add_named)
+        self.add_named.connect("apply", weakly(self._on_add_named))
         group.add(self.add_named)
         self._refresh_networks()
         self._refresh_current()
@@ -44,7 +46,7 @@ class HomeNetworks:
             remove.add_css_class("flat")
             remove.update_property([Gtk.AccessibleProperty.LABEL],
                                    [f"Remove {ssid}"])
-            remove.connect("clicked", self._on_remove_network, ssid)
+            remove.connect("clicked", weakly(self._on_remove_network), ssid)
             row.add_suffix(remove)
             self.group.add(row)
             self.rows.append(row)

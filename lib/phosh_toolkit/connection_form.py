@@ -10,11 +10,16 @@ from phosh_toolkit.connection_check import describe_error  # noqa: F401
 from phosh_toolkit.form_message import FormMessage
 from phosh_toolkit.home_networks import HomeNetworks
 from phosh_toolkit.http import Client, HttpError, origin
+from phosh_toolkit.widgets import weakly
 
 
 class ConnectionForm:
     """Groups for the remote address, client certificate and home network,
     filled from and saved to an account.
+
+    Whoever makes the form keeps it (`self.form = …` on the page): its
+    rows do not, so that it goes with the page. A running check() keeps
+    it until the answer.
 
     - `account` has `remote_url`, `local_url`, `home_networks` (list) and
       `certificate` (bool: a certificate is saved).
@@ -114,10 +119,10 @@ class ConnectionForm:
                                           network.current_ssids())
         self._rewriting = False
         for entry in (self.remote, self.password, self.hosts_entry, self.local):
-            entry.connect("changed", self._on_edited)
+            entry.connect("changed", weakly(self._on_edited))
         if self.proxy is not None:
-            self.proxy_user.connect("changed", self._on_edited)
-            self.proxy_password.connect("changed", self._on_edited)
+            self.proxy_user.connect("changed", weakly(self._on_edited))
+            self.proxy_password.connect("changed", weakly(self._on_edited))
 
     @property
     def groups(self):

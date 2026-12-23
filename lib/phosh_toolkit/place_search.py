@@ -13,6 +13,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, GLib, GObject, Gtk  # noqa: E402
 
 from phosh_toolkit import geocode, services, tasks, widgets  # noqa: E402
+from phosh_toolkit.widgets import weakly  # noqa: E402
 
 SEARCH_ICON = "system-search-symbolic"
 COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"
@@ -68,13 +69,13 @@ class SearchDialog(Adw.Dialog):
                                      placeholder_text=placeholder)
         self.entry.update_property([Gtk.AccessibleProperty.LABEL],
                                    ["Search places"])
-        self.entry.connect("activate", self._on_activate)
-        self.entry.connect("stop-search", lambda *_: self.close())
+        self.entry.connect("activate", weakly(self._on_activate))
+        self.entry.connect("stop-search", weakly(self._on_stop_search))
 
         self.results = Gtk.ListBox(css_classes=["boxed-list"],
                                    selection_mode=Gtk.SelectionMode.NONE,
                                    valign=Gtk.Align.START)
-        self.results.connect("row-activated", self._on_row_activated)
+        self.results.connect("row-activated", weakly(self._on_row_activated))
         found = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
                         margin_start=12, margin_end=12, margin_top=6,
                         margin_bottom=12)
@@ -105,6 +106,9 @@ class SearchDialog(Adw.Dialog):
         self.set_child(view)
         # The dialog has no other purpose than typing.
         self.set_focus(self.entry)
+
+    def _on_stop_search(self, _entry):
+        self.close()
 
     def _on_activate(self, entry):
         query = entry.get_text()

@@ -5,6 +5,7 @@ from gi.repository import Adw, GObject, Gtk
 
 from phosh_toolkit import folder_group, folder_picker
 from phosh_toolkit.folders import is_missing
+from phosh_toolkit.widgets import weakly
 
 
 class FolderRow(Adw.ActionRow):
@@ -33,7 +34,7 @@ class FolderRow(Adw.ActionRow):
         button.add_css_class("flat")
         button.update_property([Gtk.AccessibleProperty.LABEL],
                                [reset_label])
-        button.connect("clicked", lambda *_: self.reset())
+        button.connect("clicked", weakly(self._on_reset))
         self.add_suffix(button)
         self.reset_button = button
         self.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
@@ -79,6 +80,9 @@ class FolderRow(Adw.ActionRow):
             toast = Adw.Toast(title="Folder reset", button_label="Undo")
             toast.connect("button-clicked", lambda *_: self.choose(old))
             target.add_toast(toast)
+
+    def _on_reset(self, _button):
+        self.reset()
 
     def _on_activated(self, _row):
         folder_picker.choose_folders(
