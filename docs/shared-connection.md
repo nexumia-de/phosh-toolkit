@@ -713,7 +713,10 @@ menu.append("What's New", "app.whats-new")
   feature (patch number 0, as `release.py` counts). None on a fresh
   install, after fixes only or without notes. An app that gets this module
   with an update knows no earlier version: its first toast comes with the
-  update after that.
+  update after that. With Large Text the version goes on a second line
+  (#215), as one line is too long at 360 px; the toast then has a custom
+  title and `get_title()` is empty. At the normal text size it is a plain
+  title, which apps' tests can read.
 - **Dialog** (`app.whats-new`): every release newer than the last version
   run, else the last five. A release shows its first three entries
   (`HIGHLIGHTS`; `release.py` writes features first, then improvements,
