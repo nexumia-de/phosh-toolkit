@@ -14,7 +14,7 @@ os.environ["PHOSH_TOOLKIT_TEST_KEYRING"] = "memory"
 
 from gi.repository import Gio  # noqa: E402
 
-from phosh_toolkit import testing  # noqa: E402
+from phosh_toolkit import i18n, testing  # noqa: E402
 
 MEDIA = bytes(range(256)) * 4096   # 1 MiB for range tests
 
@@ -228,3 +228,10 @@ def mtls_server(pki):
 @pytest.fixture
 def trust(pki):
     return Gio.TlsFileDatabase.new(str(pki / "ca.pem"))
+
+
+@pytest.fixture
+def language():
+    """i18n.use(); back to English after the test."""
+    yield i18n.use
+    i18n.use("")
