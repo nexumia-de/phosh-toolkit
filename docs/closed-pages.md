@@ -97,6 +97,10 @@ Memory of Ephyra's process from the 5th to the 30th time the page of a
 series was opened and closed, one run each: 295 → 319 MB before,
 301 → 310 MB with `Closer`.
 
+In Mirage's own test its places page with one saved place stayed too, as
+did its coordinate, place and route dialogs; with `Closer` all are freed
+(nexumia-de/mirage#77).
+
 Not measured: pages not named here (Ephyra's player, Pensum's journey
 pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
 runtime. Taberna's page was opened in a bare window, because its main
