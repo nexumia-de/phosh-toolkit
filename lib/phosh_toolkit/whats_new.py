@@ -65,7 +65,12 @@ class WhatsNew:
                                            seen.entries)
         if not release_notes.worth_a_toast(self.new, seen.entries):
             return False
-        add_toast(Adw.Toast(title=f"Updated to {self.new[0].name}",
+        newest = self.new[0]
+        # A toast's title is one line, cut off at 360 px next to the
+        # button: "Updated to Nightly 1.5" lost its version there (#203).
+        title = (newest.name if newest.development
+                 else f"Updated to {newest.name}")
+        add_toast(Adw.Toast(title=title,
                             button_label="What's New",
                             action_name="app.whats-new",
                             timeout=TOAST_TIMEOUT))

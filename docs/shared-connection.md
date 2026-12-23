@@ -733,7 +733,8 @@ menu.append("What's New", "app.whats-new")
   directory (`state` names another file), nothing leaves the phone.
 - **Nightly app**: its development release has another version in every
   build, so the *text* is compared: a build with the same entries is not
-  new, and the toast ("Updated to Nightly 1.5") appears only when one of
+  new, and the toast (only "Nightly 1.5": with "Updated to" the version
+  is cut off at 360 px, #203) appears only when one of
   the three highlights is new and the pending fragments contain a
   feature. A new feature beyond the third entry gives no toast; it is in
   the dialog.
