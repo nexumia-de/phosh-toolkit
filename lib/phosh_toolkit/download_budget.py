@@ -24,9 +24,14 @@ class Budget:
     as growth), never missed. Where that alone would refuse a job, it is
     counted again while the other jobs wait in room() (_settle()).
 
+    A part that is gone means a restart, which needs the job's whole
+    room again, unless the job said publishing() before: then its bytes
+    are the target's and it expects no more, also until release().
+
     `used()` is the app's and may take the engine's lock
     (Downloader.jobs()), which the engine holds while it calls
-    release(): it is never called with `_lock` held."""
+    release(): it is never called with `_lock` held. It must count a
+    published file from the moment it has its name, not from DONE."""
 
     def __init__(self, used):
         self._used = used           # () -> bytes below the root
@@ -70,9 +75,7 @@ class Budget:
         with self._lock:
             claim = self._claims.get(key)
             if claim is not None:
-                claim.last = _size(claim.part)
-                claim.low = min(claim.low, claim.last)
-                claim.gone = False      # a restart, not published
+                claim.low = min(claim.low, _size(claim.part))
         if self._doubtful(key, refused):
             with self._counting:
                 self._settle(key, refused)
@@ -80,17 +83,24 @@ class Budget:
             return storage.room(self._taken(key),
                                 free, limit, reserve)
 
+    def publishing(self, key, target):
+        """Job `key` is complete and its part becomes `target` next.
+        Call it before the rename."""
+        with self._lock:
+            claim = self._claims.get(key)
+            if claim is not None:
+                claim.target = target
+
     def _count(self):
         """Set `_base` from used(). Call with `_counting` held."""
         while True:
             # Parts first: what they grow during the count is counted
             # twice, never missed.
             with self._lock:
-                seen = {}
+                parts, seen = {}, {}
                 for k, claim in self._claims.items():
-                    seen[k] = claim.low = _size(claim.part)
-                    claim.gone = seen[k] < claim.last
-                    claim.last = max(claim.last, seen[k])
+                    parts[k] = claim.low = _size(claim.part)
+                    seen[k] = claim.size()
             base = self._used()
             with self._lock:
                 if self._claims.keys() != seen.keys():
@@ -98,13 +108,14 @@ class Budget:
                     # counted twice. No job starts during a count, so
                     # this repeats at most once per running job.
                     continue
-                now = {k: _size(c.part) for k, c in self._claims.items()}
-                if any(min(c.low, now[k]) < seen[k]
+                now = {k: c.size() for k, c in self._claims.items()}
+                if any(min(c.low, _size(c.part)) < parts[k]
                        for k, c in self._claims.items()):
                     # A restart removed a part meanwhile (or the job
                     # published it): the count may miss bytes that
                     # `seen` still holds. A job restarts before its
-                    # first byte only, so this ends as well.
+                    # first byte only and publishes once, so this ends
+                    # as well.
                     continue
                 for k, claim in self._claims.items():
                     claim.seen = seen[k]
@@ -133,15 +144,14 @@ class Budget:
             return bool(self._twice and refused(used)
                         and not refused(used - self._twice))
 
-    def release(self, key, published=0):
-        """The job ended; `published`: bytes of the file it finished
-        (its part is gone then), 0 if it failed or was removed."""
+    def release(self, key):
+        """The job ended. What it leaves on the disk now, its part or
+        its published file, stays counted: call it after a cancelled
+        job's files were removed."""
         with self._lock:
             claim = self._claims.pop(key, None)
             if claim is not None:
-                if claim.gone:
-                    published = 0       # the last count saw the file
-                self._base += _size(claim.part) - claim.seen + published
+                self._base += claim.size() - claim.seen
 
     def _taken(self, key):
         """Bytes used, plus what the running jobs other than `key` still
@@ -149,23 +159,30 @@ class Budget:
         two readings would be in neither sum."""
         taken = self._base
         for k, claim in self._claims.items():
-            size = _size(claim.part)
+            size = claim.size()
             taken += size - claim.seen
-            if k != key and claim.total is not None:
+            if k != key and claim.total is not None and claim.target is None:
                 taken += max(claim.total - size, 0)
         return taken
 
 
 class _Claim:
-    __slots__ = ("part", "total", "seen", "low", "last", "gone")
+    __slots__ = ("part", "target", "total", "seen", "low")
 
     def __init__(self, part, total, seen):
         self.part = part
+        self.target = None      # set before the part is published there
         self.total = total
-        self.seen = seen        # part size when _base was counted
-        self.low = seen         # smallest size since the last count began
-        self.last = seen        # size when the job last asked for room
-        self.gone = False       # the part had vanished before that count
+        self.seen = seen        # size() when _base was counted
+        self.low = seen         # smallest part since the last count began
+
+    def size(self):
+        """Bytes the job has on the disk. The part is read first: once it
+        is gone, the target is there."""
+        size = _size(self.part)
+        if not size and self.target is not None:
+            size = _size(self.target)
+        return size
 
 
 def _size(path):
