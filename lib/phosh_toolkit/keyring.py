@@ -101,8 +101,9 @@ class Keyring:
         that must not take that for "never signed in".
 
         With a locked keyring that has the secret this opens the
-        keyring's password prompt and blocks until it is answered (worker thread). Do not repeat a
-        failed read on a timer: every one prompts again."""
+        keyring's password prompt and blocks until it is answered (worker
+        thread). Do not repeat a failed read on a timer: every one prompts
+        again."""
         if kind in self._memory:
             return self._memory[kind]
         Secret = self._secret()
