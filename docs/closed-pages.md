@@ -49,8 +49,15 @@ Only classes of the app's package and plain `Adw.Dialog` and
   again (Taberna's filter page) would come back empty: wrap it in
   `closing.keep(page)`.
 - **An answer that still reads the fields** (saving a form): the page has
-  a property `waiting` that is true until the answer came; it is emptied
-  after that.
+  a property `waiting` that is `True` until the answer came; it is
+  emptied after that. Any other value, such as a widget of that name,
+  does not count.
+- **Pages in a dialog's own navigation** are not followed: a subpage that
+  the user leaves while the `Adw.PreferencesDialog` stays open, and the
+  pages of an `Adw.NavigationView` inside an `Adw.Dialog`, stay if they
+  hold themselves (tried in a bare window). Their handlers use
+  `widgets.weakly()`. A subpage still open when the preferences close is
+  freed.
 - **Widgets inside the page** that hold themselves, because their own
   children call them (a row, a preferences group, a menu), also hold the
   page if they refer to it. They connect with `widgets.weakly()`

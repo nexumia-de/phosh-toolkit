@@ -180,6 +180,19 @@ def test_a_closed_dialog_is_freed(window, make):
     assert is_freed(ref)
 
 
+def test_a_plain_dialog_is_freed(window):
+    dialog = Adw.Dialog(title="Plain")
+    button = Gtk.Button(label="Close")
+    button.connect("clicked", lambda *_: dialog.close())
+    dialog.set_child(button)
+    show(window, dialog)
+    ref = weakref.ref(dialog)
+    close(dialog)
+    assert dialog.get_child() is not None   # not within the signal
+    del dialog, button
+    assert is_freed(ref)
+
+
 def test_a_window_without_a_navigation_view_can_be_followed():
     Adw.init()
     window = Adw.ApplicationWindow(content=Gtk.Label())
@@ -241,4 +254,16 @@ def test_a_waiting_dialog_keeps_its_fields_until_the_answer(window):
     assert not closed(dialog) and dialog.button.get_label() == "Save"
     dialog.waiting = False
     del dialog
+    assert is_freed(ref)
+
+
+def test_a_widget_called_waiting_is_no_pending_answer(window):
+    """Ephyra's player page calls its spinner so."""
+    page = Page()
+    page.waiting = Gtk.Box()
+    page.get_child().append(page.waiting)
+    window.nav.push(page)
+    ref = weakref.ref(page)
+    pop(window, page)
+    del page
     assert is_freed(ref)

@@ -83,7 +83,8 @@ class Closer:
     def _free(self, widget):
         if widget.get_parent() is not None:
             return GLib.SOURCE_REMOVE       # shown again
-        if getattr(widget, "waiting", False):
+        # Only True: an app may call a widget so (Ephyra's player page).
+        if getattr(widget, "waiting", False) is True:
             # The answer still reads its fields (the address to save).
             if isinstance(widget, Adw.PreferencesDialog):
                 # But nobody can sign in on the proxy's login page any
