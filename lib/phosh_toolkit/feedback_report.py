@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
+from phosh_toolkit.i18n import N_
+
 PROBLEM = "problem"
 IDEA = "idea"
 
@@ -22,7 +24,8 @@ class Kind:
     template: str
     label: str
     # Form field id that takes the user's text, and its heading in the
-    # rendered issue (the field's label in the form).
+    # rendered issue (the field's label in the form). The issue is always
+    # in English; only the dialog translates the heading.
     field: str
     heading: str
     # Whether the form has the `version` and `device` fields.
@@ -30,9 +33,9 @@ class Kind:
 
 
 KINDS = {
-    PROBLEM: Kind("bug.yml", "bug", "what", "What happened", True),
+    PROBLEM: Kind("bug.yml", "bug", "what", N_("What happened"), True),
     IDEA: Kind("feature.yml", "enhancement", "problem",
-               "What do you want to do", False),
+               N_("What do you want to do"), False),
 }
 
 

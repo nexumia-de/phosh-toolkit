@@ -7,7 +7,7 @@ import pytest
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-from phosh_toolkit import whats_new  # noqa: E402
+from phosh_toolkit import i18n, whats_new  # noqa: E402
 from phosh_toolkit.release_notes import Release  # noqa: E402
 from phosh_toolkit.testing import run_until  # noqa: E402
 from phosh_toolkit.whats_new_dialog import date_text  # noqa: E402
@@ -115,13 +115,18 @@ def font():
 
 
 @pytest.mark.parametrize("scale, lines", [(1, 1), (1.25, 2), (1.5, 2)])
-@pytest.mark.parametrize("new, text", [
-    ("0.10.0", "Updated to 0.10"), ("0.10.12", "Updated to 0.10.12"),
-    ("0.10.0~dev.20261223120000.fffffff", "Nightly 0.10")])
-def test_the_toast_shows_the_whole_version_at_360_px(start, font, new, text,
-                                                     scale, lines):
+@pytest.mark.parametrize("locale, new, text, button", [
+    ("", "0.10.0", "Updated to 0.10", "What's New"),
+    ("", "0.10.12", "Updated to 0.10.12", "What's New"),
+    ("", "0.10.0~dev.20261223120000.fffffff", "Nightly 0.10", "What's New"),
+    ("de", "0.10.12", "Update auf 0.10.12", "Neuigkeiten"),
+    ("de", "0.10.0~dev.20261223120000.fffffff", "Nightly 0.10",
+     "Neuigkeiten")])
+def test_the_toast_shows_the_whole_version_at_360_px(
+        start, font, language, locale, new, text, button, scale, lines):
     """At the normal size, with Large Text (1.25) and larger."""
     font(scale)
+    i18n.use(locale)
     start(("0.9.1", "A"))
     releases = [(new, "B"), ("0.10.0", "B"), ("0.9.1", "A")]
     _, (toast,) = start(*(releases if new == "0.10.12" else
@@ -152,7 +157,7 @@ def test_the_toast_shows_the_whole_version_at_360_px(start, font, new, text,
         # Beyond Large Text "Updated to" and the button lose their end.
         if scale <= 1.25:
             assert not layout.is_ellipsized()
-            assert not label("What's New").get_layout().is_ellipsized()
+            assert not label(button).get_layout().is_ellipsized()
     finally:
         window.destroy()
 
