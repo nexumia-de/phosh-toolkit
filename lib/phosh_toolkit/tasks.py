@@ -17,25 +17,41 @@ _pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="worker")
 _PRIORITY = GLib.PRIORITY_DEFAULT
 
 
+class _Call:
+    """What one call refers to. The worker reaches fn, args, done and the
+    outcome only through this object and _deliver empties it, so the main
+    loop always drops the last reference: one of them may be all that
+    keeps a closed page alive, and GTK objects must be freed on the main
+    thread (#165)."""
+
+    def __init__(self, fn, done, args):
+        self.fn, self.done, self.args = fn, done, args
+        self.result = self.error = None
+
+
 def run(fn, done=None, *args):
     """Call fn(*args) in a worker; then done(result, error) on the main
     loop, with exactly one of them not None (result may be None too when
     fn returns nothing)."""
-    def work():
-        try:
-            result = fn(*args)
-        except Exception as e:  # delivered to the caller, also bugs
-            if not hasattr(e, "kind"):
-                log.exception("task failed")
-            GLib.idle_add(_deliver, done, None, e,
-                          priority=_PRIORITY)
-        else:
-            GLib.idle_add(_deliver, done, result, None,
-                          priority=_PRIORITY)
-    return _pool.submit(work)
+    return _pool.submit(_work, _Call(fn, done, args))
 
 
-def _deliver(done, result, error):
+def _work(call):
+    # No local variable for anything `call` holds: it would live on here
+    # after the main loop has emptied `call`.
+    try:
+        call.result = call.fn(*call.args)
+    except Exception as e:  # delivered to the caller, also bugs
+        if not hasattr(e, "kind"):
+            log.exception("task failed")
+        call.error = e
+    # After the except block, which refers to the error until it ends.
+    GLib.idle_add(_deliver, call, priority=_PRIORITY)
+
+
+def _deliver(call):
+    done, result, error = call.done, call.result, call.error
+    call.__dict__.clear()
     if done is not None:
         done(result, error)
     return GLib.SOURCE_REMOVE
