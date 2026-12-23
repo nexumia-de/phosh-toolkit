@@ -3,6 +3,7 @@ for the toolkit's repository and for the commands that need a display."""
 
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -99,6 +100,38 @@ def test_a_second_run_does_not_need_the_lock(world):
     (app / ".phosh-toolkit/.git/index.lock").touch()
     result = run()
     assert result.returncode == 0, result.stderr
+
+
+def test_a_second_run_does_not_set_the_checkout_up_again(world):
+    """The same for "git init", which locks the configuration."""
+    toolkit, app, run = world
+    pin(app, toolkit, commit_toolkit(toolkit, "pinned"))
+    assert run().returncode == 0
+    (app / ".phosh-toolkit/.git/config.lock").touch()
+    result = run()
+    assert result.returncode == 0, result.stderr
+
+
+def test_first_runs_side_by_side_wait_for_each_other(world):
+    toolkit, app, run = world
+    pin(app, toolkit, commit_toolkit(toolkit, "pinned"))
+    head = git(app, "rev-parse", "HEAD")
+    with ThreadPoolExecutor(6) as pool:
+        results = list(pool.map(lambda _: run(), range(6)))
+    assert [r.stderr for r in results if r.returncode] == []
+    assert git(app, "rev-parse", "HEAD") == head
+
+
+def test_an_unfinished_checkout_does_not_reach_the_app_repository(world):
+    """Git passes over a .git that is no repository yet, up to the app's."""
+    toolkit, app, run = world
+    pin(app, toolkit, commit_toolkit(toolkit, "pinned"))
+    head = git(app, "rev-parse", "HEAD")
+    (app / ".phosh-toolkit/.git").mkdir(parents=True)
+    result = run()
+    assert git(app, "rev-parse", "HEAD") == head
+    assert result.returncode == 0, result.stderr
+    assert (app / ".phosh-toolkit/version").read_text() == "pinned"
 
 
 def test_the_app_repository_is_left_alone(world):

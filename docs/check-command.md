@@ -8,6 +8,9 @@ sources:
   - id: issue161
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/161
     title: One check command per repository that runs exactly what CI's test job runs
+  - id: issue171
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/171
+    title: "examples/check.sh: two runs side by side fail at git init"
 ---
 
 # Why
@@ -68,9 +71,14 @@ The script takes Python from Debian's own setting
 version, while the cloud hosts point `python3` and `/usr/bin/python3` at
 another one.
 
-Two narrow runs side by side work once the pinned toolkit's
-`apt-install.sh` skips installed packages (the tag after v0.17.0);
-before, they meet at apt's lock.
+Runs side by side work, also the first ones: one at a time prepares
+`.phosh-toolkit/`, under a lock (`flock`) on that folder which ends
+before the packages and the tests [^issue171]. The folder counts as set
+up only when Git accepts its `.git` as a repository: Git passes over an
+unfinished one up to the app's repository, and the checkout would land
+there. The runs must pin the same commit. They also need a pinned
+toolkit whose `apt-install.sh` skips installed packages (the tag after
+v0.17.0); before, they meet at apt's lock.
 
 Tests: `tests/test_app_check.py` runs the template against a stand-in
 for the toolkit's repository, `tests/test_apt_install.py` the installer
@@ -78,3 +86,4 @@ with a stand-in for apt. Pulsus is the first app
 (nexumia-de/pulsus); the others have an issue each, listed on issue 161.
 
 [^issue161]: One check command per repository that runs exactly what CI's test job runs
+[^issue171]: examples/check.sh: two runs side by side fail at git init
