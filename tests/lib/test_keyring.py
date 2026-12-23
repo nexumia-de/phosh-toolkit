@@ -1,6 +1,7 @@
 """Keyring.session_only: a secret the keyring did not take is only kept in
 memory, and the app can tell the user so. Keyring.read: "the keyring could
-not be asked" is not "it has no such secret"."""
+not be asked" is not "it has no such secret". Keyring.clear: whether the
+secret is gone."""
 import pytest
 
 from phosh_toolkit.keyring import Keyring, KeyringUnavailable
@@ -51,7 +52,11 @@ class LockedSecret:
         return [Entry()] if attributes["kind"] in self.locked else []
 
     def password_clear_sync(self, schema, attributes, cancellable):
-        self.stored.pop(attributes["kind"], None)
+        if self.dismissed:
+            raise GLibError("Couldn't retrieve the secret from the portal")
+        if attributes["kind"] in self.locked:
+            return False        # as for an entry that does not exist
+        return self.stored.pop(attributes["kind"], None) is not None
 
 
 def keyring(secret, monkeypatch):
@@ -156,3 +161,69 @@ def test_read_ignores_the_same_kind_of_another_app(monkeypatch):
     monkeypatch.setattr(secret, "password_search_sync",
                         lambda *args: [Entry("de.nexumia.Other")])
     assert keyring(secret, monkeypatch).read("token") is None
+
+
+def test_clear_says_that_the_entry_is_gone(monkeypatch):
+    secret = LockedSecret()
+    secret.stored["token"] = "abc"
+    k = keyring(secret, monkeypatch)
+    assert k.clear("token") is True
+    assert secret.stored == {}
+    assert k.clear("token") is True     # nothing there
+
+
+def test_clear_reports_a_keyring_that_could_not_be_asked(monkeypatch):
+    secret = LockedSecret()
+    secret.stored["token"] = "abc"
+    secret.dismissed = True
+    k = keyring(secret, monkeypatch)
+    assert k.clear("token") is False
+    secret.dismissed = False
+    assert k.clear("token") is True
+
+
+def test_clear_reports_an_entry_that_stayed_locked(monkeypatch):
+    secret = LockedSecret()
+    secret.stored["token"] = "abc"
+    secret.locked.add("token")
+    k = keyring(secret, monkeypatch)
+    assert k.clear("token") is False
+    assert k.clear("other") is True
+    secret.locked.clear()
+    assert k.clear("token") is True
+    assert secret.stored == {}
+
+
+def test_clear_reports_a_failed_search_for_what_is_left(monkeypatch):
+    secret = LockedSecret()
+
+    def search(*args):
+        raise GLibError("The connection is closed")
+
+    monkeypatch.setattr(secret, "password_search_sync", search)
+    assert keyring(secret, monkeypatch).clear("token") is False
+
+
+def test_clear_that_fails_still_drops_the_copy_in_memory(monkeypatch):
+    secret = LockedSecret()
+    k = keyring(secret, monkeypatch)
+    k.store("token", "abc")
+    secret.dismissed = True
+    assert k.clear("token") is False
+    assert not k.session_only("token")
+
+
+def test_clear_without_libsecret_does_not_know(monkeypatch):
+    """An earlier run may have had libsecret and stored the secret."""
+    k = keyring(None, monkeypatch)
+    k.store("token", "abc")
+    assert k.clear("token") is False
+    assert not k.session_only("token")
+
+
+def test_clear_in_test_mode_is_a_working_keyring(monkeypatch):
+    monkeypatch.setenv(ENV, "memory")
+    k = Keyring("de.nexumia.Test", {}, memory_env=ENV)
+    k.store("token", "abc")
+    assert k.clear("token") is True
+    assert k.read("token") is None
