@@ -2,6 +2,8 @@
 a floating dialog on the desktop. Searches only when the user presses
 Enter: the usage policy forbids search as you type
 (docs/place-search.md)."""
+import json
+import logging
 import urllib.error
 
 import gi
@@ -15,6 +17,8 @@ from phosh_toolkit import geocode, services, tasks, widgets  # noqa: E402
 SEARCH_ICON = "system-search-symbolic"
 COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"
 
+log = logging.getLogger("phosh_toolkit.place_search")
+
 
 def _problem(error):
     """(icon, description) of the page for a failed search."""
@@ -24,6 +28,25 @@ def _problem(error):
         return SEARCH_ICON, "The search service has a problem, try again later"
     return ("network-offline-symbolic",
             "Check the internet connection and try again")
+
+
+def _cause(error):
+    """What the log says about a failed search: types and numbers only,
+    as the text of an error may contain the URL and with it the query."""
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTPError {error.code}"
+    if isinstance(error, json.JSONDecodeError):
+        return (f"JSONDecodeError at {error.pos} of {len(error.doc)} "
+                "characters")
+    text = type(error).__name__
+    if isinstance(error, OSError) and error.errno is not None:
+        text += f" {error.errno}"
+    # URLError has the real error as its reason, the geocoder's "bad
+    # answer" (also a dropped connection) as its cause.
+    inner = getattr(error, "reason", None)
+    if not isinstance(inner, Exception):
+        inner = error.__cause__
+    return f"{text} from {_cause(inner)}" if inner else text
 
 
 class SearchDialog(Adw.Dialog):
@@ -103,6 +126,7 @@ class SearchDialog(Adw.Dialog):
         try:
             return self._geocoder.search(query), None
         except (OSError, ValueError) as error:
+            log.warning("search failed: %s", _cause(error))
             return [], error
 
     def _on_done(self, generation, answer, bug):
