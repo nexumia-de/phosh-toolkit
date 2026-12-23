@@ -53,7 +53,9 @@ def runs(monkeypatch):
     runs = Runs()
     monkeypatch.setattr(gc, "collect", lambda generation=2: runs.append(generation))
     monkeypatch.setattr(gc, "get_count", lambda: (runs.allocated, 0, 0))
-    monkeypatch.setattr(collector, "_since_full", 0)
+    for name, value in (("_since_full", 0), ("_looks", 0), ("_last", 0),
+                        ("_active", False)):
+        monkeypatch.setattr(collector, name, value)
     return runs
 
 
@@ -69,6 +71,21 @@ def test_all_objects_are_looked_at_after_enough_young_ones(runs):
     for _ in range(10):
         collector._tick()
     assert runs == [1, 1, 1, 1, 2] * 2
+
+
+def test_all_objects_are_looked_at_in_time_when_little_is_kept(runs):
+    """What came and went between two looks does not show in the count, so
+    an old closed page would otherwise stay for hours."""
+    for n in range(2 * collector.LOOKS):
+        runs.allocated = n % 7
+        collector._tick()
+    assert runs == [2, 2]
+    # Idle again. The full run emptied Python's free lists, which fill
+    # up in the first two looks: that is no work.
+    for allocated in [3, 4] + [4] * 10 * collector.LOOKS:
+        runs.allocated = allocated
+        collector._tick()
+    assert runs == [2, 2]
 
 
 def test_without_a_main_loop_python_collects_by_itself():

@@ -20,9 +20,17 @@ EVERY = 5
 # where Python's defaults (700 and 10 * 10 * 700) are.
 YOUNG = 700
 FULL = 70_000
+# Looks (5 minutes) after which all objects are looked at in any case,
+# unless the app was idle. The number of allocations is a net one: what
+# came and went between two looks does not show, and a page that was open
+# for a while before it was closed is freed only by a look at all.
+LOOKS = 60
 
 _installed = False
-_since_full = 0
+_since_full = 0     # allocations
+_looks = 0          # since the last look at all objects
+_last = 0           # allocations at the look before
+_active = False     # did they change since the last look at all objects?
 
 
 def install():
@@ -42,13 +50,19 @@ def _start():
 
 
 def _tick():
-    global _since_full
+    global _since_full, _looks, _last, _active
     allocated = gc.get_count()[0]
+    _looks += 1
+    # Not compared at first: a full run empties Python's free lists, and
+    # refilling them takes two looks and would pass for work in an idle app.
+    if _looks > 2 and allocated != _last:
+        _active = True
+    _last = allocated
     if allocated > YOUNG:
         _since_full += allocated
-        if _since_full > FULL:
-            _since_full = 0
-            gc.collect()
-        else:
-            gc.collect(1)
+    if _since_full > FULL or (_active and _looks >= LOOKS):
+        _since_full, _looks, _active = 0, 0, False
+        gc.collect()
+    elif allocated > YOUNG:
+        gc.collect(1)
     return GLib.SOURCE_CONTINUE
