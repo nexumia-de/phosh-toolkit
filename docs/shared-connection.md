@@ -24,6 +24,9 @@ sources:
   - id: glib-networking-p12
     resource: https://gitlab.gnome.org/GNOME/glib-networking/-/blob/2.90.1/tls/gnutls/gtlscertificate-gnutls.c
     title: glib-networking 2.90.1, gtlscertificate-gnutls.c (maybe_import_pkcs12)
+  - id: glib-networking-session
+    resource: https://github.com/GNOME/glib-networking/blob/2.80.0/tls/base/gtlsconnection-base.c
+    title: glib-networking 2.80.0, gtlsconnection-base.c (g_tls_connection_base_constructed); 2.90.1 read as well
 ---
 
 # Why
@@ -326,6 +329,57 @@ is asked. A missing certificate is still `CERTIFICATE_REQUIRED`.
   and 1.1, TLS 1.2 and 1.3, certificate required and optional. Not
   tested: the phone, libsoup newer than 3.4.4 (3.6.6 and 3.8.0 have the
   same code in `soup-connection.c`).
+
+# A changed client certificate (`http`)
+
+A certificate that is chosen, removed or replaced counts from the next
+request on (issue
+[#210](https://github.com/nexumia-de/phosh-toolkit/issues/210)). Two
+things brought the old one back, both seen with nginx 1.24, libsoup 3.4.4
+and glib-networking 2.80.0:
+
+- **TLS 1.3 session tickets.** glib-networking keeps them per process for
+  10 minutes under the server's name and a hash of the client
+  certificate[^glib-networking-session], but takes the hash when the
+  connection is made, before libsoup or `http._before_handshake()` sets
+  the certificate. So connections with and without one shared tickets,
+  also between two `Client`s: a removed certificate was still accepted,
+  and one chosen after a refused request was still "required".
+  `_before_handshake()` now switches `session-resumption-enabled` off for
+  every connection. Up to 2.90.1 the property only stops tickets from
+  being stored, not from being used; that is enough as long as all
+  connections to the server in the process come from `http.Client`. An
+  app with a `Soup.Session` of its own to the same server (Nauta's sync
+  WebSocket) has to switch the property off there too, in the
+  message's `network-event` at `TLS_HANDSHAKING`; otherwise its ticket
+  brings the old certificate back (seen with nginx).
+- **Open connections.** libsoup reuses one whatever certificate it was
+  made with. `Client._session()` starts a new session in a thread when
+  `Client.certificate` is another one (the same file loaded again is
+  not, the same certificate with another chain is). A stream that is
+  still open keeps the old session until it is closed. A request uses
+  the certificate its session was taken with for every hop, so a change
+  half way through leaves no connection of the other one behind.
+
+Cost: a full handshake per new connection. It needs no more round trips
+than a resumed one in TLS 1.3, only the certificates and signatures: with
+nginx on the same machine 5.0 instead of 3.5 ms per connection (P-256
+keys, 300 connections). Requests on an open connection cost nothing.
+
+- Tested (`tests/lib/test_http_certificate_change.py`): chosen, removed
+  and replaced, with a new client and the same one, and during a request
+  (simulated between taking the session and sending, no real race); a
+  stream survives the change. The tests of a new client fail without the
+  fix when run one at a time; in one process, tickets left by an earlier
+  test's server can hide it.
+- Checked by hand against nginx: HTTP/2 and 1.1, TLS 1.2 and 1.3,
+  certificate required and optional; 12 threads with open streams while
+  the certificate changed every 20 ms, 15 s each, without an error. Not
+  tested: the phone, newer versions of libsoup and glib-networking. Not
+  covered: a change of `certificate_hosts` alone, which leaves open
+  connections as they are, and a host that is asked both directly and
+  through a redirect that withholds the certificate: libsoup may use one
+  connection for both.
 
 # Redirects (`redirects`, `http`)
 
@@ -784,3 +838,4 @@ form with real widgets under `xvfb-run`.
 [^soup-cert]: libsoup 3, soup_message_set_tls_client_certificate
 [^nm-dbus]: NetworkManager D-Bus API
 [^glib-networking-p12]: glib-networking 2.90.1, gtlscertificate-gnutls.c
+[^glib-networking-session]: glib-networking 2.80.0, gtlsconnection-base.c
