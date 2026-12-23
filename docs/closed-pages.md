@@ -112,18 +112,20 @@ lets go of it when it closes (nexumia-de/fp6-settings#26).
 
 Ephyra's player and genre pages stayed as well, held by a helper object,
 the music cover and the library's grid in them. With `Closer` and weak
-handlers they and its preferences are freed (nexumia-de/ephyra#169). A class
-of the app with an attribute `_closed` of its own, there a dialog, is never
-emptied: `closed()` reads that name.
+handlers they and its preferences are freed (nexumia-de/ephyra#169), except
+a page that is replaced with the keyboard focus in it, as the player at
+every next track: it stays, emptied (nexumia-de/phosh-toolkit#232). A class
+of the app that sets an attribute `_closed` of its own, there a dialog, is
+never emptied: `closed()` reads that name.
 
 With libadwaita 1.9.3, unlike 1.5.0, widgets that the handler of an
 `Adw.Breakpoint` refers to stay after the `Adw.BreakpointBin` around them
 is gone (found there, tried in a bare window): refer to them weakly.
 
-Not measured: pages not named here (Pensum's journey
-pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
-runtime. Taberna's page was opened in a bare window, because its main
-page needs libadwaita 1.6.
+Not measured: pages not named here (Pensum's journey pages, Vestigia's
+visit page and others), the phone, the GTK of the GNOME runtime. Taberna's
+page was opened in a bare window, because its main page needs libadwaita
+1.6.
 
 # Findings
 
