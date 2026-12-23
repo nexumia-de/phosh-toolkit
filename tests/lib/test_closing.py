@@ -36,6 +36,18 @@ class Page(Adw.NavigationPage):
         pass
 
 
+class HeaderPage(Page):
+    """With a header bar, whose back button GTK focuses like any other."""
+
+    def __init__(self):
+        super().__init__()
+        content = self.get_child()
+        self.set_child(None)
+        view = Adw.ToolbarView(content=content)
+        view.add_top_bar(Adw.HeaderBar())
+        self.set_child(view)
+
+
 class Dialog(Adw.Dialog):
     def __init__(self):
         super().__init__(title="Dialog")
@@ -107,6 +119,21 @@ def pop(window, page):
     run_until(lambda: page.get_parent() is None)
 
 
+def push_focused(window):
+    """A page that slid in, with the focus in its back button. Returns a
+    weak reference to GTK's object: the page that GTK keeps has no Python
+    object any more."""
+    page = HeaderPage()
+    window.nav.push(page)
+    run_until(page.get_mapped)
+    wait(0.4)
+    back = next(widget for widget in _inside(page)
+                if type(widget).__name__ == "AdwBackButton")
+    assert back.get_first_child().grab_focus()
+    assert window.get_focus().is_ancestor(page)
+    return page.weak_ref()
+
+
 def show(window, dialog):
     dialog.present(window)
     run_until(lambda: dialog.get_height() > 0)
@@ -168,6 +195,61 @@ def test_replaced_pages_are_freed_but_not_those_that_remain(window):
     window.closer.replace(window.nav, [window.root, stays])
     assert is_freed(ref)
     assert not closed(stays) and stays.get_child() is not None
+
+
+def test_a_page_replaced_with_the_focus_in_it_is_freed(window):
+    """Its successor gets the focus, as GTK would do it (#232)."""
+    refs = []
+    for _ in range(3):
+        refs.append(push_focused(window))
+        page = Page()
+        window.closer.replace(window.nav, [window.root, page])
+        run_until(lambda: window.get_focus() is page.button)
+    assert all(is_freed(ref) for ref in refs)
+
+
+def test_a_new_page_opens_with_the_focus_in_its_back_button(window):
+    """As with nav.replace() alone, not in its text field, which would
+    open the on-screen keyboard."""
+    push_focused(window)
+    page = HeaderPage()
+    page.get_child().set_content(Gtk.Entry())
+    window.closer.replace(window.nav, [window.root, page])
+    run_until(lambda: window.get_focus() is not None)
+    assert type(window.get_focus().get_parent()).__name__ == "AdwBackButton"
+    assert window.get_focus().is_ancestor(page)
+
+
+@pytest.mark.parametrize("how", ["replaced", "popped"])
+def test_a_page_with_the_focus_is_freed_if_no_other_takes_it(window, how):
+    """The first page is only a label."""
+    ref = push_focused(window)
+    if how == "replaced":
+        window.closer.replace(window.nav, [window.root])
+    else:
+        window.nav.pop()
+    assert is_freed(ref)
+    assert window.get_focus() is None
+
+
+def test_replacing_leaves_the_focus_in_a_page_that_remains(window):
+    goes, stays = Page(), HeaderPage()
+    window.nav.push(goes)
+    window.nav.push(stays)
+    run_until(stays.get_mapped)
+    stays.button.grab_focus()
+    window.closer.replace(window.nav, [window.root, stays])
+    assert window.get_focus() is stays.button
+
+
+def test_replacing_leaves_the_focus_in_a_dialog(window):
+    window.nav.push(Page())
+    dialog = Dialog()
+    show(window, dialog)
+    dialog.button.grab_focus()
+    window.closer.replace(window.nav, [Page()])
+    wait(0.4)
+    assert window.get_focus() is dialog.button
 
 
 @pytest.mark.parametrize("make", [Dialog, Preferences, Alert])

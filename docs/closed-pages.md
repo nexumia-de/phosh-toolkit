@@ -15,6 +15,9 @@ sources:
   - id: toolkit-200
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/200
     title: phosh-toolkit, check the other apps and share Nauta's helper
+  - id: toolkit-232
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/232
+    title: phosh-toolkit, a page replaced with the focus in it stays
 ---
 
 # Why they stay
@@ -38,7 +41,9 @@ dialogs (a window without a navigation view: `follow(window)`). Once a
 page has no parent any more (it is drawn while it slides out), it loses
 its content and its attributes that are widgets in it; GTK then frees the
 content with its handlers. `nav.replace()` pops nothing: use
-`closer.replace(nav, pages)`.
+`closer.replace(nav, pages)`. Both move the keyboard focus out of the
+leaving page ([why](#findings)); a focus in a page that remains or in a
+dialog stays where it is.
 
 Only classes of the app's package and plain `Adw.Dialog` and
 `Adw.AlertDialog` are emptied, not the toolkit's own pages.
@@ -146,9 +151,10 @@ themselves and now connect with `weakly()` (nexumia-de/cirro#172).
 
 Ephyra's player and genre pages stayed as well, held by a helper object,
 the music cover and the library's grid in them. With `Closer` and weak
-handlers they and its preferences are freed (nexumia-de/ephyra#169), except
-a page that is replaced with the keyboard focus in it, as the player at
-every next track: it stays, emptied (nexumia-de/phosh-toolkit#232). A class
+handlers they and its preferences are freed (nexumia-de/ephyra#169). A page
+replaced with the keyboard focus in its back button, as the player at every
+next track, stayed until `Closer` moved the focus
+([findings](#findings)). A class
 of the app that sets an attribute `_closed` of its own, there a dialog, is
 never emptied: `closed()` reads that name.
 
@@ -182,9 +188,27 @@ probe:[^reperio-113]
   4.14.5.[^nauta-180]
 - libadwaita 1.5.0 forgets `Adw.Dialog.close()` while the dialog still
   opens; tests repeat it.
+- A page that leaves with the keyboard focus in its header bar's back
+  button stays, emptied, held by something outside Python (measured on
+  2026-12-23, versions as above). With the focus in another widget of the
+  page it was freed. `nav.replace()` always leaves the focus there;
+  `nav.pop()` only if nothing on the page below takes it. GTK puts it
+  there by itself when it is the first widget that takes it, so
+  `Closer` takes it out first and gives it to the new page.[^toolkit-232]
+  Not tried: whether a later touch or key event frees the page, and newer
+  GTK.
+- `child_focus()` on a page without a size yet takes the first text field
+  before the back button above it (versions as above), which opens the
+  on-screen keyboard: `Closer` waits until the page is laid out.
+- libadwaita 1.5.0 keeps a page that is replaced while it still slides in:
+  Reperio's account form stayed 3 of 3 times when it was replaced at once,
+  also with the focus moved, and never 0.4 s later. A bare page did not
+  stay. `Closer` does not help there; a test waits for the page
+  first.[^toolkit-232]
 - A popover menu whose row goes first crashes GTK: Nauta opens menus
   through its `actions.popup()`.[^nauta-180]
 
 [^reperio-113]: nexumia-de/reperio#113.
 [^nauta-180]: Nauta's `docs/closed-pages.md` and nexumia-de/nauta#188.
 [^toolkit-200]: nexumia-de/phosh-toolkit#200.
+[^toolkit-232]: nexumia-de/phosh-toolkit#232 and nexumia-de/reperio#114.
