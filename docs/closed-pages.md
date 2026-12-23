@@ -125,9 +125,10 @@ themselves and now connect with `weakly()` (nexumia-de/cirro#172).
 
 Ephyra's player and genre pages stayed as well, held by a helper object,
 the music cover and the library's grid in them. With `Closer` and weak
-handlers they and its preferences are freed (nexumia-de/ephyra#169), except
-a page that is replaced with the keyboard focus in it, as the player at
-every next track: it stays, emptied (nexumia-de/phosh-toolkit#232). A class
+handlers they and its preferences are freed (nexumia-de/ephyra#169). A page
+replaced with the keyboard focus in its back button, as the player at every
+next track, stayed until `Closer` moved the focus
+([findings](#findings)). A class
 of the app that sets an attribute `_closed` of its own, there a dialog, is
 never emptied: `closed()` reads that name.
 
