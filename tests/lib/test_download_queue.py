@@ -49,6 +49,29 @@ def test_jobs_run_in_the_order_added_and_only_once(queue):
     assert queue.get("a").target == "songs/a"
 
 
+def test_many_jobs_are_added_with_one_write(queue, tmp_path, clock,
+                                            monkeypatch):
+    queue.add(Job("b", "songs/b"))
+    queue.fail("b", "server", "Server error 404", retry=False)
+    writes = []
+    save = queue.save
+    monkeypatch.setattr(queue, "save", lambda: writes.append(1) or save())
+    jobs = [Job("a", "songs/a", state=FAILED, attempts=3, error="x"),
+            Job("b", "songs/other"), Job("c", "songs/c"),
+            Job("a", "songs/again")]
+    assert queue.add_many(iter(jobs)) == [True, False, True, False]
+    assert len(writes) == 1
+    # One that was queued already stays as it is, a new one starts clean.
+    b, a, c = Queue(tmp_path / "queue.json", clock).jobs()
+    assert (b.id, b.target, b.state) == ("b", "songs/b", FAILED)
+    assert (a.id, a.target, a.state) == ("a", "songs/a", QUEUED)
+    assert (a.attempts, a.error, c.id) == (0, "", "c")
+    # Nothing new, nothing written.
+    assert queue.add_many(jobs) == [False] * 4
+    assert queue.add_many([]) == []
+    assert len(writes) == 1
+
+
 def test_the_queue_survives_a_restart(queue, tmp_path, clock):
     queue.add(Job("a", "songs/a", size=10, estimate=12, resumable=False))
     queue.add(Job("b", "songs/b"))

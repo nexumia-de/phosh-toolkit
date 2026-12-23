@@ -161,14 +161,27 @@ class Downloader:
 
     def add(self, job):
         """Queue a Job; False if one with its id is queued already."""
-        storage.resolve(self.root, job.target)
+        return self.add_many([job])[0]
+
+    def add_many(self, jobs):
+        """Queue several Jobs with one write of the queue file: use it
+        for an album or a library, add() writes the file every time.
+        Returns the answer of add() for each, in a list. A target add()
+        refuses raises ValueError here too, and then none is queued."""
+        jobs = list(jobs)
+        for job in jobs:
+            storage.resolve(self.root, job.target)
         with self._wake:
-            added = self.queue.add(job)
-            if added:
-                self._furthest.pop(job.id, None)
+            added = self.queue.add_many(jobs)
+            for job, new in zip(jobs, added):
+                if new:
+                    self._furthest.pop(job.id, None)
             self._wake.notify_all()
-        if added:
-            self._tell(self.get(job.id))
+        for job, new in zip(jobs, added):
+            # A worker may have finished it by now and said so itself.
+            current = self.get(job.id) if new else None
+            if current is not None:
+                self._tell(current)
         return added
 
     def cancel(self, job_id):

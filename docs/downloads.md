@@ -97,6 +97,11 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
   room check (a converted file). `resumable=False` is for an answer
   that differs between requests (a live conversion): it starts again
   after a break.
+- **Many jobs**: `add()` writes the whole queue file every time, so an
+  album, a playlist or a library goes in with `downloader.add_many(jobs)`:
+  one write, the answers of `add()` as a list, one `notify` per added
+  job. A job whose id is queued already stays as it is; one refused
+  target (`ValueError`) and none of them is queued.
 - The app keeps the index of finished files (reference counts,
   metadata, quality) and deletes finished files itself;
   `download_storage.remove_all(root)` is "Remove All Downloads",
