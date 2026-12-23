@@ -110,6 +110,9 @@ FP6 Settings' Trust Network dialog stayed too. `Closer` frees it, except
 the last one opened, which its group held in an attribute: the group now
 lets go of it when it closes (nexumia-de/fp6-settings#26).
 
+Cirro's layer picker stayed too, even with `Closer`: its rows held
+themselves and now connect with `weakly()` (nexumia-de/cirro#172).
+
 Ephyra's player and genre pages stayed as well, held by a helper object,
 the music cover and the library's grid in them. With `Closer` and weak
 handlers they and its preferences are freed (nexumia-de/ephyra#169), except
