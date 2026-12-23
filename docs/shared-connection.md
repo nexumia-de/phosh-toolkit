@@ -84,7 +84,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `collector` | no | `install()`: Python's cycle collector runs on the main loop only, looked at every 5 s (all objects at the latest after 5 minutes, unless the app is idle), never on a worker, where it freed closed pages while the main thread drew and crashed GTK (nexumia-de/nauta#153). `tasks` installs it on import; an app whose threads do not come from `tasks` calls it itself. It starts with the main loop; a process without one keeps Python's automatic runs |
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed), except a temporary file changed in the last 10 minutes, which a fetch may be writing; files are written to a temporary name and renamed, and a cached file that does not decode is deleted and fetched once more, so a write cut short never hides an image for good |
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
-| `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
+| `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `weakly(method)`, the handler for a widget inside the object whose method it calls ([closed pages](#closed-pages-weakly)); `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
 | `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account)`; `add_to(group)`. For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
 | `connection_form` | yes | `ConnectionForm`: server address, client certificate (through `certificate_rows`), home Wi-Fi groups |
@@ -100,6 +100,31 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 Nothing in the package names an app, a server product or a URL, except
 where a module is for one service: GitHub in `feedback_github`, Nominatim
 and OpenStreetMap in `geocode` and `place_search`.
+
+# Closed pages (`weakly`)
+
+A button whose `clicked` handler is a method of the page around it (or a
+lambda with `self`) keeps that page for good (#199): the button's parent
+holds the button too, and Python's cycle collector follows a widget's
+handlers only while nobody but Python holds the widget, so it never sees
+the cycle. Every toolkit widget and form therefore connects its own
+children with `widgets.weakly(self._on_…)`, which calls the method while
+its object lives.
+
+- A widget (`FolderGroup`, `FolderRow`, `ReportDialog`, `SearchDialog`)
+  lives while it is shown. `ConnectionForm`, `UploadForm`,
+  `CertificateRows` and `HomeNetworks` are no widgets: whoever makes one
+  keeps it (`self.form = …`), otherwise its buttons do nothing.
+- A running `check()` holds its form, so the fields are there for the
+  answer although the page was closed.
+- What the app connects itself (a handler on `form.remote`, on
+  `FolderGroup`'s "changed") is the app's to connect weakly.
+- `run_dispose()` on the parts of a closed page is no way out: it crashed
+  or hung GTK 4.14 (nexumia-de/nauta#180).
+
+`tests/lib/test_closed_widgets.py` shows each of them in a window, takes
+it out and checks that it is gone (GTK 4.14.5, libadwaita 1.5.0); a new
+widget with handlers on its own children gets a test there.
 
 # Route (`route`, `router`)
 
