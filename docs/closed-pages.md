@@ -148,7 +148,7 @@ probe:[^reperio-113]
 | Reperio (its `Application`, 4 windows) | all stay | freed |
 | Vestigia | stays | freed |
 | Mirage, Cirro | stays | still stays, cause not traced |
-| Pensum | not measured | not measured |
+| Pensum | stays | still stays, its tracker bar, notes and task rows are freed; cause not traced |
 
 # Findings
 
