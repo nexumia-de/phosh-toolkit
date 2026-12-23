@@ -1,6 +1,7 @@
-"""Keyring.read against a real gnome-keyring whose login keyring was never
-unlocked since the daemon started. Locking it with the D-Bus method Lock is
-another state: the daemon then still knows every attribute (#172)."""
+"""Keyring.read and Keyring.clear against a real gnome-keyring whose login
+keyring was never unlocked since the daemon started. Locking it with the
+D-Bus method Lock is another state: the daemon then still knows every
+attribute (#172)."""
 import json
 import os
 import subprocess
@@ -58,3 +59,13 @@ def test_never_unlocked_keyring_without_the_entry_is_asked_for_nothing(home):
     assert result["none"] is None
     assert result["kind of another app"] is None
     assert not result["prompted for nothing"]
+
+
+@pytest.mark.parametrize("step", ["clear", "clear-relocked"])
+def test_clear_reports_the_entry_of_a_locked_keyring(home, step):
+    """libsecret leaves it without an error and without a prompt."""
+    assert session(home, step) == {
+        "none": True, "kind of another app": True,
+        "locked": False, "prompted": False, "left": "own secret",
+        "unlocked": True, "after": None,
+        "other apps": ["other secret", "other password"]}

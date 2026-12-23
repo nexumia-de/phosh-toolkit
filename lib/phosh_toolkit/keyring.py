@@ -140,14 +140,34 @@ class Keyring:
             return None
 
     def clear(self, kind):
+        """Remove the secret. True when the keyring no longer has it or
+        never had it; False when the keyring could not be asked or left
+        the entry in place because it is locked. An app that promised to
+        remove the secret then says so or tries again later.
+
+        Without libsecret this is False: an earlier run may have stored
+        the secret. The test mode of `memory_env` stands for a working
+        keyring. The copy in memory goes in every case.
+
+        Outside a Flatpak this does not prompt for a locked keyring; to
+        have it unlocked first, read() the secret. In a Flatpak the
+        Secret portal may open the password prompt, which blocks as in
+        read() (worker thread)."""
         self._memory.pop(kind, None)
         Secret = self._secret()
         if Secret is None:
-            return
+            return self._test_mode()
         try:
             Secret.password_clear_sync(self._schema, {"kind": kind}, None)
-        except Exception as e:
-            log.warning("keyring: %s", e)
+            # Its result is False both for no entry and for one the Secret
+            # Service left locked.
+            entries, _ = self._entries(Secret, kind)
+        except Exception as e:  # GLib.Error, as in store()
+            log.warning("keyring: %s; %s may still be there", e, kind)
+            return False
+        if entries:
+            log.warning("keyring: the entry is locked; %s is still there", kind)
+        return not entries
 
     def session_only(self, kind):
         """True when the secret of `kind` is only kept in memory because

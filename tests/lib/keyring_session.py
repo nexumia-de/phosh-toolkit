@@ -2,7 +2,8 @@
 gnome-keyring. "store" fills the login keyring; "answered" and "dismissed"
 read it from a daemon that never unlocked it, with that answer to the
 password prompt; "relocked" dismisses it for a keyring that was unlocked
-and locked again. Each prints one line of JSON. One daemon per process:
+and locked again. "clear" and "clear-relocked" remove an entry in these two
+states and again after an answered prompt. Each prints one line of JSON. One daemon per process:
 libsecret does not follow the service to another one."""
 import ctypes
 import json
@@ -87,12 +88,32 @@ def read_all(answer):
     return result
 
 
+def clear_all():
+    expect("answered")
+    result = {"none": OWN.clear("none"),
+              "kind of another app": OWN.clear("password"),
+              "locked": OWN.clear("token"),
+              "prompted": not Gcr.mock_prompter_is_expecting()}
+    result["left"] = read(OWN, "token")     # takes the prompt's answer
+    result["unlocked"] = OWN.clear("token")
+    result["after"] = read(OWN, "token")
+    result["other apps"] = [read(OTHER, "token"), read(OTHER, "password")]
+    return result
+
+
 def main(step):
-    daemon = start(Gcr.mock_prompter_start(), unlock=step in ("store", "relocked"))
+    daemon = start(Gcr.mock_prompter_start(),
+                   unlock=step in ("store", "relocked", "clear-relocked"))
     try:
-        if step == "relocked":
+        if step.endswith("relocked"):
             lock()
-        print(json.dumps(fill() if step == "store" else read_all(step)))
+        if step == "store":
+            result = fill()
+        elif step.startswith("clear"):
+            result = clear_all()
+        else:
+            result = read_all(step)
+        print(json.dumps(result))
     finally:
         daemon.terminate()
         daemon.wait(10)
