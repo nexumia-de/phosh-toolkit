@@ -1,4 +1,7 @@
 """Image cache and widgets (needs a display for the widgets)."""
+import os
+import time
+
 import gi
 import pytest
 
@@ -83,6 +86,35 @@ def test_image_cache_removes_old_files_once(tmp_path):
     run_until(lambda: done)
     assert [p.name for p in cache_dir.iterdir()] == [keep.name]
     assert (outside / "file.png").read_bytes() == PNG
+
+
+def test_the_cleanup_leaves_a_file_that_is_being_written(tmp_path, monkeypatch):
+    # The start-up cleanup runs beside the first fetches; here it comes
+    # exactly between writing the temporary file and renaming it.
+    (tmp_path / "Primary-abc-360.png").write_bytes(PNG)
+    replace, removed = os.replace, []
+
+    def cleanup_first(src, dst):
+        removed.append(images.remove_old_files(tmp_path))
+        replace(src, dst)
+
+    monkeypatch.setattr(images.os, "replace", cleanup_first)
+    path = tmp_path / file_name("cover")
+    images.write_atomically(path, PNG)
+    assert removed == [1]
+    assert [p.name for p in tmp_path.iterdir()] == [path.name]
+    assert path.read_bytes() == PNG
+
+
+def test_the_cleanup_removes_a_temporary_file_left_by_a_crash(tmp_path):
+    left = tmp_path / f".{file_name('cover')}.k3x_9abc.tmp"
+    left.write_bytes(PNG[:20])
+    old = time.time() - images.WRITE_TIME - 60
+    os.utime(left, (old, old))
+    other = tmp_path / ".cover.tmp"      # new, but not one of ours
+    other.write_bytes(PNG)
+    assert images.remove_old_files(tmp_path) == 2
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_image_cache_reports_failure(tmp_path):

@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 from collections import OrderedDict
 from pathlib import Path
 
@@ -13,6 +14,11 @@ from gi.repository import Gdk, GLib
 log = logging.getLogger("phosh_toolkit.images")
 
 HASHED = re.compile(r"[0-9a-f]{64}")
+# The temporary files of write_atomically() for a file_name() hash.
+TEMPORARY = re.compile(r"\.[0-9a-f]{64}\..+\.tmp")
+# Seconds since the last change after which a temporary file counts as
+# left by a crash and no longer as being written.
+WRITE_TIME = 600
 
 
 class ImageCache:
@@ -99,7 +105,7 @@ def _unlink(path):
 def write_atomically(path, data):
     """Write `data` to a temporary file next to `path` and rename it, so
     `path` is either missing or complete. A temporary file left by a
-    crash is not a file_name() hash and goes with remove_old_files()."""
+    crash goes with remove_old_files() once it is WRITE_TIME old."""
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp",
                                dir=path.parent)
     try:
@@ -123,9 +129,11 @@ def file_name(name):
 def remove_old_files(directory):
     """Delete every entry of `directory` whose name is not a file_name()
     hash: the files of versions that named them after the key, which are
-    never read again. Subdirectories go with their contents; symbolic
-    links are removed, never followed, so nothing outside `directory` is
-    touched. Returns the number of entries removed."""
+    never read again. A temporary file changed in the last WRITE_TIME
+    seconds stays: a fetch may be writing it right now. Subdirectories go
+    with their contents; symbolic links are removed, never followed, so
+    nothing outside `directory` is touched. Returns the number of entries
+    removed."""
     try:
         entries = list(os.scandir(directory))
     except FileNotFoundError:
@@ -135,6 +143,8 @@ def remove_old_files(directory):
         if HASHED.fullmatch(entry.name):
             continue
         try:
+            if _being_written(entry):
+                continue
             if entry.is_dir(follow_symlinks=False):
                 shutil.rmtree(entry.path)
             else:
@@ -143,6 +153,12 @@ def remove_old_files(directory):
         except OSError as e:
             log.info("image cache: %s", e)
     return removed
+
+
+def _being_written(entry):
+    return (TEMPORARY.fullmatch(entry.name) is not None
+            and time.time() - entry.stat(follow_symlinks=False).st_mtime
+            < WRITE_TIME)
 
 
 def _cleaned(removed, error):
