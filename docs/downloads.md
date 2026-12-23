@@ -101,7 +101,9 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
   album, a playlist or a library goes in with `downloader.add_many(jobs)`:
   one write, the answers of `add()` as a list, one `notify` per added
   job. A job whose id is queued already stays as it is; one refused
-  target (`ValueError`) and none of them is queued.
+  target (`ValueError`) and none of them is queued. The same way out:
+  `downloader.cancel_many(ids)`, one write and the answers of `cancel()`
+  as a list.
 - The app keeps the index of finished files (reference counts,
   metadata, quality) and deletes finished files itself;
   `download_storage.remove_all(root)` is "Remove All Downloads",
@@ -222,10 +224,10 @@ are `failed` at once. Being stopped from outside (network condition,
   `*.part` and `*.part.json` are the engine's names; targets made with
   `file_name()` in a sub-directory keep both.
 - `cancel(id)` removes the job and its part (also a file that became
-  complete while it was being cancelled); `cancel_all()`; `pause(id)`
-  keeps the part, also when the request that was open then fails;
-  `resume(id)` or `resume()` queues paused and failed jobs again at
-  once.
+  complete while it was being cancelled); `cancel_many(ids)`;
+  `cancel_all()`; `pause(id)` keeps the part, also when the request that
+  was open then fails; `resume(id)` or `resume()` queues paused and
+  failed jobs again at once.
 - `stop()` waits 5 s for the workers; one still inside a request ends
   when that returns, also if `start()` was called meanwhile.
 

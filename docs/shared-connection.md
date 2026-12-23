@@ -24,6 +24,9 @@ sources:
   - id: glib-networking-p12
     resource: https://gitlab.gnome.org/GNOME/glib-networking/-/blob/2.90.1/tls/gnutls/gtlscertificate-gnutls.c
     title: glib-networking 2.90.1, gtlscertificate-gnutls.c (maybe_import_pkcs12)
+  - id: glib-networking-session
+    resource: https://github.com/GNOME/glib-networking/blob/2.80.0/tls/base/gtlsconnection-base.c
+    title: glib-networking 2.80.0, gtlsconnection-base.c (g_tls_connection_base_constructed); 2.90.1 read as well
 ---
 
 # Why
@@ -44,18 +47,18 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 | App | Modules |
 |---|---|
 | [Ephyra](https://github.com/nexumia-de/ephyra) (Jellyfin) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` off; `release_notes` from nexumia-de/ephyra#7 on; `downloads` with `download_*` not yet, from nexumia-de/ephyra#42 on; `uploads` with `upload_*` and `webdav` not yet, from nexumia-de/ephyra#74 on; `download_publish.copy_new()` instead of its own copy step in `offline/relocate.py` once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#132) |
-| [Nauta](https://github.com/nexumia-de/nauta) (Navidrome, MeTube) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` on; `downloads` with `download_*` not yet, from nexumia-de/nauta#54 on; `uploads` with `upload_*` and `webdav` not yet, from nexumia-de/nauta#118 on; `download_publish.copy_new()` instead of its own copy step in `offline_move.py` once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#132) |
-| [Pulsus](https://github.com/nexumia-de/pulsus) (Amazfish's data, display only) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pulsus#76 on |
+| [Nauta](https://github.com/nexumia-de/nauta) (Navidrome, MeTube) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` on; `downloads` with `download_*` not yet, from nexumia-de/nauta#54 on; `uploads` with `upload_*` and `webdav` not yet, from nexumia-de/nauta#118 on; `download_publish.copy_new()` instead of its own copy step in `offline_move.py` once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#132); `closing` (with `weakly` from `widgets`) from nexumia-de/nauta#207 on |
+| [Pulsus](https://github.com/nexumia-de/pulsus) (Amazfish's data, display only) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pulsus#76 on; `closing` (with `weakly` from `widgets`) from nexumia-de/pulsus#78 on |
 | [Cirro](https://github.com/nexumia-de/cirro) (rain radar) | `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/cirro#84 on; `location` and `flatpak/libshumate.yml` from nexumia-de/cirro#49 on; `services`, `geocode` and `place_search` (with `widgets`) from nexumia-de/cirro#143 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/cirro#169 on |
-| [Mirage](https://github.com/nexumia-de/mirage) (Location Simulator) | `settings`, `style`, `location` and `flatpak/libshumate.yml`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `services`, `geocode` and `place_search` (with `widgets`) from nexumia-de/mirage#20 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/mirage#75 on |
+| [Mirage](https://github.com/nexumia-de/mirage) (Location Simulator) | `settings`, `style`, `location` and `flatpak/libshumate.yml`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `services`, `geocode` and `place_search` (with `widgets`) from nexumia-de/mirage#20 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/mirage#75 on; `closing` from nexumia-de/mirage#77 on |
 | [Taberna](https://github.com/nexumia-de/taberna) (Good Places) | `settings` (its settings file); `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`), `release_notes`, from nexumia-de/taberna#50 on; `style` with the style row (nexumia-de/taberna#9), `location` and `flatpak/libshumate.yml` with the map (milestone M1); `whats_new` (with `whats_new_dialog`) from nexumia-de/taberna#123 on |
 | [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/vestigia#93 on; `certificate_rows` instead of its own copy once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#88) |
 | [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on; `keyring` in `fmd/keys.py` (the account's two keys), from nexumia-de/reperio#27 on; `settings`, `style` (preferences), `tasks`, `widgets`, `location` (the `locate` command), `feedback` and `release_notes` from nexumia-de/reperio#15 on; `whats_new` (with `whats_new_dialog`) from nexumia-de/reperio#110 on; `closing` (with `weakly` from `widgets`) from nexumia-de/reperio#112 on |
-| [Pensum](https://github.com/nexumia-de/pensum) (Super Productivity's data) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pensum#174 on |
+| [Pensum](https://github.com/nexumia-de/pensum) (Super Productivity's data) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pensum#174 on; `closing` and `widgets` (`weakly`) from nexumia-de/pensum#176 on |
+| [FP6 Settings](https://github.com/nexumia-de/fp6-settings) (Fairphone 6) | `settings`, `style`, `tasks`, `redact`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`); `release_notes`; `testing` in tests; `closing` from nexumia-de/fp6-settings#26 on |
 
-`whats_new` (#196, in the toolkit from `v0.21.0` on) is not listed yet
-for Ephyra (nexumia-de/ephyra#145).
-FP6 Settings has no releases, so no notes to show.
+`whats_new` (#196, in the toolkit from `v0.21.0` on) is used by every app
+above except FP6 Settings, which has no releases, so no notes to show.
 
 `closing` (#200, in the toolkit from `v0.22.0` on) is used by the apps that
 list it above; every other GTK app has an issue to adopt it
@@ -78,7 +81,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode); `read(kind)` is `lookup` that raises `KeyringUnavailable` when the keyring could not be asked (no libsecret or Secret portal, unlock prompt dismissed) instead of answering `None` as for "no entry"; outside a Flatpak that includes a keyring never unlocked since login, which `read` and `lookup` ask to unlock when it has the app's entry; each failed `read` or `lookup` of a locked keyring prompts again, so never repeat it on a timer; `clear(kind)` is `True` when the entry is gone or never was there and `False` when it may still be there (keyring locked or not reachable, no libsecret): after a sign-out the app then says so or tries again later. Outside a Flatpak `clear` never prompts, in a Flatpak the Secret portal may, so call it in a worker thread there |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
-| `media` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
+| `media`, `playbin` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
 | `folders`, `folder_picker`, `folder_group`, `folder_row` | picker, group and row | A list of media folders and a single folder the user chooses through the file chooser portal; `FolderGroup`, `FolderRow` ([folders](folders.md)) |
 | `downloads`, `download_attempt`, `download_fetch`, `download_publish`, `download_queue`, `download_storage`, `download_network`, `download_budget` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit shared by its workers and a network condition; a root outside the app with `state_dir`, hidden parts, `safe_name()` ([downloads](downloads.md)) |
 | `uploads`, `webdav`, `upload_queue`, `upload_channel`, `upload_form` | form only | `Uploader(state_dir, send, notify)`: local files to a WebDAV folder beside the server, queued, one at a time, never replacing a file, with the download network condition; `UploadForm` for the connection page ([uploads](uploads.md)) |
@@ -114,7 +117,11 @@ holds the button too, and Python's cycle collector follows a widget's
 handlers only while nobody but Python holds the widget, so it never sees
 the cycle. Every toolkit widget and form therefore connects its own
 children with `widgets.weakly(self._on_…)`, which calls the method while
-its object lives.
+its object lives. For a widget that is GTK's object, not Python's: with
+PyGObject 3.56 a shown widget loses its Python object once no Python code
+refers to it (3.48 kept it if it had attributes). In v0.22.0 `weakly()`
+watched the Python object, so with the GNOME 51 runtime's PyGObject
+(3.58.1) the buttons of the report dialog do nothing: do not pin v0.22.0.
 
 - A widget (`FolderGroup`, `FolderRow`, `ReportDialog`, `SearchDialog`)
   lives while it is shown. `ConnectionForm`, `UploadForm`,
@@ -328,6 +335,57 @@ is asked. A missing certificate is still `CERTIFICATE_REQUIRED`.
   and 1.1, TLS 1.2 and 1.3, certificate required and optional. Not
   tested: the phone, libsoup newer than 3.4.4 (3.6.6 and 3.8.0 have the
   same code in `soup-connection.c`).
+
+# A changed client certificate (`http`)
+
+A certificate that is chosen, removed or replaced counts from the next
+request on (issue
+[#210](https://github.com/nexumia-de/phosh-toolkit/issues/210)). Two
+things brought the old one back, both seen with nginx 1.24, libsoup 3.4.4
+and glib-networking 2.80.0:
+
+- **TLS 1.3 session tickets.** glib-networking keeps them per process for
+  10 minutes under the server's name and a hash of the client
+  certificate[^glib-networking-session], but takes the hash when the
+  connection is made, before libsoup or `http._before_handshake()` sets
+  the certificate. So connections with and without one shared tickets,
+  also between two `Client`s: a removed certificate was still accepted,
+  and one chosen after a refused request was still "required".
+  `_before_handshake()` now switches `session-resumption-enabled` off for
+  every connection. Up to 2.90.1 the property only stops tickets from
+  being stored, not from being used; that is enough as long as all
+  connections to the server in the process come from `http.Client`. An
+  app with a `Soup.Session` of its own to the same server (Nauta's sync
+  WebSocket) has to switch the property off there too, in the
+  message's `network-event` at `TLS_HANDSHAKING`; otherwise its ticket
+  brings the old certificate back (seen with nginx).
+- **Open connections.** libsoup reuses one whatever certificate it was
+  made with. `Client._session()` starts a new session in a thread when
+  `Client.certificate` is another one (the same file loaded again is
+  not, the same certificate with another chain is). A stream that is
+  still open keeps the old session until it is closed. A request uses
+  the certificate its session was taken with for every hop, so a change
+  half way through leaves no connection of the other one behind.
+
+Cost: a full handshake per new connection. It needs no more round trips
+than a resumed one in TLS 1.3, only the certificates and signatures: with
+nginx on the same machine 5.0 instead of 3.5 ms per connection (P-256
+keys, 300 connections). Requests on an open connection cost nothing.
+
+- Tested (`tests/lib/test_http_certificate_change.py`): chosen, removed
+  and replaced, with a new client and the same one, and during a request
+  (simulated between taking the session and sending, no real race); a
+  stream survives the change. The tests of a new client fail without the
+  fix when run one at a time; in one process, tickets left by an earlier
+  test's server can hide it.
+- Checked by hand against nginx: HTTP/2 and 1.1, TLS 1.2 and 1.3,
+  certificate required and optional; 12 threads with open streams while
+  the certificate changed every 20 ms, 15 s each, without an error. Not
+  tested: the phone, newer versions of libsoup and glib-networking. Not
+  covered: a change of `certificate_hosts` alone, which leaves open
+  connections as they are, and a host that is asked both directly and
+  through a redirect that withholds the certificate: libsoup may use one
+  connection for both.
 
 # Redirects (`redirects`, `http`)
 
@@ -604,6 +662,9 @@ phone, 2026-11-04). `video=False` plays sound only.
   file through its `suburi` made later selections hang ("Still have
   streams to activate", GStreamer 1.28.7; the audio switched in 2 of 8
   runs). Apps that show subtitles draw them (Ephyra).
+  playbin3's `flags` have no `text` (`playbin.make()`), so `playsink`
+  builds no overlay for the embedded subtitle playbin3 selects before
+  `Media` can choose: see the first deadlock below.
 - `position_now()` reads the position from the pipeline, between the
   250 ms `timestamp` updates.
 - **Starting**: before the first play or pause `Media` takes the pipeline
@@ -614,6 +675,26 @@ phone, 2026-11-04). `video=False` plays sound only.
   error. With a local FLAC file on a busy machine (GStreamer 1.24.2) 66
   of 1510 starts got stuck, with the fix 0 of 34736. Not measured on a
   phone or with 1.28 (nexumia-de/nauta#156).
+- **Two deadlocks at `stop()`** froze the app for good (found with a
+  debug build of GStreamer 1.24.2, #211; not seen on a phone, 1.28 not
+  tested). Both are avoided in `playbin.py`:
+  - *A paused video with an embedded subtitle.* When `Media` deselected
+    the subtitle, `playsink` removed its overlay on a streaming thread
+    (`gst_play_sink_do_reconfigure`), holding its lock and waiting for
+    the video thread inside the overlay. That one waits for the paused
+    sink, and `set_state(READY)` in `stop()` waits for the lock. Without
+    the `text` flag there is no overlay to remove. With a file with a
+    subtitle, paused and stopped in a loop, 3 of 3 runs hung within the
+    first four players before, and none of 120 players after.
+  - *A stop right after the start.* `urisourcebin`'s typefind thread
+    takes the bin's state lock to add its parser (`type_found`);
+    `set_state(READY)` holds that lock and waits for the thread.
+    `shut_down()` therefore first waits for a start that is still
+    running, without a lock, at most 200 ms: a start that takes longer
+    (a slow server) is cut off, and the main loop stands still that
+    long. Starting and stopping a local file at once in a loop hung in
+    15 of 15 runs before, 12 of them within 100 players; after it, in
+    none of 8 runs with 200 to 550 players each.
 - **Stopping**: nothing to pass: `Media` finds the serving `MediaProxy`
   whose URLs its `uri` is one of (`proxy.find()`, a weak registry that
   `start()` fills and `stop()` empties). `Media(url, proxy=proxy)` still
@@ -643,7 +724,8 @@ phone, 2026-11-04). `video=False` plays sound only.
   After `stop()` the object does nothing more.
 - Tested (`tests/lib/test_media.py`): the German of two audio tracks
   plays, no subtitle, switching to English without a restart; stop()
-  then a release on another thread.
+  then a release on another thread. `tests/lib/test_playbin.py`: the two
+  deadlocks, each in a process of its own.
 
 # Own location (`location`)
 
@@ -786,3 +868,4 @@ form with real widgets under `xvfb-run`.
 [^soup-cert]: libsoup 3, soup_message_set_tls_client_certificate
 [^nm-dbus]: NetworkManager D-Bus API
 [^glib-networking-p12]: glib-networking 2.90.1, gtlscertificate-gnutls.c
+[^glib-networking-session]: glib-networking 2.80.0, gtlsconnection-base.c
