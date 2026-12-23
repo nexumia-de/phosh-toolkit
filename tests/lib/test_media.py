@@ -3,6 +3,7 @@ import io
 import math
 import struct
 import threading
+import time
 import wave
 from pathlib import Path
 
@@ -72,6 +73,42 @@ def test_plays_pauses_seeks_and_ends(url):
     assert media.get_ended() and not media.get_error()
     assert not media.get_playing()
     media.stop()
+
+
+def element(pipeline, kind):
+    """The pipeline's first element made by the factory `kind`."""
+    found = pipeline.iterate_all_by_element_factory_name(kind).next()[1]
+    assert found is not None, kind
+    return found
+
+
+def test_a_source_faster_than_the_decoder_still_starts(tmp_path):
+    """uridecodebin3 starts the source before it takes decodebin3 to
+    PAUSED. Data that arrived in between was refused as flushing, and the
+    song never started, without an error (nexumia-de/nauta#156). Here the
+    source always wins: the thread that changes the states sleeps between
+    the two."""
+    path = tmp_path / "tone.wav"
+    path.write_bytes(tone())
+    media = make(path.as_uri())
+    decoder = element(media.pipeline, "uridecodebin3")
+    main = threading.get_ident()
+    slept = []
+
+    def source_started(*_args):
+        if threading.get_ident() == main and not slept:
+            slept.append(True)
+            time.sleep(0.3)
+
+    # Sent between the two state changes, with no lock held.
+    decoder.connect("notify::current-uri", source_started)
+    media.play()
+    try:
+        assert slept
+        run_until(lambda: media.get_timestamp() > 200_000 or media.get_error(), 5)
+        assert not media.get_error()
+    finally:
+        media.stop()
 
 
 def test_undecodable_data_is_an_error(server):

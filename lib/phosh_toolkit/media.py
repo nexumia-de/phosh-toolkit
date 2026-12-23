@@ -124,6 +124,7 @@ class Media(GObject.Object):
             self._streams = path + "?" + parts.query if parts.query else path
         self.audio_position = audio_position
         self._collection = None
+        self._decoder_started = False
         self._name = self.pipeline.get_name()
         self.paintable = None
         if video:
@@ -175,12 +176,30 @@ class Media(GObject.Object):
             return
         if playing and self.ended:
             self.ended = False
+        self._start_decoder()
         state = Gst.State.PLAYING if playing else Gst.State.PAUSED
         if self.pipeline.set_state(state) == Gst.StateChangeReturn.FAILURE:
             self._fail("Can\u2019t start playback")
             return
         if playing != self.playing:
             self.playing = playing
+
+    def _start_decoder(self):
+        """Take decodebin3 to PAUSED before the pipeline starts its source.
+        uridecodebin3 (GStreamer 1.24.2, the same code in 1.28.7) starts
+        the source first: when a local file's data then reached decodebin3
+        too early, it was refused as flushing, the source stopped for good
+        and the song never started, without an error (nexumia-de/nauta#156).
+        A failure is left to the state change that follows."""
+        if self._decoder_started:
+            return
+        self._decoder_started = True
+        if self.pipeline.set_state(Gst.State.READY) == Gst.StateChangeReturn.FAILURE:
+            return
+        found, decoder = self.pipeline.iterate_all_by_element_factory_name(
+            "decodebin3").next()
+        if found == Gst.IteratorResult.OK:
+            decoder.set_state(Gst.State.PAUSED)
 
     def seek(self, timestamp):
         """Seek to `timestamp` µs."""

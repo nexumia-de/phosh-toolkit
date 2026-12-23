@@ -537,6 +537,14 @@ phone, 2026-11-04). `video=False` plays sound only.
   runs). Apps that show subtitles draw them (Ephyra).
 - `position_now()` reads the position from the pipeline, between the
   250 ms `timestamp` updates.
+- **Starting**: before the first play or pause `Media` takes the pipeline
+  to READY and playbin3's `decodebin3` to PAUSED. `uridecodebin3` starts
+  the source before `decodebin3` (GStreamer 1.24.2; the code is the same
+  in 1.28.7), and data that arrived in between was refused as flushing:
+  the source stopped for good and the song never started, without an
+  error. With a local FLAC file on a busy machine (GStreamer 1.24.2) 66
+  of 1510 starts got stuck, with the fix 0 of 34736. Not measured on a
+  phone or with 1.28 (nexumia-de/nauta#156).
 - **Stopping**: nothing to pass: `Media` finds the serving `MediaProxy`
   whose URLs its `uri` is one of (`proxy.find()`, a weak registry that
   `start()` fills and `stop()` empties). `Media(url, proxy=proxy)` still
