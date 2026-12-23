@@ -4,7 +4,7 @@ title: Closed pages are freed
 description: Why an app's closed pages, dialogs and windows stay in memory for good, how phosh_toolkit.closing frees them, what an app has to observe, and what was measured in each app.
 tags: [shared-code, memory, navigation, gtk, pygobject]
 resource: ../lib/phosh_toolkit/closing.py
-generated: { by: claude-code/2.1.332, at: 2026-12-23T21:20:00Z }
+generated: { by: claude-code/2.1.332, at: 2026-12-23T22:00:00Z }
 sources:
   - id: reperio-113
     resource: https://github.com/nexumia-de/reperio/issues/113
@@ -21,6 +21,9 @@ sources:
   - id: toolkit-253
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/253
     title: phosh-toolkit, closed windows can be destroyed on a worker thread
+  - id: toolkit-256
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/256
+    title: phosh-toolkit, a closed window with a split view can crash the app
 ---
 
 # Why they stay
@@ -229,6 +232,20 @@ probe:[^reperio-113]
   also with the focus moved, and never 0.4 s later. A bare page did not
   stay. `Closer` does not help there; a test waits for the page
   first.[^toolkit-232]
+- **A split view must outlive libadwaita's idle callback.** Turning the
+  page of a collapsed `Adw.NavigationSplitView` (`set_show_content()`)
+  adds an idle callback that writes into the view without a reference to
+  it; a view freed before that is written to afterwards, and the app
+  crashes later, anywhere. `Closer` empties at a higher priority, so it
+  holds the split views of what it empties (window, page or dialog) until
+  the callback ran, and collects a window only after that. Read in the
+  source of 1.5.0 and 1.9.1 (`changing_page_done_cb`);
+  `Adw.OverlaySplitView` adds no such callback in either. A bare window
+  closed right after the change, 3 times under valgrind (versions as
+  above): 3 invalid writes before, none now. Cirro's tests of a
+  closed window, seven runs side by side, crashed in 6 of 21 runs before
+  and in none of 21 now.[^toolkit-256] Not covered: a split view that the
+  app itself removes right after such a change.
 - A popover menu whose row goes first crashes GTK: Nauta opens menus
   through its `actions.popup()`.[^nauta-180]
 
@@ -237,3 +254,4 @@ probe:[^reperio-113]
 [^toolkit-200]: nexumia-de/phosh-toolkit#200.
 [^toolkit-232]: nexumia-de/phosh-toolkit#232 and nexumia-de/reperio#114.
 [^toolkit-253]: nexumia-de/phosh-toolkit#253, measured in nexumia-de/cirro#175.
+[^toolkit-256]: nexumia-de/phosh-toolkit#256, found in nexumia-de/cirro#177.
