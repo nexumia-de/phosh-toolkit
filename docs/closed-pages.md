@@ -115,6 +115,9 @@ stayed too, and so did the pins of every earlier search and the rows of
 removed favourites, which called themselves from their own children. With
 `Closer` and `weakly()` all are freed (nexumia-de/taberna#125).
 
+Cirro's layer picker stayed too, even with `Closer`: its rows held
+themselves and now connect with `weakly()` (nexumia-de/cirro#172).
+
 Not measured: pages not named here (Ephyra's player, Pensum's journey
 pages, Vestigia's visit page and others), the phone, the GTK of the GNOME
 runtime. In the table, Taberna's page was opened in a bare window, because
