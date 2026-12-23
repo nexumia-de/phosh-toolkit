@@ -139,20 +139,20 @@ class Uploader:
     def cancel(self, job_id):
         """Take a job out of the queue; a running upload stops and its
         part on the server is removed."""
+        return self.cancel_many([job_id])[0]
+
+    def cancel_many(self, job_ids):
+        """Cancel several jobs with one write of the queue file: use it
+        for an album or a playlist, cancel() writes the file every time.
+        Returns the answer of cancel() for each, in a list."""
         with self._wake:
-            if self.queue.remove(job_id) is None:
-                return False
-            if self._is_running(job_id):
-                self._cancelled.add(job_id)
-                self._running[1].cancel()
-        return True
+            removed = self.queue.remove_many(job_ids)
+            self._drop(job for job in removed if job is not None)
+        return [job is not None for job in removed]
 
     def cancel_all(self):
         with self._wake:
-            for job in self.queue.clear():
-                if self._is_running(job.id):
-                    self._cancelled.add(job.id)
-                    self._running[1].cancel()
+            self._drop(self.queue.clear())
         self._tell(None)
 
     def pause(self, job_id):
@@ -186,6 +186,14 @@ class Uploader:
     def _cancel_running(self):
         if self._running is not None:
             self._running[1].cancel()
+
+    def _drop(self, jobs):
+        """Stop the running upload if it is among `jobs`, which left the
+        queue; the worker removes its part."""
+        for job in jobs:
+            if self._is_running(job.id):
+                self._cancelled.add(job.id)
+                self._running[1].cancel()
 
     def _tell(self, job):
         if self.notify is None:

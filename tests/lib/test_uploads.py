@@ -374,6 +374,36 @@ def test_cancel_and_pause_stop_the_put_and_remove_the_part(dav, song,
     assert "DELETE" in dav.methods()
 
 
+def test_many_uploads_are_cancelled_with_one_write(dav, song, tmp_path,
+                                                   monkeypatch):
+    dav.rate = 128 * 1024
+    up, events = uploader(tmp_path, folder(dav))
+    try:
+        up.add_many([UploadJob(str(n), str(song), f"{n}.flac")
+                     for n in range(4)])
+        wait_for(lambda: any(j.done for j in events.of("0")))
+        writes = []
+        save = up.queue.save
+        with monkeypatch.context() as patch, up._wake:
+            patch.setattr(up.queue, "save",
+                          lambda: writes.append(1) or save())
+            assert up.cancel_many(iter(["0", "2", "x", "3", "0"])) == \
+                [True, True, False, True, False]
+            assert len(writes) == 1
+            assert [job.id for job in up.jobs()] == ["1"]
+            assert up.cancel_many(["0", "x"]) == [False, False]
+            assert len(writes) == 1
+        dav.rate = 0
+        wait_for(lambda: events.of("1", DONE))
+    finally:
+        up.stop()
+    # The part of the running one is deleted. Not looked for on the disk:
+    # this server may still write a body it had received by then.
+    assert [path for method, path, _ in dav.requests
+            if method == "DELETE"] == ["/dav/.0.flac.part"]
+    assert [p.name for p in dav.root.glob("*.flac")] == ["1.flac"]
+
+
 def test_the_queue_survives_a_restart(dav, song, tmp_path):
     up, _ = uploader(tmp_path, folder(dav))
     up.set_allowed(False)
