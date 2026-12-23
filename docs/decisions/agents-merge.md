@@ -68,8 +68,13 @@ request, not asked of the owner:
   that rule until it is changed there. quest-arc and tabularium had such a
   rule; since nexumia-de/quest-arc#241 and nexumia-de/tabularium#15 the
   firm tags their releases too: first the pull request that sets the
-  manifest's version, then the tag on its merge commit. Rules that still
-  leave merges to the owner: nexumia-de/phosh-toolkit#156.
+  manifest's version, then the tag on its merge commit.
+- Rules in other repositories that still left merges to the owner
+  (nuntius, art_standalone, bionic_translation, aports, quest-arc's
+  journeys) name the firm since 2026-12-23
+  (nexumia-de/phosh-toolkit#156). Unchanged there: merge commits for
+  upstream merges, nothing goes upstream on an agent's initiative, and
+  the owner's approval of each publish in aports.
 
 # Consequences
 
