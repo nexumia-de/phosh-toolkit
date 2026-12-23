@@ -100,8 +100,8 @@ Full guideline and review checklist: [design](../docs/design.md).
 ## Releases and changelog
 
 - A pull request users notice adds `changelog.d/<slug>.<feature|improvement|fix>.md`
-  with one sentence for users; internal changes get the label
-  `no-changelog`. Never edit `<release>` elements or versions by hand.
+  with one sentence for users (at most 120 characters); internal changes
+  get the label `no-changelog`. Never edit `<release>` elements or versions by hand.
 - A feature worth showing gets a `[[screenshots.shot]]` in
   `release.toml`, with recorded data, never live data
   ([releases](../docs/releases.md)).

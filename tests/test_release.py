@@ -105,6 +105,25 @@ def test_check_requires_fragment_for_code_changes(app, tmp_path):
     assert run(app, "check", "--changed", str(changed)) == 0
 
 
+def test_check_limits_the_length_of_the_pull_requests_own_entries(app, tmp_path, capsys):
+    changed = tmp_path / "changed.txt"
+    fragment(app, "old.fix.md", "x" * 121 + "\n")
+    fragment(app, "new.fix.md", "y" * 120 + "\n")
+    changed.write_text("app.py\nchangelog.d/new.fix.md\n")
+    # One merged before the limit does not fail another pull request.
+    assert run(app, "check", "--changed", str(changed)) == 0
+    assert run(app, "check") == 0
+    err = capsys.readouterr().err
+    assert "changelog.d/old.fix.md: 121 characters" in err
+    assert "new.fix.md" not in err
+    # Every entry of a fragment counts on its own.
+    fragment(app, "new.fix.md", "Short.\n\n" + "y" * 121 + "\n")
+    assert run(app, "check", "--changed", str(changed)) == 1
+    err = capsys.readouterr().err
+    assert "changelog.d/new.fix.md: 121 characters" in err
+    assert "old.fix.md" not in err
+
+
 def test_check_ignores_paths_outside_the_app(app, tmp_path):
     # A release.toml in a part of a repository with several apps: a change
     # to another part needs no fragment of this app.
