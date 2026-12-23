@@ -8,19 +8,20 @@ frees the content and the handlers with it.
 
     closer = closing.Closer("nauta")        # the app's package
     closer.follow(window, window.nav)       # once per window
+    closer.free_window(window)              # if the app outlives it
 
 Afterwards the widgets of a closed page are gone. A late answer (a worker's
 result, an idle callback) asks closed(page) before it touches them. Moved
 here from Nauta."""
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, Gio, GLib, Gtk
 
 # Milliseconds between two looks at a page that waits for an answer.
 AGAIN = 500
 
 
 def closed(widget):
-    """Whether `widget` let go of its content: a late answer has nothing
-    to fill any more."""
+    """Whether `widget`, a page, dialog or window, let go of its content:
+    a late answer has nothing to fill any more."""
     return getattr(widget, "_closed", False)
 
 
@@ -51,6 +52,45 @@ class Closer:
                 dialog.connect("closed", self.when_out)
         dialogs.connect("items-changed", changed)
         window._followed_dialogs = dialogs  # the signal ends with the list
+
+    def free_window(self, window):
+        """Free `window`, an Adw.Window or Adw.ApplicationWindow, with its
+        pages, dialogs and actions once it is closed for good. For an app
+        that runs on without a window; the window's own late answers ask
+        closed(window). Hiding it changes nothing. Besides follow()."""
+        # Not "destroy": GTK 4 emits it only when nothing holds the window.
+        window.connect("unrealize", self._window_out)
+
+    def _window_out(self, window):
+        # After the other handlers of the signal, which may use its parts.
+        GLib.idle_add(self._free_window, window, priority=GLib.PRIORITY_DEFAULT)
+
+    def _free_window(self, window):
+        # A window that is not closed is unrealized to change its display.
+        if closed(window) or window in list(Gtk.Window.get_toplevels()):
+            return GLib.SOURCE_REMOVE
+        window.set_focus(None)
+        for dialog in list(window.get_dialogs()):
+            dialog.force_close()
+            self.when_out(dialog)
+        window._closed = True
+        inner = _inside(window)
+        for widget in inner:
+            if isinstance(widget, Adw.NavigationView):
+                self.replace(widget, [])
+        for widget in inner:        # in a split view
+            if isinstance(widget, Adw.NavigationPage) and self._is_own(widget) \
+                    and widget.get_parent() is not None \
+                    and not getattr(widget, "_kept", False):
+                self._let_go(widget)
+        for controller in list(window.observe_controllers()):
+            window.remove_controller(controller)
+        if isinstance(window, Gio.ActionMap):
+            for name in window.list_actions():
+                window.remove_action(name)
+        window.set_content(None)
+        _forget(window, inner)
+        return GLib.SOURCE_REMOVE
 
     def replace(self, nav, pages):
         """nav.replace(), which pops nothing, then free the pages that
@@ -116,11 +156,16 @@ class Closer:
             widget.set_extra_child(None)
         else:
             widget.set_child(None)
-        for name, value in list(vars(widget).items()):
-            parts = value.values() if isinstance(value, dict) else \
-                value if isinstance(value, (list, tuple)) else (value,)
-            if any(isinstance(part, Gtk.Widget) and part in inner for part in parts):
-                delattr(widget, name)
+        _forget(widget, inner)
+
+
+def _forget(widget, inner):
+    """Delete the attributes of `widget` that are or hold one of `inner`."""
+    for name, value in list(vars(widget).items()):
+        parts = value.values() if isinstance(value, dict) else \
+            value if isinstance(value, (list, tuple)) else (value,)
+        if any(isinstance(part, Gtk.Widget) and part in inner for part in parts):
+            delattr(widget, name)
 
 
 def _inside(widget):
