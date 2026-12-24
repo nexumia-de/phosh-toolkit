@@ -199,7 +199,9 @@ Which information goes where on a page. Each rule is checkable on a
 - **P1 Headline state first.** A page that shows a state (connected,
   syncing, findable) leads with one headline: icon, `title-1` heading,
   one `dimmed` line. Never make users infer the state from property
-  rows. *Why:* the first glance must answer "is it working?".[^hig-placeholders][^hig-principles]
+  rows. The widget is `phosh_toolkit.headline.Headline`
+  ([state headline](shared-connection.md#state-headline-headline)).
+  *Why:* the first glance must answer "is it working?".[^hig-placeholders][^hig-principles]
 - **P2 One kind per boxed list.** A group holds properties, settings,
   or actions and links, not a mix; no `.property` rows next to
   title-emphasised rows in one group. *Why:* a list reads as one kind

@@ -98,6 +98,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `connection_form` | yes | `ConnectionForm`: server address, client certificate (through `certificate_rows`), home Wi-Fi groups |
 | `home_networks`, `connection_check` | yes | parts of `ConnectionForm`: `HomeNetworks` is the home Wi-Fi list (saved networks, Add Current Wi-Fi, Add Wi-Fi by Name); `connection_check` is `check()` with the proxy's login page and `describe_error()`. Apps keep importing `ConnectionForm` and `describe_error` from `connection_form` |
 | `form_message` | yes | `FormMessage(group)`: the wrapping error or note line under a preferences group ([form messages](#form-messages)) |
+| `headline` | yes | `Headline(icon_size=64)`: the headline of a page that shows a state, icon, `title-1` heading and one dimmed line ([state headline](#state-headline-headline)) |
 | `location` | yes (libportal) | `Location(distance_m)`: own location through the XDG location portal, signals `changed(latitude, longitude, accuracy)` and `failed(message)` ([own location](#own-location-location)) |
 | `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; without GTK `find()`, `newest()`, and for `whats_new` `releases()`, `new_since()`, `worth_a_toast()` ([What's New](#whats-new-release_notes)) |
 | `whats_new`, `whats_new_dialog` | yes | `install(app, source=None)`: action `app.whats-new` with the notes of the missed releases; `announce(add_toast)` shows the toast after an update ([after an update](#after-an-update-whats_new)) |
@@ -623,6 +624,40 @@ short confirmations. The `toast` argument of `ConnectionForm` is ignored
 and only kept for older callers. Tests `tests/lib/test_connection_form.py`
 (messages, rows, clearing, the scroll into view, back from the proxy's
 login).
+
+# State headline (`headline`)
+
+The headline of design rule [P1](design.md#page-composition) (#259). The
+widget has the look and the accessible roles (the icon is decoration, the
+title a heading); the app keeps its states with their icon, style class
+and texts:
+
+```python
+from phosh_toolkit.headline import Headline
+
+self.headline = Headline()
+group = Adw.PreferencesGroup()
+group.add(self.headline)
+…
+self.headline.set_state("dialog-warning-symbolic", "warning",
+                        "Not Set Up", "Follow the steps below once")
+```
+
+- `set_state(icon, css_class, title, line="")` replaces the whole last
+  state; without a line its label takes no room. `css_class` colours the
+  icon (`accent`, `success`, `warning`, `error`, `dim-label`) or is
+  `None`. Prefer `dim-label` to `dimmed`, which has no effect before
+  libadwaita 1.7 (the CI host has 1.5).
+- Texts are plain, not markup, and wrap inside long words and paths, so
+  the headline never makes a page wider than 360 px.
+- It is a vertical `GtkBox`: a button below the line is `append()`ed,
+  margins are set by the app.
+- `title` and `line` give the shown texts, for the app's tests.
+
+Tests `tests/lib/test_headline.py`. Made from the headlines of Reperio
+(`reperio/ui/hero.py`), Mirage (`mirage/setup_page.py`) and Party Games
+(`linux/ludus/headline.py` in suitably/LocalGameGalaxy), which each have
+an issue to adopt it.
 
 # Media proxy and player (`proxy`, `media`)
 
