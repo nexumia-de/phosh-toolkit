@@ -116,53 +116,80 @@ class Uploader:
 
     def add(self, job):
         """Queue an UploadJob; False if one with its id is queued."""
-        webdav.check_target(job.target)
+        return self.add_many([job])[0]
+
+    def add_many(self, jobs):
+        """Queue several UploadJobs with one write of the queue file: use it
+        for an album or a library, add() writes the file every time.
+        Returns the answer of add() for each, in a list. A target add()
+        refuses raises UploadError here too, and then none is queued."""
+        jobs = list(jobs)
+        for job in jobs:
+            webdav.check_target(job.target)
         with self._wake:
-            added = self.queue.add(job)
+            added = self.queue.add_many(jobs)
             self._wake.notify_all()
-        if added:
-            self._tell(self.get(job.id))
+        self._tell_current(job.id for job, new in zip(jobs, added) if new)
         return added
 
     def cancel(self, job_id):
         """Take a job out of the queue; a running upload stops and its
         part on the server is removed."""
+        return self.cancel_many([job_id])[0]
+
+    def cancel_many(self, job_ids):
+        """Cancel several jobs with one write of the queue file: use it
+        for an album or a playlist, cancel() writes the file every time.
+        Returns the answer of cancel() for each, in a list."""
         with self._wake:
-            if self.queue.remove(job_id) is None:
-                return False
-            if self._is_running(job_id):
-                self._cancelled.add(job_id)
-                self._running[1].cancel()
-        return True
+            removed = self.queue.remove_many(job_ids)
+            self._drop(job for job in removed if job is not None)
+        return [job is not None for job in removed]
 
     def cancel_all(self):
         with self._wake:
-            for job in self.queue.clear():
-                if self._is_running(job.id):
-                    self._cancelled.add(job.id)
-                    self._running[1].cancel()
+            self._drop(self.queue.clear())
         self._tell(None)
 
     def pause(self, job_id):
         """Hold a job until resume()."""
+        return self.pause_many([job_id])[0]
+
+    def pause_many(self, job_ids):
+        """Pause several jobs with one write of the queue file: use it
+        for an album or a playlist, pause() writes the file every time.
+        Returns the answer of pause() for each, in a list."""
+        job_ids = list(job_ids)
         with self._wake:
-            if not self.queue.pause(job_id):
-                return False
-            if self._is_running(job_id):
-                self._running[1].cancel()
-        self._tell(self.get(job_id))
-        return True
+            paused = self.queue.pause_many(job_ids)
+            changed = [job_id for job_id, held in zip(job_ids, paused)
+                       if held]
+            for job_id in changed:
+                if self._is_running(job_id):
+                    self._running[1].cancel()
+        self._tell_current(changed)
+        return paused
 
     def resume(self, job_id=None):
         """Run a paused or failed job again (all without an id) and
         clear `blocked`."""
+        self._resume(lambda: self.queue.retry(job_id))
+
+    def resume_many(self, job_ids):
+        """Resume several jobs with one write of the queue file: use it
+        for an album or a playlist, resume(id) writes the file every
+        time. An empty list does nothing; it also leaves `blocked`."""
+        job_ids = list(job_ids)
+        if job_ids:
+            self._resume(lambda: self.queue.retry_many(job_ids))
+
+    def _resume(self, retry):
         with self._wake:
             unblocked = self._blocked is not None
             self._blocked = None
-            changed = [replace(job) for job in self.queue.retry(job_id)]
+            changed = [job.id for job in retry()]
             self._wake.notify_all()
-        for job in changed:
-            self._tell(job)
+        self._tell_current(changed)
         if unblocked:
             self._tell(None)
 
@@ -175,6 +202,14 @@ class Uploader:
         if self._running is not None:
             self._running[1].cancel()
 
+    def _drop(self, jobs):
+        """Stop the running upload if it is among `jobs`, which left the
+        queue; the worker removes its part."""
+        for job in jobs:
+            if self._is_running(job.id):
+                self._cancelled.add(job.id)
+                self._running[1].cancel()
+
     def _tell(self, job):
         if self.notify is None:
             return
@@ -182,6 +217,14 @@ class Uploader:
             self.notify(job)
         except Exception:   # a listener's bug must not end the worker
             log.exception("upload listener failed")
+
+    def _tell_current(self, job_ids):
+        """Tell the listener how these jobs are now. A worker may have
+        finished one by now and said so itself: that one is left out."""
+        for job_id in job_ids:
+            current = self.get(job_id)
+            if current is not None:
+                self._tell(current)
 
     def _take(self):
         if self._stopped or not self._allowed or self._blocked is not None:

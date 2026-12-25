@@ -7,6 +7,7 @@ import time
 import pytest
 
 from download_server import DownloadServer
+from phosh_toolkit import download_fetch
 from phosh_toolkit import download_storage as storage
 from phosh_toolkit.download_fetch import SIZE, SPACE, part_path
 from phosh_toolkit.download_queue import (DONE, FAILED, PAUSED, QUEUED,
@@ -105,6 +106,38 @@ def test_downloads_the_queue_and_empties_it(downloader, events, files):
     assert downloader.used() >= 2 * len(DATA)
 
 
+def test_many_downloads_are_queued_with_one_write(downloader, events, files,
+                                                  monkeypatch):
+    writes = []
+    save = downloader.queue.save
+    monkeypatch.setattr(downloader.queue, "save",
+                        lambda: writes.append(1) or save())
+    jobs = [Job(name, name) for name in "abc"]
+    with pytest.raises(ValueError):
+        downloader.add_many([*jobs, Job("x", "../x")])
+    assert (downloader.jobs(), writes, events.seen) == ([], [], [])
+    assert downloader.add_many(jobs[:2]) == [True, True]
+    assert downloader.add_many(jobs) == [False, False, True]
+    assert len(writes) == 2
+    assert [(job.id, job.state) for job in events.seen] == \
+        [("a", QUEUED), ("b", QUEUED), ("c", QUEUED)]
+    run(downloader)
+    wait_for(lambda: events.done("a", "b", "c"))
+
+
+def test_a_job_that_is_gone_before_its_notify_is_not_told_as_none(
+        files, tmp_path):
+    seen = []
+
+    def listener(job):
+        seen.append(job)
+        downloader.cancel("b")      # as a worker that finished it
+    downloader = make(files, tmp_path, listener)
+    assert downloader.add_many([Job("a", "a"), Job("b", "b")]) == \
+        [True, True]
+    assert [job and job.id for job in seen] == ["a"]
+
+
 def test_nothing_runs_until_it_is_allowed(downloader, events, files):
     downloader.add(Job("a", "a"))
     downloader.start()
@@ -176,6 +209,36 @@ def test_cancel_removes_the_job_and_its_part(downloader, events, files):
     assert not events.done("a") and not events.done("c")
 
 
+def test_many_downloads_are_cancelled_with_one_write(downloader, events,
+                                                     files, monkeypatch):
+    files.rate = 100_000
+    files.files.update({"/d": DATA, "/e": OTHER})
+    downloader.add_many([Job(name, name) for name in "abcde"])
+    # A part from an earlier attempt of a job that waits.
+    part_path(downloader.root / "d").write_bytes(DATA[:100])
+    run(downloader)     # two workers: a and b run, the others wait
+    wait_for(lambda: all(any(j.done for j in events.of(n)) for n in "ab"))
+    writes = []
+    with monkeypatch.context() as patch:
+        save = downloader.queue.save
+        patch.setattr(downloader.queue, "save",
+                      lambda: writes.append(1) or save())
+        with downloader._wake:      # no write of a worker in between
+            assert downloader.cancel_many(iter(["a", "c", "x", "d", "a"])) \
+                == [True, True, False, True, False]
+            assert len(writes) == 1
+            assert [job.id for job in downloader.jobs()] == ["b", "e"]
+            assert not part_path(downloader.root / "d").exists()
+            assert downloader.cancel_many(["a", "x"]) == [False, False]
+            assert downloader.cancel_many([]) == []
+            assert len(writes) == 1
+    files.rate = 0
+    wait_for(lambda: events.done("b", "e"))
+    wait_for(lambda: sorted(p.name for p in downloader.root.iterdir()) ==
+             ["b", "e", "queue.json"])
+    assert not any(events.done(name) for name in "acd")
+
+
 def test_a_cancelled_id_can_be_queued_again(downloader, events, files):
     files.rate = 100_000
     downloader.add(Job("a", "a"))
@@ -220,6 +283,96 @@ def test_pause_keeps_the_part_and_resume_continues(downloader, events,
     wait_for(lambda: events.done("a"))
     assert files.headers()["range"] == f"bytes={have}-"
     assert (downloader.root / "a").read_bytes() == DATA
+
+
+def test_many_downloads_are_paused_and_resumed_with_one_write(
+        downloader, events, files, monkeypatch):
+    files.rate = 100_000
+    files.files["/d"] = DATA
+    downloader.add_many([Job(name, name) for name in "abcd"])
+    run(downloader)     # two workers: a and b run, the others wait
+    wait_for(lambda: all(any(j.done for j in events.of(n)) for n in "ab"))
+    writes = []
+    save = downloader.queue.save
+    with monkeypatch.context() as patch:
+        patch.setattr(downloader.queue, "save",
+                      lambda: writes.append(1) or save())
+        with downloader._wake:      # no write of a worker in between
+            assert downloader.pause_many(iter(["a", "c", "x", "b", "a"])) \
+                == [True, True, False, True, False]
+            assert len(writes) == 1
+            for name in "abc":
+                assert len(events.of(name, PAUSED)) == 1
+            assert downloader.pause_many(["a", "x"]) == [False, False]
+            assert downloader.pause_many([]) == []
+            assert len(writes) == 1
+    files.rate = 0
+    wait_for(lambda: events.done("d"))
+    wait_for(lambda: not downloader._running)
+    assert [(job.id, job.state) for job in downloader.jobs()] == \
+        [(name, PAUSED) for name in "abc"]
+    have = part_path(downloader.root / "a").stat().st_size
+    assert 0 < have < len(DATA)
+    files.requests.clear()
+    writes.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(downloader.queue, "save",
+                      lambda: writes.append(1) or save())
+        with downloader._wake:
+            downloader.resume_many(iter(["a", "x", "c", "a"]))
+            assert len(writes) == 1
+            assert [len(events.of(name, QUEUED)) for name in "abc"] == \
+                [2, 1, 2]       # the first when it was added
+    wait_for(lambda: events.done("a", "c"))
+    # a went on where it was; b was not asked for and stays.
+    assert [files.headers(n)["range"] for n, request
+            in enumerate(files.requests) if request[1] == "/a"] == \
+        [f"bytes={have}-"]
+    assert (downloader.root / "a").read_bytes() == DATA
+    assert [(job.id, job.state) for job in downloader.jobs()] == \
+        [("b", PAUSED)]
+
+
+def test_resume_many_clears_blocked_unless_nothing_is_asked_for(
+        files, tmp_path, events):
+    files.token = "Bearer good"
+    downloader = make(files, tmp_path, events, token="Bearer old")
+    downloader.add_many([Job("a", "a"), Job("b", "b")])
+    run(downloader)
+    try:
+        wait_for(lambda: downloader.blocked is not None)
+        downloader.pause("a")
+        downloader.credentials["token"] = "Bearer good"
+        downloader.resume_many([])
+        assert downloader.blocked.kind == AUTH
+        events.seen.clear()
+        downloader.resume_many(["a"])
+        assert downloader.blocked is None and None in events.seen
+        wait_for(lambda: events.done("a", "b"))
+    finally:
+        downloader.stop()
+
+
+@pytest.mark.parametrize("change, state", [
+    (lambda d: d.pause_many(["a", "b"]), PAUSED),
+    (lambda d: d.resume_many(["a", "b"]), QUEUED),
+    (lambda d: d.resume(), QUEUED)],
+    ids=["pause_many", "resume_many", "resume"])
+def test_a_job_that_is_gone_before_its_notify_is_not_told_any_more(
+        files, tmp_path, change, state):
+    seen = []
+
+    def listener(job):
+        seen.append(job and (job.id, job.state))
+        downloader.cancel("b")      # as a worker that finished it
+    downloader = make(files, tmp_path)
+    downloader.add_many([Job("a", "a"), Job("b", "b")])
+    if state == QUEUED:
+        for name in "ab":
+            downloader.pause(name)
+    downloader.notify = listener
+    change(downloader)
+    assert seen == [("a", state)]
 
 
 def test_signed_out_blocks_the_queue_until_resume(files, tmp_path, events):
@@ -388,6 +541,69 @@ def test_two_workers_share_the_space_limit(files, tmp_path, events, second):
         assert len(done) == 1
         failed = downloader.get("b" if done == ["a"] else "a")
         assert failed.error == SPACE and failed.missing > 0
+    finally:
+        downloader.stop()
+
+
+@pytest.mark.parametrize("second", [
+    {"size": len(DATA)}, {"estimate": len(DATA)}, {}])
+def test_bytes_counted_twice_do_not_end_a_running_download(
+        files, tmp_path, events, second):
+    # A slow count while the first job writes: what its part grew then is
+    # in used() and in the growth since. Before #239 the second job was
+    # refused and the first one too, although it fits alone.
+    files.rate = 2 * 1024 * 1024
+    limit = len(DATA) + 50_000
+    counts = []
+
+    def used():
+        counts.append(1)
+        if len(counts) == 2:
+            wait_for(lambda: any(part_path(downloader.root / i).exists()
+                                 for i in "ab"))
+            time.sleep(0.06)
+        return storage.used(downloader.root)
+    downloader = make(files, tmp_path, events, workers=2, limit=limit,
+                      used=used)
+    downloader.add(Job("a", "a", size=len(DATA)))
+    downloader.add(Job("b", "b", **second))
+    run(downloader)
+    try:
+        wait_for(lambda: all(events.of(i, DONE) or events.of(i, FAILED)
+                             for i in "ab"), timeout=30)
+        assert storage.used(downloader.root) <= limit
+        done = [i for i in "ab" if events.of(i, DONE)]
+        assert len(done) == 1
+        assert downloader.get("b" if done == ["a"] else "a").error == SPACE
+    finally:
+        downloader.stop()
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_a_job_that_starts_while_another_is_published_fits(
+        files, tmp_path, events, monkeypatch, external):
+    # The first file has its name, but its worker still syncs the folder:
+    # its bytes and what its job expected were both counted (#250).
+    downloader = make(files, tmp_path, events, workers=2, external=external,
+                      limit=2 * len(DATA) + 50_000)
+    downloader.root.mkdir(parents=True, exist_ok=True)
+    sync, started = download_fetch.sync_directory, []
+
+    def slow_sync(directory):
+        if not started:
+            started.append(1)
+            assert (downloader.root / "a").exists()
+            downloader.add(Job("b", "b", size=len(DATA)))
+            wait_for(lambda: events.of("b", FAILED) or
+                     part_path(downloader.root / "b").exists() or
+                     (downloader.root / "b").exists())
+        sync(directory)
+    monkeypatch.setattr(download_fetch, "sync_directory", slow_sync)
+    downloader.add(Job("a", "a", size=len(DATA)))
+    run(downloader)
+    try:
+        wait_for(lambda: events.done("a", "b") or events.of("b", FAILED))
+        assert events.done("a", "b")
     finally:
         downloader.stop()
 

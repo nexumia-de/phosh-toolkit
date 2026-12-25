@@ -161,63 +161,86 @@ class Downloader:
 
     def add(self, job):
         """Queue a Job; False if one with its id is queued already."""
-        storage.resolve(self.root, job.target)
+        return self.add_many([job])[0]
+
+    def add_many(self, jobs):
+        """Queue several Jobs with one write of the queue file: use it
+        for an album or a library, add() writes the file every time.
+        Returns the answer of add() for each, in a list. A target add()
+        refuses raises ValueError here too, and then none is queued."""
+        jobs = list(jobs)
+        for job in jobs:
+            storage.resolve(self.root, job.target)
         with self._wake:
-            added = self.queue.add(job)
-            if added:
-                self._furthest.pop(job.id, None)
+            added = self.queue.add_many(jobs)
+            for job, new in zip(jobs, added):
+                if new:
+                    self._furthest.pop(job.id, None)
             self._wake.notify_all()
-        if added:
-            self._tell(self.get(job.id))
+        self._tell_current(job.id for job, new in zip(jobs, added) if new)
         return added
 
     def cancel(self, job_id):
         """Take a job out of the queue and delete what it downloaded so
         far. A finished file is the app's to delete."""
+        return self.cancel_many([job_id])[0]
+
+    def cancel_many(self, job_ids):
+        """Cancel several jobs with one write of the queue file: use it
+        for an album or a playlist, cancel() writes the file every time.
+        Returns the answer of cancel() for each, in a list."""
         with self._wake:
-            job = self.queue.remove(job_id)
-            if job is None:
-                return False
-            if job_id in self._running:
-                self._cancelled.add(job_id)
-                self._running[job_id].cancel()
-            else:
-                self._discard(job)
-        return True
+            removed = self.queue.remove_many(job_ids)
+            self._drop(job for job in removed if job is not None)
+        return [job is not None for job in removed]
 
     def cancel_all(self):
         with self._wake:
-            for job in self.queue.clear():
-                if job.id in self._running:
-                    self._cancelled.add(job.id)
-                    self._running[job.id].cancel()
-                else:
-                    self._discard(job)
+            self._drop(self.queue.clear())
         self._tell(None)
 
     def pause(self, job_id):
         """Hold a job until resume(); its part file stays."""
+        return self.pause_many([job_id])[0]
+
+    def pause_many(self, job_ids):
+        """Pause several jobs with one write of the queue file: use it
+        for an album or a playlist, pause() writes the file every time.
+        Returns the answer of pause() for each, in a list."""
+        job_ids = list(job_ids)
         with self._wake:
-            if not self.queue.pause(job_id):
-                return False
-            if job_id in self._running:
-                self._running[job_id].cancel()
-        self._tell(self.get(job_id))
-        return True
+            paused = self.queue.pause_many(job_ids)
+            changed = [job_id for job_id, held in zip(job_ids, paused)
+                       if held]
+            for job_id in changed:
+                if job_id in self._running:
+                    self._running[job_id].cancel()
+        self._tell_current(changed)
+        return paused
 
     def resume(self, job_id=None):
         """Run a paused or failed job again (all without an id) and
         clear `blocked`: the user signed in again, or asks to retry."""
+        self._resume(lambda: self.queue.retry(job_id))
+
+    def resume_many(self, job_ids):
+        """Resume several jobs with one write of the queue file: use it
+        for an album or a playlist, resume(id) writes the file every
+        time. An empty list does nothing; it also leaves `blocked`."""
+        job_ids = list(job_ids)
+        if job_ids:
+            self._resume(lambda: self.queue.retry_many(job_ids))
+
+    def _resume(self, retry):
         with self._wake:
             unblocked = self._blocked is not None
             self._blocked = None
             # What these attempts ran into may be solved: they must not
             # block the queue again.
             self._outdated.update(self._running)
-            changed = [replace(job) for job in self.queue.retry(job_id)]
+            changed = [job.id for job in retry()]
             self._wake.notify_all()
-        for job in changed:
-            self._tell(job)
+        self._tell_current(changed)
         if unblocked:
             self._tell(None)
 
@@ -226,6 +249,16 @@ class Downloader:
     def _cancel_running(self):
         for cancellable in self._running.values():
             cancellable.cancel()
+
+    def _drop(self, jobs):
+        """Stop jobs that left the queue and delete their parts; the
+        worker does that for a running one."""
+        for job in jobs:
+            if job.id in self._running:
+                self._cancelled.add(job.id)
+                self._running[job.id].cancel()
+            else:
+                self._discard(job)
 
     def _discard(self, job):
         job.published = False   # the part is gone: nothing of ours left
@@ -241,6 +274,14 @@ class Downloader:
             self.notify(job)
         except Exception:   # a listener's bug must not end a worker
             log.exception("download listener failed")
+
+    def _tell_current(self, job_ids):
+        """Tell the listener how these jobs are now. A worker may have
+        finished one by now and said so itself: that one is left out."""
+        for job_id in job_ids:
+            current = self.get(job_id)
+            if current is not None:
+                self._tell(current)
 
     def _take(self):
         """The next job to run, marked as running; None to wait."""
@@ -297,13 +338,12 @@ class Downloader:
         `grew`: the attempt took a part it can continue further than
         any attempt before."""
         with self._wake:
-            kept = isinstance(result, int) and job.id not in self._cancelled
             try:
                 return self._record(job, result, grew)
             finally:
                 # After _record: a cancelled job's part and file are
                 # gone. Also when _record raised: a claim never leaks.
-                self._budget.release(job.id, result if kept else 0)
+                self._budget.release(job.id)
 
     def _record(self, job, result, grew):
         with self._wake:

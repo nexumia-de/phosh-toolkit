@@ -25,7 +25,8 @@
 #   source and commits all new versions and checksums locally. It has a
 #   read-only token.
 # - publish: pushes that commit and opens the pull request
-#   (scripts/publish-update.sh). Only this step gets UPDATE_TOKEN.
+#   (scripts/publish-update.sh). Only this step gets UPDATE_TOKEN. Where
+#   GitHub Actions may not open pull requests, it opens an issue instead.
 # - runtime: opens an issue when Flathub has a newer org.gnome.Platform than
 #   the manifest's runtime-version (the checker does not bump runtimes).
 #
@@ -115,6 +116,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # The issue that asks for the pull request where Actions may not open it.
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

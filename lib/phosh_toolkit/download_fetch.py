@@ -89,8 +89,9 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
     `headers` only. `size` is the exact length if the caller
     knows it; an answer of another length is refused. `resumable` False
     is for an answer that differs between requests (a live conversion):
-    it always starts again. `room()` returns how many bytes may still be
-    written, or None for no limit. `overwrite` False (a folder of the
+    it always starts again. `room(needed)` returns how many bytes may
+    still be written, or None for no limit; `needed` is what comes next,
+    None if the server sends no length. `overwrite` False (a folder of the
     user's) never replaces a file at `target`: DownloadError kind
     `exists`, and the complete part stays, so the file can be
     published later without a new download. `publishing()` is called
@@ -235,7 +236,7 @@ def _validator(headers):
 def _check_room(room, needed):
     if room is None:
         return
-    left = room()
+    left = room(needed)
     if left is None:
         return
     if left <= 0 or (needed is not None and needed > left):

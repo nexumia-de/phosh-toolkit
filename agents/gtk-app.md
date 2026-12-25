@@ -100,8 +100,8 @@ Full guideline and review checklist: [design](../docs/design.md).
 ## Releases and changelog
 
 - A pull request users notice adds `changelog.d/<slug>.<feature|improvement|fix>.md`
-  with one sentence for users; internal changes get the label
-  `no-changelog`. Never edit `<release>` elements or versions by hand.
+  with one sentence for users (at most 120 characters); internal changes
+  get the label `no-changelog`. Never edit `<release>` elements or versions by hand.
 - A feature worth showing gets a `[[screenshots.shot]]` in
   `release.toml`, with recorded data, never live data
   ([releases](../docs/releases.md)).
@@ -133,6 +133,9 @@ Full guideline and review checklist: [design](../docs/design.md).
 - Shared behaviour is on by default; opt-in switches only for behaviour
   some apps must not have. A pull request with a toolkit change apps need
   says so; the firm tags the toolkit release after merging it.
+- Closed pages and dialogs stay in memory unless the window calls
+  `phosh_toolkit.closing.Closer(…).follow()`; late answers then ask
+  `closed(page)` ([closed pages](../docs/closed-pages.md)).
 - New apps start from `../phosh-toolkit/examples/`.
 
 ## Before committing (in addition to core)

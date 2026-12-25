@@ -212,6 +212,7 @@ def test_a_collected_custom_widget_lets_go_of_all_its_children(adw):
 def test_pages(adw):
     retried = []
     page = error_page("Offline", "No network", retry=lambda: retried.append(1))
+    assert page.get_child().get_label() == "Try Again"
     page.get_child().emit("clicked")
     assert retried == [1]
     assert loading_page().get_child() is not None

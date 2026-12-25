@@ -49,6 +49,117 @@ def test_jobs_run_in_the_order_added_and_only_once(queue):
     assert queue.get("a").target == "songs/a"
 
 
+def test_many_jobs_are_added_with_one_write(queue, tmp_path, clock,
+                                            monkeypatch):
+    queue.add(Job("b", "songs/b"))
+    queue.fail("b", "server", "Server error 404", retry=False)
+    writes = []
+    save = queue.save
+    monkeypatch.setattr(queue, "save", lambda: writes.append(1) or save())
+    jobs = [Job("a", "songs/a", state=FAILED, attempts=3, error="x"),
+            Job("b", "songs/other"), Job("c", "songs/c"),
+            Job("a", "songs/again")]
+    assert queue.add_many(iter(jobs)) == [True, False, True, False]
+    assert len(writes) == 1
+    # One that was queued already stays as it is, a new one starts clean.
+    b, a, c = Queue(tmp_path / "queue.json", clock).jobs()
+    assert (b.id, b.target, b.state) == ("b", "songs/b", FAILED)
+    assert (a.id, a.target, a.state) == ("a", "songs/a", QUEUED)
+    assert (a.attempts, a.error, c.id) == (0, "", "c")
+    # Nothing new, nothing written.
+    assert queue.add_many(jobs) == [False] * 4
+    assert queue.add_many([]) == []
+    assert len(writes) == 1
+
+
+def test_many_jobs_are_removed_with_one_write(queue, tmp_path, clock,
+                                              monkeypatch):
+    queue.add_many([Job(name, f"songs/{name}") for name in "abcd"])
+    writes = []
+    save = queue.save
+    monkeypatch.setattr(queue, "save", lambda: writes.append(1) or save())
+    removed = queue.remove_many(iter(["c", "x", "a", "c"]))
+    assert [job and job.target for job in removed] == \
+        ["songs/c", None, "songs/a", None]
+    assert len(writes) == 1
+    assert [job.id for job in Queue(tmp_path / "queue.json", clock).jobs()] \
+        == ["b", "d"]
+    # Nothing removed, nothing written.
+    assert queue.remove_many(["a", "x"]) == [None, None]
+    assert queue.remove_many([]) == []
+    assert len(writes) == 1
+
+
+def test_ids_that_fail_half_way_remove_nothing(queue, tmp_path, clock):
+    queue.add_many([Job(name, f"songs/{name}") for name in "ab"])
+
+    def ids():
+        yield "a"
+        raise AttributeError("the app's own mistake")
+
+    with pytest.raises(AttributeError):
+        queue.remove_many(ids())
+    for same in (queue, Queue(tmp_path / "queue.json", clock)):
+        assert [job.id for job in same.jobs()] == ["a", "b"]
+
+
+def test_many_jobs_are_paused_and_retried_with_one_write(
+        queue, tmp_path, clock, monkeypatch):
+    queue.add_many([Job(name, f"songs/{name}") for name in "abcdef"])
+    queue.start("a")
+    queue.start("b")
+    queue.fail("c", "server", "Server error 404", retry=False)
+    queue.fail("d", "network", "No connection")
+    writes = []
+    save = queue.save
+    monkeypatch.setattr(queue, "save", lambda: writes.append(1) or save())
+
+    def states():
+        saved = Queue(tmp_path / "queue.json", clock).jobs()
+        # A saved running job is read as queued.
+        assert [job.state for job in saved] == \
+            [QUEUED if job.state == RUNNING else job.state
+             for job in queue.jobs()]
+        return [job.state for job in queue.jobs()]
+
+    # Running, queued, waiting after a failure: held. Failed, unknown, a
+    # second time: not.
+    assert queue.pause_many(iter(["a", "e", "c", "x", "d", "a"])) == \
+        [True, True, False, False, True, False]
+    assert len(writes) == 1
+    assert states() == [PAUSED, RUNNING, FAILED, PAUSED, PAUSED, QUEUED]
+    # Nothing paused, nothing written.
+    assert queue.pause_many(["a", "x"]) == [False, False]
+    assert queue.pause_many([]) == []
+    assert len(writes) == 1
+
+    changed = queue.retry_many(iter(["e", "b", "c", "x", "d", "f", "e"]))
+    assert [job.id for job in changed] == ["e", "c", "d"]
+    assert len(writes) == 2
+    assert states() == [PAUSED, RUNNING, QUEUED, QUEUED, QUEUED, QUEUED]
+    for job in changed:
+        assert (job.attempts, job.retry_at, job.error, job.message) == \
+            (0, 0, "", "")
+    # Nothing changed, nothing written.
+    assert queue.retry_many(["b", "e", "x"]) == []
+    assert queue.retry_many([]) == []
+    assert len(writes) == 2
+
+
+def test_ids_that_fail_half_way_pause_and_retry_nothing(queue):
+    queue.add_many([Job(name, f"songs/{name}") for name in "ab"])
+    queue.pause("b")
+
+    def ids():
+        yield from "ab"
+        raise AttributeError("the app's own mistake")
+
+    for change in (queue.pause_many, queue.retry_many):
+        with pytest.raises(AttributeError):
+            change(ids())
+        assert [job.state for job in queue.jobs()] == [QUEUED, PAUSED]
+
+
 def test_the_queue_survives_a_restart(queue, tmp_path, clock):
     queue.add(Job("a", "songs/a", size=10, estimate=12, resumable=False))
     queue.add(Job("b", "songs/b"))

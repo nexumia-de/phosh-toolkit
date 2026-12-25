@@ -24,6 +24,9 @@ sources:
   - id: glib-networking-p12
     resource: https://gitlab.gnome.org/GNOME/glib-networking/-/blob/2.90.1/tls/gnutls/gtlscertificate-gnutls.c
     title: glib-networking 2.90.1, gtlscertificate-gnutls.c (maybe_import_pkcs12)
+  - id: glib-networking-session
+    resource: https://github.com/GNOME/glib-networking/blob/2.80.0/tls/base/gtlsconnection-base.c
+    title: glib-networking 2.80.0, gtlsconnection-base.c (g_tls_connection_base_constructed); 2.90.1 read as well
 ---
 
 # Why
@@ -43,14 +46,23 @@ Ephyra (Jellyfin) built the client side for this first; Nauta
 
 | App | Modules |
 |---|---|
-| [Ephyra](https://github.com/nexumia-de/ephyra) (Jellyfin) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` off; `release_notes` from nexumia-de/ephyra#7 on; `downloads` with `download_*` not yet, from nexumia-de/ephyra#42 on; `uploads` with `upload_*` and `webdav` not yet, from nexumia-de/ephyra#74 on; `download_publish.copy_new()` instead of its own copy step in `offline/relocate.py` once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#132) |
-| [Nauta](https://github.com/nexumia-de/nauta) (Navidrome, MeTube) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` on; `downloads` with `download_*` not yet, from nexumia-de/nauta#54 on; `uploads` with `upload_*` and `webdav` not yet, from nexumia-de/nauta#118 on; `download_publish.copy_new()` instead of its own copy step in `offline_move.py` once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#132) |
-| [Pulsus](https://github.com/nexumia-de/pulsus) (Amazfish's data, display only) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on |
-| [Cirro](https://github.com/nexumia-de/cirro) (rain radar) | `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/cirro#84 on; `location` and `flatpak/libshumate.yml` once nexumia-de/cirro#49 is done, `release_notes` when it next touches its About dialog (until then its own copies, which the shared ones came from); `services`, `geocode` and `place_search` instead of its own copies (its `services`, `geocode`, `search`) once it adopts the toolkit tag with them |
-| [Mirage](https://github.com/nexumia-de/mirage) (Location Simulator) | `settings`, `style`, `location` and `flatpak/libshumate.yml`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `services`, `geocode` and `place_search` (with `widgets`) from nexumia-de/mirage#20 on |
-| [Taberna](https://github.com/nexumia-de/taberna) (Good Places) | `settings` (its settings file); `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`), `release_notes`, from nexumia-de/taberna#50 on; `style` with the style row (nexumia-de/taberna#9), `location` and `flatpak/libshumate.yml` with the map (milestone M1) |
-| [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on; `certificate_rows` instead of its own copy once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#88) |
-| [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on; `keyring` in `fmd/keys.py` (the account's two keys), from nexumia-de/reperio#27 on; `settings`, `style` (preferences), `tasks`, `widgets`, `location` (the `locate` command), `feedback` and `release_notes` from nexumia-de/reperio#15 on |
+| [Ephyra](https://github.com/nexumia-de/ephyra) (Jellyfin) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` off; `release_notes` from nexumia-de/ephyra#7 on; `downloads` with `download_*` not yet, from nexumia-de/ephyra#42 on; `uploads` with `upload_*` and `webdav` not yet, from nexumia-de/ephyra#74 on; `download_publish.copy_new()` instead of its own copy step in `offline/relocate.py` once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#132); `closing` from nexumia-de/ephyra#169 on |
+| [Nauta](https://github.com/nexumia-de/nauta) (Navidrome, MeTube) | all except `testing` in the app (tests use it); `network` through `router`; `proxy_basic` on; `downloads` with `download_*` not yet, from nexumia-de/nauta#54 on; `uploads` with `upload_*` and `webdav` not yet, from nexumia-de/nauta#118 on; `download_publish.copy_new()` instead of its own copy step in `offline_move.py` once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#132); `closing` (with `weakly` from `widgets`) from nexumia-de/nauta#207 on |
+| [Pulsus](https://github.com/nexumia-de/pulsus) (Amazfish's data, display only) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/pulsus#15 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pulsus#76 on; `closing` (with `weakly` from `widgets`) from nexumia-de/pulsus#78 on |
+| [Cirro](https://github.com/nexumia-de/cirro) (rain radar) | `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`) from nexumia-de/cirro#84 on; `location` and `flatpak/libshumate.yml` from nexumia-de/cirro#49 on; `services`, `geocode` and `place_search` (with `widgets`) from nexumia-de/cirro#143 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/cirro#169 on; `closing` (with `weakly` from `widgets`) from nexumia-de/cirro#172 on |
+| [Mirage](https://github.com/nexumia-de/mirage) (Location Simulator) | `settings`, `style`, `location` and `flatpak/libshumate.yml`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `services`, `geocode` and `place_search` (with `widgets`) from nexumia-de/mirage#20 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/mirage#75 on; `closing` from nexumia-de/mirage#77 on; `headline` from nexumia-de/mirage#85 on |
+| [Taberna](https://github.com/nexumia-de/taberna) (Good Places) | `settings` (its settings file); `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`), `release_notes`, from nexumia-de/taberna#50 on; `style` with the style row (nexumia-de/taberna#9), `location` and `flatpak/libshumate.yml` with the map (milestone M1); `whats_new` (with `whats_new_dialog`) from nexumia-de/taberna#123 on; `closing` and `widgets` (`weakly`) from nexumia-de/taberna#125 on |
+| [Vestigia](https://github.com/nexumia-de/vestigia) (Dawarich) | `location` and `flatpak/libshumate.yml`, from nexumia-de/vestigia#6 on; `http` (with `redirects`), `keyring`, `settings`, `style`, `tasks`, `widgets`, `feedback` with the modules it imports; `testing` in tests; `tls` and `certificate` (client certificate, no route or connection form) from nexumia-de/vestigia#53 on; `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/vestigia#93 on; `certificate_rows` instead of its own copy once it adopts the toolkit tag with it (nexumia-de/phosh-toolkit#88) |
+| [Reperio](https://github.com/nexumia-de/reperio) (Find My Device) | `http` (with `redirects`) in `fmd/api.py`, from nexumia-de/reperio#14 on; `keyring` in `fmd/keys.py` (the account's two keys), from nexumia-de/reperio#27 on; `settings`, `style` (preferences), `tasks`, `widgets`, `location` (the `locate` command), `feedback` and `release_notes` from nexumia-de/reperio#15 on; `whats_new` (with `whats_new_dialog`) from nexumia-de/reperio#110 on; `closing` (with `weakly` from `widgets`) from nexumia-de/reperio#112 on; `headline` from nexumia-de/reperio#118 on |
+| [Pensum](https://github.com/nexumia-de/pensum) (Super Productivity's data) | `settings`, `style`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`, `tasks`); `whats_new` (with `whats_new_dialog`) and `release_notes` from nexumia-de/pensum#174 on; `closing` and `widgets` (`weakly`) from nexumia-de/pensum#176 on |
+| [FP6 Settings](https://github.com/nexumia-de/fp6-settings) (Fairphone 6) | `settings`, `style`, `tasks`, `redact`; `feedback` with the modules it imports (`http`, `redirects`, `keyring`); `release_notes`; `testing` in tests; `closing` from nexumia-de/fp6-settings#26 on |
+
+`whats_new` (#196, in the toolkit from `v0.21.0` on) is used by every app
+above except FP6 Settings, which has no releases, so no notes to show.
+
+`closing` (#200, in the toolkit from `v0.22.0` on) is used by the apps that
+list it above; every other GTK app has an issue to adopt it
+([closed pages](closed-pages.md#measured)).
 
 A change to a module is adopted in every app listed for it, in the same
 task (`AGENTS.md`, "Shared code"). Keep this table current.
@@ -66,26 +78,30 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `network` | no | `current_ssids()` and `nm_metered()` from NetworkManager, `Watcher` ("changed", debounced 1.5 s, from GLib's network monitor and NetworkManager's signals) |
 | `router` | no | `Router`: base class of an app's connection (state, `base_url`, `resolve()`, `call()`); `probe_addresses()` for setup |
 | `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned |
-| `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode); `read(kind)` is `lookup` that raises `KeyringUnavailable` when the keyring could not be asked (no libsecret or Secret portal, unlock prompt dismissed) instead of answering `None` as for "no entry"; each failed `read` or `lookup` of a locked keyring prompts again, so never repeat it on a timer |
+| `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode); `read(kind)` is `lookup` that raises `KeyringUnavailable` when the keyring could not be asked (no libsecret or Secret portal, unlock prompt dismissed) instead of answering `None` as for "no entry"; outside a Flatpak that includes a keyring never unlocked since login, which `read` and `lookup` ask to unlock when it has the app's entry; each failed `read` or `lookup` of a locked keyring prompts again, so never repeat it on a timer; `clear(kind)` is `True` when the entry is gone or never was there and `False` when it may still be there (keyring locked or not reachable, no libsecret): after a sign-out the app then says so or tries again later. Outside a Flatpak `clear` never prompts, in a Flatpak the Secret portal may, so call it in a worker thread there |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
-| `media` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
+| `media`, `playbin` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
 | `folders`, `folder_picker`, `folder_group`, `folder_row` | picker, group and row | A list of media folders and a single folder the user chooses through the file chooser portal; `FolderGroup`, `FolderRow` ([folders](folders.md)) |
 | `downloads`, `download_attempt`, `download_fetch`, `download_publish`, `download_queue`, `download_storage`, `download_network`, `download_budget` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit shared by its workers and a network condition; a root outside the app with `state_dir`, hidden parts, `safe_name()` ([downloads](downloads.md)) |
 | `uploads`, `webdav`, `upload_queue`, `upload_channel`, `upload_form` | form only | `Uploader(state_dir, send, notify)`: local files to a WebDAV folder beside the server, queued, one at a time, never replacing a file, with the download network condition; `UploadForm` for the connection page ([uploads](uploads.md)) |
 | `redact` | no | `redact(text, secret)`: text for a log line without the media proxy's secret and queries |
 | `tasks` | no | `run(fn, done)`: worker thread, result on the main loop at `GLib.PRIORITY_DEFAULT` (an idle source waits behind every redraw and never runs while slow frames keep a spinner or video redrawing; apps hand their own worker results over the same way); `fn`, `done`, the arguments and the result or error are let go on the main loop, never on the worker, so a call may hold the last reference to a closed page (#165) |
-| `collector` | no | `install()`: Python's cycle collector runs on the main loop only, looked at every 5 s (all objects at the latest after 5 minutes, unless the app is idle), never on a worker, where it freed closed pages while the main thread drew and crashed GTK (nexumia-de/nauta#153). `tasks` installs it on import; an app whose threads do not come from `tasks` calls it itself. It starts with the main loop; a process without one keeps Python's automatic runs |
+| `collector` | no | `install()`: Python's cycle collector runs on the main loop only, looked at every 5 s (all objects at the latest after 5 minutes, unless the app is idle), never on a worker, where it freed closed pages while the main thread drew and crashed GTK (nexumia-de/nauta#153). `tasks` installs it on import, `closing.Closer` when it is made; an app with other threads and neither of them calls it itself. It starts with the main loop; a process without one keeps Python's automatic runs. `free(object)` collects a closed window at once and again while a worker holds it; `closing` calls it (#253) |
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed), except a temporary file changed in the last 10 minutes, which a fetch may be writing; files are written to a temporary name and renamed, and a cached file that does not decode is deleted and fetched once more, so a write cut short never hides an image for good |
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
-| `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
+| `i18n`, `i18n_de` | no | `use(locale)`: the toolkit's own texts in the app's language, English by default ([translations](translations.md)) |
+| `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `weakly(method)`, the handler for a widget inside the object whose method it calls ([closed pages](#closed-pages-weakly)); `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
+| `closing` | yes | `Closer(package)`: `follow(window, nav)` empties the app's closed pages and dialogs so that they are freed, `replace(nav, pages)`, `free_window(window)` for an app that runs on without a window, collected on the main thread; `closed(page)` for late answers, `keep(page)` for a page shown again ([closed pages](closed-pages.md)) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
 | `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account)`; `add_to(group)`. For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
 | `connection_form` | yes | `ConnectionForm`: server address, client certificate (through `certificate_rows`), home Wi-Fi groups |
 | `home_networks`, `connection_check` | yes | parts of `ConnectionForm`: `HomeNetworks` is the home Wi-Fi list (saved networks, Add Current Wi-Fi, Add Wi-Fi by Name); `connection_check` is `check()` with the proxy's login page and `describe_error()`. Apps keep importing `ConnectionForm` and `describe_error` from `connection_form` |
 | `form_message` | yes | `FormMessage(group)`: the wrapping error or note line under a preferences group ([form messages](#form-messages)) |
+| `headline` | yes | `Headline(icon_size=64)`: the headline of a page that shows a state, icon, `title-1` heading and one dimmed line ([state headline](#state-headline-headline)) |
 | `location` | yes (libportal) | `Location(distance_m)`: own location through the XDG location portal, signals `changed(latitude, longitude, accuracy)` and `failed(message)` ([own location](#own-location-location)) |
-| `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; `find()`, `newest()` without GTK ([What's New](#whats-new-release_notes)) |
+| `release_notes` | `add_to()` only | `add_to(dialog, app_id, source=None)`: "What's New" of an `AdwAboutDialog` from the app's metainfo; without GTK `find()`, `newest()`, and for `whats_new` `releases()`, `new_since()`, `worth_a_toast()` ([What's New](#whats-new-release_notes)) |
+| `whats_new`, `whats_new_dialog` | yes | `install(app, source=None)`: action `app.whats-new` with the notes of the missed releases; `announce(add_toast)` shows the toast after an update ([after an update](#after-an-update-whats_new)) |
 | `feedback`, `feedback_dialog`, `feedback_report`, `feedback_github` | dialog only | `install(app, repo=…, app_name=…, version=…)`: action `app.report-problem` with the Report a Problem dialog; `issue_url(repo, version)` for the About dialog; `feedback_dialog` is the dialog, `feedback_report` and `feedback_github` (no GTK) build the issue and send it ([feedback](feedback.md)) |
 | `services`, `geocode`, `place_search` | dialog only | Place search and place names from Nominatim within its usage policy, a search dialog, and a switch file that moves or pauses a public service without a release ([place search](place-search.md)) |
 | `testing` | no | `make_pki()` (its `client.p12` is one GLib reads, see [mutual TLS](#mutual-tls-tls-http-certificate)), `server_context()`, `run_until()` for the apps' tests; `run_until()` prints the stacks of all threads before its `TimeoutError`, so a hang that only happens in CI can be read from the run's log |
@@ -93,6 +109,37 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 Nothing in the package names an app, a server product or a URL, except
 where a module is for one service: GitHub in `feedback_github`, Nominatim
 and OpenStreetMap in `geocode` and `place_search`.
+
+# Closed pages (`weakly`)
+
+A button whose `clicked` handler is a method of the page around it (or a
+lambda with `self`) keeps that page for good (#199): the button's parent
+holds the button too, and Python's cycle collector follows a widget's
+handlers only while nobody but Python holds the widget, so it never sees
+the cycle. Every toolkit widget and form therefore connects its own
+children with `widgets.weakly(self._on_…)`, which calls the method while
+its object lives. For a widget that is GTK's object, not Python's: with
+PyGObject 3.56 a shown widget loses its Python object once no Python code
+refers to it (3.48 kept it if it had attributes). In v0.22.0 `weakly()`
+watched the Python object, so with the GNOME 51 runtime's PyGObject
+(3.58.1) the buttons of the report dialog do nothing: do not pin v0.22.0.
+
+- A widget (`FolderGroup`, `FolderRow`, `ReportDialog`, `SearchDialog`)
+  lives while it is shown. `ConnectionForm`, `UploadForm`,
+  `CertificateRows` and `HomeNetworks` are no widgets: whoever makes one
+  keeps it (`self.form = …`), otherwise its buttons do nothing.
+- A running `check()` holds its form, so the fields are there for the
+  answer although the page was closed.
+- What the app connects itself (a handler on `form.remote`, on
+  `FolderGroup`'s "changed") is the app's to connect weakly.
+- `run_dispose()` on the parts of a closed page is no way out: it crashed
+  or hung GTK 4.14 (nexumia-de/nauta#180).
+- An app's own pages and dialogs are emptied by `closing.Closer`:
+  [closed pages](closed-pages.md).
+
+`tests/lib/test_closed_widgets.py` shows each of them in a window, takes
+it out and checks that it is gone (GTK 4.14.5, libadwaita 1.5.0); a new
+widget with handlers on its own children gets a test there.
 
 # Route (`route`, `router`)
 
@@ -260,6 +307,86 @@ worker).
   25 s each): the old code aborts with libsoup 3.4.4, the new one runs
   without an error with 3.4.4, 3.6.6 and 3.8.0, which attach the timer
   the same way. Not tested: the phone.
+
+# The client certificate and the main loop (`http`)
+
+When a server asks for the client certificate, GnuTLS's handshake thread
+asks libsoup through a `GTlsInteraction`, and GLib answers that on the
+main context that was the thread's default when the connection was made:
+in a worker the application's (nexumia-de/vestigia#94, libsoup 3.4.4;
+`g_tls_interaction_invoke_request_certificate` in GLib). So
+
+- while the main loop runs, the request waited until it was idle enough
+  to answer;
+- while none runs (a test between two steps; in an app after its main
+  loop ended, with a request under way) the handshake thread took the
+  context and ran the app's timers and redraws itself: GTK aborted or
+  hung.
+
+`http._before_handshake()` gives each new TLS connection its certificate,
+or none, before the handshake and takes the interaction away, so nobody
+is asked. A missing certificate is still `CERTIFICATE_REQUIRED`.
+
+- Tested (`tests/lib/test_http_certificate_thread.py`): a request ends
+  while the main loop is busy; the application's sources never run on
+  another thread, with and without a certificate; a stream works.
+- Vestigia's certificate tests, repeated 10 times per process, four
+  processes at a time: 6 of 8 processes hung before, 0 of 20 after.
+- Checked by hand against nginx 1.24 with the main context held: HTTP/2
+  and 1.1, TLS 1.2 and 1.3, certificate required and optional. Not
+  tested: the phone, libsoup newer than 3.4.4 (3.6.6 and 3.8.0 have the
+  same code in `soup-connection.c`).
+
+# A changed client certificate (`http`)
+
+A certificate that is chosen, removed or replaced counts from the next
+request on (issue
+[#210](https://github.com/nexumia-de/phosh-toolkit/issues/210)). Two
+things brought the old one back, both seen with nginx 1.24, libsoup 3.4.4
+and glib-networking 2.80.0:
+
+- **TLS 1.3 session tickets.** glib-networking keeps them per process for
+  10 minutes under the server's name and a hash of the client
+  certificate[^glib-networking-session], but takes the hash when the
+  connection is made, before libsoup or `http._before_handshake()` sets
+  the certificate. So connections with and without one shared tickets,
+  also between two `Client`s: a removed certificate was still accepted,
+  and one chosen after a refused request was still "required".
+  `_before_handshake()` now switches `session-resumption-enabled` off for
+  every connection. Up to 2.90.1 the property only stops tickets from
+  being stored, not from being used; that is enough as long as all
+  connections to the server in the process come from `http.Client`. An
+  app with a `Soup.Session` of its own to the same server (Nauta's sync
+  WebSocket) has to switch the property off there too, in the
+  message's `network-event` at `TLS_HANDSHAKING`; otherwise its ticket
+  brings the old certificate back (seen with nginx).
+- **Open connections.** libsoup reuses one whatever certificate it was
+  made with. `Client._session()` starts a new session in a thread when
+  `Client.certificate` is another one (the same file loaded again is
+  not, the same certificate with another chain is). A stream that is
+  still open keeps the old session until it is closed. A request uses
+  the certificate its session was taken with for every hop, so a change
+  half way through leaves no connection of the other one behind.
+
+Cost: a full handshake per new connection. It needs no more round trips
+than a resumed one in TLS 1.3, only the certificates and signatures: with
+nginx on the same machine 5.0 instead of 3.5 ms per connection (P-256
+keys, 300 connections). Requests on an open connection cost nothing.
+
+- Tested (`tests/lib/test_http_certificate_change.py`): chosen, removed
+  and replaced, with a new client and the same one, and during a request
+  (simulated between taking the session and sending, no real race); a
+  stream survives the change. The tests of a new client fail without the
+  fix when run one at a time; in one process, tickets left by an earlier
+  test's server can hide it.
+- Checked by hand against nginx: HTTP/2 and 1.1, TLS 1.2 and 1.3,
+  certificate required and optional; 12 threads with open streams while
+  the certificate changed every 20 ms, 15 s each, without an error. Not
+  tested: the phone, newer versions of libsoup and glib-networking. Not
+  covered: a change of `certificate_hosts` alone, which leaves open
+  connections as they are, and a host that is asked both directly and
+  through a redirect that withholds the certificate: libsoup may use one
+  connection for both.
 
 # Redirects (`redirects`, `http`)
 
@@ -498,6 +625,40 @@ and only kept for older callers. Tests `tests/lib/test_connection_form.py`
 (messages, rows, clearing, the scroll into view, back from the proxy's
 login).
 
+# State headline (`headline`)
+
+The headline of design rule [P1](design.md#page-composition) (#259). The
+widget has the look and the accessible roles (the icon is decoration, the
+title a heading); the app keeps its states with their icon, style class
+and texts:
+
+```python
+from phosh_toolkit.headline import Headline
+
+self.headline = Headline()
+group = Adw.PreferencesGroup()
+group.add(self.headline)
+…
+self.headline.set_state("dialog-warning-symbolic", "warning",
+                        "Not Set Up", "Follow the steps below once")
+```
+
+- `set_state(icon, css_class, title, line="")` replaces the whole last
+  state; without a line its label takes no room. `css_class` colours the
+  icon (`accent`, `success`, `warning`, `error`, `dim-label`) or is
+  `None`. Prefer `dim-label` to `dimmed`, which has no effect before
+  libadwaita 1.7 (the CI host has 1.5).
+- Texts are plain, not markup, and wrap inside long words and paths, so
+  the headline never makes a page wider than 360 px.
+- It is a vertical `GtkBox`: a button below the line is `append()`ed,
+  margins are set by the app.
+- `title` and `line` give the shown texts, for the app's tests.
+
+Tests `tests/lib/test_headline.py`. Made from the headlines of Reperio
+(`reperio/ui/hero.py`), Mirage (`mirage/setup_page.py`) and Party Games
+(`linux/ludus/headline.py` in suitably/LocalGameGalaxy), which each have
+an issue to adopt it.
+
 # Media proxy and player (`proxy`, `media`)
 
 GStreamer's HTTP source and HLS downloader can't present a client
@@ -536,6 +697,9 @@ phone, 2026-11-04). `video=False` plays sound only.
   file through its `suburi` made later selections hang ("Still have
   streams to activate", GStreamer 1.28.7; the audio switched in 2 of 8
   runs). Apps that show subtitles draw them (Ephyra).
+  playbin3's `flags` have no `text` (`playbin.make()`), so `playsink`
+  builds no overlay for the embedded subtitle playbin3 selects before
+  `Media` can choose: see the first deadlock below.
 - `position_now()` reads the position from the pipeline, between the
   250 ms `timestamp` updates.
 - **Starting**: before the first play or pause `Media` takes the pipeline
@@ -546,6 +710,26 @@ phone, 2026-11-04). `video=False` plays sound only.
   error. With a local FLAC file on a busy machine (GStreamer 1.24.2) 66
   of 1510 starts got stuck, with the fix 0 of 34736. Not measured on a
   phone or with 1.28 (nexumia-de/nauta#156).
+- **Two deadlocks at `stop()`** froze the app for good (found with a
+  debug build of GStreamer 1.24.2, #211; not seen on a phone, 1.28 not
+  tested). Both are avoided in `playbin.py`:
+  - *A paused video with an embedded subtitle.* When `Media` deselected
+    the subtitle, `playsink` removed its overlay on a streaming thread
+    (`gst_play_sink_do_reconfigure`), holding its lock and waiting for
+    the video thread inside the overlay. That one waits for the paused
+    sink, and `set_state(READY)` in `stop()` waits for the lock. Without
+    the `text` flag there is no overlay to remove. With a file with a
+    subtitle, paused and stopped in a loop, 3 of 3 runs hung within the
+    first four players before, and none of 120 players after.
+  - *A stop right after the start.* `urisourcebin`'s typefind thread
+    takes the bin's state lock to add its parser (`type_found`);
+    `set_state(READY)` holds that lock and waits for the thread.
+    `shut_down()` therefore first waits for a start that is still
+    running, without a lock, at most 200 ms: a start that takes longer
+    (a slow server) is cut off, and the main loop stands still that
+    long. Starting and stopping a local file at once in a loop hung in
+    15 of 15 runs before, 12 of them within 100 players; after it, in
+    none of 8 runs with 200 to 550 players each.
 - **Stopping**: nothing to pass: `Media` finds the serving `MediaProxy`
   whose URLs its `uri` is one of (`proxy.find()`, a weak registry that
   `start()` fills and `stop()` empties). `Media(url, proxy=proxy)` still
@@ -575,7 +759,8 @@ phone, 2026-11-04). `video=False` plays sound only.
   After `stop()` the object does nothing more.
 - Tested (`tests/lib/test_media.py`): the German of two audio tracks
   plays, no subtitle, switching to English without a restart; stop()
-  then a release on another thread.
+  then a release on another thread. `tests/lib/test_playbin.py`: the two
+  deadlocks, each in a process of its own.
 
 # Own location (`location`)
 
@@ -632,6 +817,54 @@ release_notes.add_to(dialog, APP_ID, source=SOURCE_METAINFO)
   `(version, markup)` with AppStream's `<p>`, `<ul>`, `<li>`, which
   `AdwAboutDialog` takes as it is.
 
+## After an update (`whats_new`)
+
+The About dialog is two taps deep and has only the newest release.
+`whats_new` shows after an update what changed (#196):
+
+```python
+from phosh_toolkit import whats_new
+
+# in the application's __init__, like feedback.install():
+self.whats_new = whats_new.install(self, source=SOURCE_METAINFO)
+# at the end of do_activate, after window.present():
+self.whats_new.announce(window.toasts.add_toast)
+# main menu, above About:
+menu.append("What's New", "app.whats-new")
+```
+
+- **Toast** "Updated to 1.4" with the button *What's New*, once, on the
+  first start of a newer version, and only when a missed release brings a
+  feature (patch number 0, as `release.py` counts). None on a fresh
+  install, after fixes only or without notes. An app that gets this module
+  with an update knows no earlier version: its first toast comes with the
+  update after that. With Large Text the version goes on a second line
+  (#215), as one line is too long at 360 px; the toast then has a custom
+  title and `get_title()` is empty. At the normal text size it is a plain
+  title, which apps' tests can read.
+- **Dialog** (`app.whats-new`): every release newer than the last version
+  run, else the last five. A release shows its first three entries
+  (`HIGHLIGHTS`; `release.py` writes features first, then improvements,
+  then fixes) and the others behind the row *More Improvements and Fixes*
+  with their number. The missed releases stay listed until the app ends.
+- Call `announce()` only with a window on screen: a start in the
+  background (autostart, a command) would use the toast up unseen. It
+  may run on every activation; it does something once.
+- The version is that of the newest `<release>` with notes, not the app's
+  own constant. It is kept in `whats-new.json` in the app's data
+  directory (`state` names another file), nothing leaves the phone.
+- **Nightly app**: its development release has another version in every
+  build, so the *text* is compared: a build with the same entries is not
+  new, and the toast (only "Nightly 1.5": with "Updated to" the version
+  is cut off at 360 px, #203) appears only when one of
+  the three highlights is new and the pending fragments contain a
+  feature. A new feature beyond the third entry gives no toast; it is in
+  the dialog.
+- **Language**: English, or the app's after `i18n.use(locale)`
+  ([translations](translations.md)).
+- `install()` is a call of its own because `add_to()` runs only when the
+  user opens the About dialog, too late for a toast.
+
 # Security notes
 
 - At home the local address is often plain HTTP: credentials cross the
@@ -670,3 +903,4 @@ form with real widgets under `xvfb-run`.
 [^soup-cert]: libsoup 3, soup_message_set_tls_client_certificate
 [^nm-dbus]: NetworkManager D-Bus API
 [^glib-networking-p12]: glib-networking 2.90.1, gtlscertificate-gnutls.c
+[^glib-networking-session]: glib-networking 2.80.0, gtlsconnection-base.c

@@ -60,12 +60,12 @@ def run(engine, job, cancellable, lock, budget, tell):
                             short)
     last = [0.0]
 
-    def room():
+    def room(needed):
         # The parts as they are now (not `have` or the job's `done`:
         # fetch() may have removed it, a restart), this job's and the
         # others', plus what the others still expect.
         return budget.room(job.id, storage.free(engine.root),
-                           engine.limit, engine.reserve)
+                           engine.limit, engine.reserve, needed)
 
     def progress(done, total):
         with lock:
@@ -84,18 +84,20 @@ def run(engine, job, cancellable, lock, budget, tell):
         return fetching.call(engine.open_request, cancellable, job, headers)
 
     def publishing():
-        # Saved before the part is published: a file at the target
-        # after a crash here is the engine's own.
-        with lock:
-            current = engine.queue.get(job.id)
-            if current is not None and not current.published:
-                current.published = True
-                engine.queue.save()
+        if engine.external:
+            # Saved before the part is published: a file at the target
+            # after a crash here is the engine's own.
+            with lock:
+                current = engine.queue.get(job.id)
+                if current is not None and not current.published:
+                    current.published = True
+                    engine.queue.save()
+        budget.publishing(job.id, target)
 
     return fetching.fetch(open_request, target, cancellable, progress,
                           job.size, job.resumable, room,
                           overwrite=not engine.external,
-                          publishing=publishing if engine.external else None)
+                          publishing=publishing)
 
 
 def _is_published(engine, job, target, lock):

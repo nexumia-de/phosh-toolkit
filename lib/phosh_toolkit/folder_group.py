@@ -4,6 +4,7 @@ remove with an Undo toast, a missing folder shown as missing."""
 from gi.repository import Adw, GObject, Gtk
 
 from phosh_toolkit import folder_picker
+from phosh_toolkit.widgets import weakly
 
 MISSING = "Not available"
 
@@ -32,7 +33,7 @@ class FolderGroup(Adw.PreferencesGroup):
         self._rows = []
         button = Gtk.Button(label=add_label, valign=Gtk.Align.CENTER)
         button.add_css_class("flat")
-        button.connect("clicked", self._on_add)
+        button.connect("clicked", weakly(self._on_add))
         self.set_header_suffix(button)
         self.add_button = button
         self.rebuild()
@@ -62,7 +63,7 @@ class FolderGroup(Adw.PreferencesGroup):
                                 valign=Gtk.Align.CENTER)
             switch.update_property([Gtk.AccessibleProperty.LABEL],
                                    [f"Use {folder.name}"])
-            switch.connect("notify::active", self._on_switch)
+            switch.connect("notify::active", weakly(self._on_switch))
             row.add_suffix(switch)
             row.set_activatable_widget(switch)
             row.switch = switch
@@ -73,8 +74,7 @@ class FolderGroup(Adw.PreferencesGroup):
             button.add_css_class("flat")
             button.update_property([Gtk.AccessibleProperty.LABEL],
                                    [f"Remove {folder.name}"])
-            button.connect("clicked", lambda *_: self.remove_folder(
-                folder.path))
+            button.connect("clicked", weakly(self._on_remove), folder.path)
             row.add_suffix(button)
             row.remove_button = button
         return row
@@ -95,6 +95,9 @@ class FolderGroup(Adw.PreferencesGroup):
             self.rebuild()
             self.emit("changed")
         return bool(added)
+
+    def _on_remove(self, _button, path):
+        self.remove_folder(path)
 
     def remove_folder(self, path):
         index = self.folders.remove(path)

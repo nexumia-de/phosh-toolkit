@@ -5,13 +5,15 @@ certificate, not the rest of the connection form."""
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from phosh_toolkit import tls
+from phosh_toolkit.widgets import weakly
 
 NONE_SUBTITLE = "None, only needed if the server asks for one"
 
 
 class CertificateRows:
     """`add_to(group)` puts `row` (Client Certificate, with the choose and
-    remove buttons) and `password` into an Adw.PreferencesGroup.
+    remove buttons) and `password` into an Adw.PreferencesGroup. The rows
+    do not keep this object: whoever made it does.
 
     - `certificates` is a certificate.CertificateFile; `has_certificate`
       says whether one is saved.
@@ -36,14 +38,14 @@ class CertificateRows:
         self.row = Adw.ActionRow(title="Client Certificate")
         choose = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER)
         choose.add_css_class("flat")
-        choose.connect("clicked", self._on_choose)
+        choose.connect("clicked", weakly(self._on_choose))
         self.remove_button = Gtk.Button(icon_name="user-trash-symbolic",
                                         valign=Gtk.Align.CENTER,
                                         tooltip_text="Remove Certificate")
         self.remove_button.add_css_class("flat")
         self.remove_button.update_property([Gtk.AccessibleProperty.LABEL],
                                            ["Remove Certificate"])
-        self.remove_button.connect("clicked", self.remove)
+        self.remove_button.connect("clicked", weakly(self.remove))
         self.row.add_suffix(self.remove_button)
         self.row.add_suffix(choose)
         self.password = Adw.PasswordEntryRow(title="Certificate Password")

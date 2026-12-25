@@ -150,10 +150,21 @@ class Client:
         (nexumia-de/nauta#153). So the session is made with a context of
         its own, which only runs here, before each request. It is not the
         default during the requests: libsoup aborts when a stream from
-        open() is closed under another default than it was opened."""
+        open() is closed under another default than it was opened.
+
+        libsoup reuses an open connection whatever certificate it was
+        made with, so another `certificate` means a new session. The old
+        one goes when its last stream is closed. The request then uses
+        `_local.certificate` for every hop: `certificate` may change
+        meanwhile, and a connection made with the new one would stay in
+        the session of the old one."""
+        certificate = self.certificate
         session = getattr(self._local, "session", None)
-        if session is None:
-            context = self._local.context = GLib.MainContext.new()
+        if session is None or \
+                not _same_certificate(certificate, self._local.certificate):
+            context = getattr(self._local, "context", None)
+            if context is None:
+                context = self._local.context = GLib.MainContext.new()
             context.push_thread_default()
             try:
                 session = Soup.Session(user_agent=self.user_agent, timeout=30,
@@ -163,6 +174,7 @@ class Client:
             if self.tls_database is not None:
                 session.set_tls_database(self.tls_database)
             self._local.session = session
+            self._local.certificate = certificate
         while self._local.context.iteration(False):
             pass
         return session
@@ -171,14 +183,15 @@ class Client:
         """The certificate for a hop to `host` of a request the app made
         to the host `asked`, or None: a redirect never chooses who the
         app identifies itself to."""
-        if self.certificate is None or \
+        certificate = self._local.certificate
+        if certificate is None or \
                 host.lower() not in {asked, *self.certificate_hosts}:
             return None
-        return self.certificate
+        return certificate
 
     def _withheld(self, host, first_url):
         """A hop to `host` got no certificate although there is one."""
-        return self.certificate is not None and self._certificate_for(
+        return self._local.certificate is not None and self._certificate_for(
             host, redirects.host(first_url)) is None
 
     def _message(self, method, url, headers, body, content_type, asked,
@@ -204,12 +217,13 @@ class Client:
         elif body is not None:
             msg.set_request_body_from_bytes(content_type,
                                             GLib.Bytes.new(body))
-        # Without a certificate libsoup fails the handshake with
+        # Without a certificate the handshake fails with
         # CERTIFICATE_REQUIRED when the server asks for one, which the
         # connection form turns into "choose your client certificate".
         certificate = self._certificate_for(redirects.host(url), asked)
         if certificate is not None:
             msg.set_tls_client_certificate(certificate)
+        msg.connect("network-event", _before_handshake, certificate)
         key = origin(url)
         cookie = self.cookies.get(key)
         if cookie:
@@ -310,6 +324,37 @@ class Client:
             headers = redirects.carried_headers(headers, url, next_url)
             method, url, body = next_method, next_url, None
         raise HttpError(NETWORK, "Too many redirects")
+
+
+def _before_handshake(_msg, event, connection, certificate):
+    """Give a new TLS connection its client certificate, or None, before
+    the server can ask for it.
+
+    Otherwise GnuTLS's handshake thread asks libsoup through a
+    Gio.TlsInteraction, which answers on the application's main context:
+    the request waits for the main loop, and while no main loop runs, that
+    thread runs the app's timers and redraws itself, which crashes or
+    hangs GTK (nexumia-de/vestigia#94).
+
+    Its session is not kept for later connections: glib-networking looks
+    those up without regard to a certificate set this late, and the
+    server then takes the client for who it was in the old session
+    (issue #210). For connections without a certificate too, or one
+    chosen after a refused request would not count."""
+    if event == Gio.SocketClientEvent.TLS_HANDSHAKING:
+        if certificate is not None:
+            connection.set_certificate(certificate)
+        connection.set_interaction(None)
+        connection.set_property("session-resumption-enabled", False)
+
+
+def _same_certificate(one, other):
+    """Also for a file that was loaded again. With the chain, which is
+    sent too and which is_same() leaves out."""
+    if one is None or other is None:
+        return one is other
+    return one.is_same(other) and \
+        _same_certificate(one.get_issuer(), other.get_issuer())
 
 
 def _wants_json(headers):

@@ -22,7 +22,8 @@ sources:
 The `<release>` elements of the app's metainfo are the changelog. GNOME
 Software shows them as "What's New", the app's About dialog shows the
 newest one (`AdwAboutDialog` release notes, through
-[`phosh_toolkit.release_notes`](shared-connection.md#whats-new-release_notes)), and the GitHub Release of a
+[`phosh_toolkit.release_notes`](shared-connection.md#whats-new-release_notes)), a toast and a dialog show after an update what the user missed
+([`whats_new`](shared-connection.md#after-an-update-whats_new)), and the GitHub Release of a
 tag gets the same text. Nobody writes them by hand: they are collected
 from changelog fragments.[^appstream-releases] Why this design:
 [decision](decisions/release-automation.md).
@@ -69,7 +70,26 @@ blank lines separate several entries. Types and their version bump
 | `improvement` | something works better | patch |
 | `fix` | something broken works again | patch |
 
-The check *Changelog* fails a pull request that changes anything except
+An entry says what the user can do now or what works again, without
+internal names, in one sentence of at most 120 characters:
+
+| | Entry |
+|---|---|
+| Good | You can now download albums for offline listening. |
+| Good | Songs no longer stop when the phone changes from Wi-Fi to mobile data. |
+| Bad | Refactor download queue. (internal, says nothing to a user) |
+| Bad | Downloads can go to a folder you choose, for example on the memory card, named by artist, album and song so other players can use them; Move Downloads brings the songs you already have. (too long, several things) |
+
+The apps show the first three entries of a release and fold the others
+away. Which ones come first is a rule, not a choice: features, then
+improvements, then fixes, each by file name. To change the order, rename
+the fragments before the release; never edit the `<release>`.
+
+The check *Changelog* fails a pull request whose own fragments have a
+longer entry. Fragments merged before that limit (#196) only give a
+warning, as does a run without `--changed`.
+
+It also fails a pull request that changes anything except
 `docs/`, `tests/`, `.github/`, Markdown files, `LICENSES/`, `REUSE.toml`,
 `.gitignore` and `release.toml` without adding a fragment. Internal
 changes get the label `no-changelog` instead. Branches `release/*`,

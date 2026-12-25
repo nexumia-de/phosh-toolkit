@@ -238,6 +238,31 @@ def test_uploads_run_in_order_and_leave_the_queue(dav, song, tmp_path):
     assert saved["jobs"] == []
 
 
+def test_many_uploads_are_queued_with_one_write(dav, song, tmp_path,
+                                                monkeypatch):
+    up, events = uploader(tmp_path, folder(dav))
+    up.set_allowed(False)
+    events.seen.clear()
+    writes = []
+    save = up.queue.save
+    monkeypatch.setattr(up.queue, "save", lambda: writes.append(1) or save())
+    jobs = [UploadJob(str(n), str(song), f"A/{n}.flac") for n in range(3)]
+    try:
+        with pytest.raises(webdav.UploadError):
+            up.add_many([*jobs, UploadJob("x", str(song), "../x.flac")])
+        assert (up.jobs(), writes, events.seen) == ([], [], [])
+        assert up.add_many(jobs[:2]) == [True, True]
+        assert up.add_many(jobs) == [False, False, True]
+        assert len(writes) == 2
+        assert [(job.id, job.state) for job in events.seen] == \
+            [("0", QUEUED), ("1", QUEUED), ("2", QUEUED)]
+        up.set_allowed(True)
+        wait_for(lambda: all(events.of(job.id, DONE) for job in jobs))
+    finally:
+        up.stop()
+    assert (dav.root / "A" / "2.flac").read_bytes() == DATA
+
+
 def test_a_broken_connection_is_retried_from_the_start(dav, song, tmp_path):
     dav.break_put = [100_000]
     up, events = uploader(tmp_path, folder(dav))
@@ -347,6 +372,93 @@ def test_cancel_and_pause_stop_the_put_and_remove_the_part(dav, song,
         up.stop()
     assert sorted(p.name for p in dav.root.iterdir()) == []
     assert "DELETE" in dav.methods()
+
+
+def test_many_uploads_are_cancelled_with_one_write(dav, song, tmp_path,
+                                                   monkeypatch):
+    dav.rate = 128 * 1024
+    up, events = uploader(tmp_path, folder(dav))
+    try:
+        up.add_many([UploadJob(str(n), str(song), f"{n}.flac")
+                     for n in range(4)])
+        wait_for(lambda: any(j.done for j in events.of("0")))
+        writes = []
+        save = up.queue.save
+        with monkeypatch.context() as patch, up._wake:
+            patch.setattr(up.queue, "save",
+                          lambda: writes.append(1) or save())
+            assert up.cancel_many(iter(["0", "2", "x", "3", "0"])) == \
+                [True, True, False, True, False]
+            assert len(writes) == 1
+            assert [job.id for job in up.jobs()] == ["1"]
+            assert up.cancel_many(["0", "x"]) == [False, False]
+            assert len(writes) == 1
+        dav.rate = 0
+        wait_for(lambda: events.of("1", DONE))
+    finally:
+        up.stop()
+    # The part of the running one is deleted. Not looked for on the disk:
+    # this server may still write a body it had received by then.
+    assert [path for method, path, _ in dav.requests
+            if method == "DELETE"] == ["/dav/.0.flac.part"]
+    assert [p.name for p in dav.root.glob("*.flac")] == ["1.flac"]
+
+
+def test_many_uploads_are_paused_and_resumed_with_one_write(
+        dav, song, tmp_path, monkeypatch):
+    dav.rate = 128 * 1024
+    up, events = uploader(tmp_path, folder(dav))
+    writes = []
+    save = up.queue.save
+    try:
+        up.add_many([UploadJob(str(n), str(song), f"{n}.flac")
+                     for n in range(4)])
+        wait_for(lambda: any(j.done for j in events.of("0")))
+        with monkeypatch.context() as patch, up._wake:
+            patch.setattr(up.queue, "save",
+                          lambda: writes.append(1) or save())
+            assert up.pause_many(iter(["0", "2", "x", "3", "0"])) == \
+                [True, True, False, True, False]
+            assert len(writes) == 1
+            assert up.pause_many(["0", "x"]) == [False, False]
+            assert len(writes) == 1
+        dav.rate = 0
+        wait_for(lambda: events.of("1", DONE))
+        wait_for(lambda: up._running is None)
+        assert [(job.id, job.state) for job in up.jobs()] == \
+            [(name, PAUSED) for name in "023"]
+        writes.clear()
+        with monkeypatch.context() as patch, up._wake:
+            patch.setattr(up.queue, "save",
+                          lambda: writes.append(1) or save())
+            up.resume_many(iter(["0", "x", "3", "0"]))
+            assert len(writes) == 1
+            up.resume_many([])
+            assert len(writes) == 1
+        wait_for(lambda: events.of("0", DONE) and events.of("3", DONE))
+        assert [(job.id, job.state) for job in up.jobs()] == [("2", PAUSED)]
+    finally:
+        up.stop()
+    assert sorted(p.name for p in dav.root.glob("*.flac")) == \
+        ["0.flac", "1.flac", "3.flac"]
+
+
+def test_resume_many_clears_blocked_unless_nothing_is_asked_for(
+        dav, song, tmp_path):
+    dav.auth = basic_auth("anna", "secret")
+    send = folder(dav, "anna", "old")
+    up, events = uploader(tmp_path, send)
+    try:
+        up.add(UploadJob("1", str(song), "1.flac"))
+        wait_for(lambda: up.blocked is not None)
+        send._auth = basic_auth("anna", "secret")
+        up.resume_many([])
+        assert up.blocked.kind == AUTH
+        up.resume_many(["1"])
+        wait_for(lambda: events.of("1", DONE))
+        assert up.blocked is None
+    finally:
+        up.stop()
 
 
 def test_the_queue_survives_a_restart(dav, song, tmp_path):

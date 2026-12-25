@@ -133,19 +133,37 @@ class Queue:
     def add(self, job):
         """Queue `job`; a job with that id that is already there stays
         as it is (False)."""
-        if job.id in self._jobs:
-            return False
-        self._jobs[job.id] = replace(job, state=QUEUED, attempts=0,
-                                     retry_at=0, error="", message="",
-                                     missing=0)
-        self.save()
-        return True
+        return self.add_many([job])[0]
+
+    def add_many(self, jobs):
+        """Queue `jobs` in their order with one write of the file, which
+        holds the whole queue; the answer of add() for each, in a list.
+        Of two with the same id the first counts."""
+        added = []
+        for job in jobs:
+            new = job.id not in self._jobs
+            if new:
+                self._jobs[job.id] = replace(job, state=QUEUED, attempts=0,
+                                             retry_at=0, error="",
+                                             message="", missing=0)
+            added.append(new)
+        if any(added):
+            self.save()
+        return added
 
     def remove(self, job_id):
-        job = self._jobs.pop(job_id, None)
-        if job is not None:
+        """Take a job out; the job, or None if there is none."""
+        return self.remove_many([job_id])[0]
+
+    def remove_many(self, job_ids):
+        """Take out several jobs with one write of the file; the answer
+        of remove() for each, in a list. The ids are read first: if that
+        fails, every job stays."""
+        job_ids = list(job_ids)
+        removed = [self._jobs.pop(job_id, None) for job_id in job_ids]
+        if any(job is not None for job in removed):
             self.save()
-        return job
+        return removed
 
     def clear(self):
         jobs = self.jobs()
@@ -206,19 +224,36 @@ class Queue:
         return job
 
     def pause(self, job_id):
-        job = self._jobs.get(job_id)
-        if job is not None and job.state in (QUEUED, RUNNING):
-            job.state = PAUSED
+        """Hold a queued or running job until retry(); False for any
+        other."""
+        return self.pause_many([job_id])[0]
+
+    def pause_many(self, job_ids):
+        """Pause several jobs with one write of the file; the answer of
+        pause() for each, in a list. The ids are read first: if that
+        fails, every job stays as it is."""
+        paused = []
+        for job in [self._jobs.get(job_id) for job_id in job_ids]:
+            held = job is not None and job.state in (QUEUED, RUNNING)
+            if held:
+                job.state = PAUSED
+            paused.append(held)
+        if any(paused):
             self.save()
-            return True
-        return False
+        return paused
 
     def retry(self, job_id=None):
         """Queue a paused or failed job again, at once (all of them
-        without an id). Also ends the waiting time of a queued one."""
+        without an id). Also ends the waiting time of a queued one.
+        Returns the jobs that changed."""
+        return self.retry_many(self._jobs if job_id is None else [job_id])
+
+    def retry_many(self, job_ids):
+        """retry() for several jobs with one write of the file. The ids
+        are read first, as in pause_many()."""
         changed = []
-        for job in self._jobs.values():
-            if job_id not in (None, job.id) or job.state == RUNNING:
+        for job in [self._jobs.get(job_id) for job_id in job_ids]:
+            if job is None or job.state == RUNNING:
                 continue
             if job.state == QUEUED and not job.retry_at:
                 continue

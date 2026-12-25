@@ -97,6 +97,16 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
   room check (a converted file). `resumable=False` is for an answer
   that differs between requests (a live conversion): it starts again
   after a break.
+- **Many jobs**: `add()` writes the whole queue file every time, so an
+  album, a playlist or a library goes in with `downloader.add_many(jobs)`:
+  one write, the answers of `add()` as a list, one `notify` per added
+  job. A job whose id is queued already stays as it is; one refused
+  target (`ValueError`) and none of them is queued. The same way out:
+  `downloader.cancel_many(ids)`, one write and the answers of `cancel()`
+  as a list. `pause_many(ids)` and `resume_many(ids)` hold and continue
+  many jobs, each with one write and one `notify` per changed job. An
+  empty list changes nothing: `resume_many([])` leaves `blocked`, while
+  `resume()` without an id resumes every job.
 - The app keeps the index of finished files (reference counts,
   metadata, quality) and deletes finished files itself;
   `download_storage.remove_all(root)` is "Remove All Downloads",
@@ -129,9 +139,9 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
   when the app gave one: a body that ends with the connection can be
   cut short without an error. Without `size` either (live conversion)
   it is complete at its end.
-- **Room**: `room()` is asked before the first byte when the length is
-  known, and before every chunk (`space`, with the bytes missing):
-  another download or another app may take the room meanwhile.
+- **Room**: `room(needed)` is asked before the first byte when the
+  length is known, and before every chunk (`space`, with the bytes
+  missing): another download or another app may take the room meanwhile.
 - **Cancel**: a `Gio.Cancellable`, checked between chunks (64 KiB) and
   passed to the request: `Client.open()` ends its wait for the headers
   at once (`HttpError` `cancelled`, which `fetch()` turns into
@@ -199,8 +209,18 @@ are `failed` at once. Being stopped from outside (network condition,
   (nexumia-de/phosh-toolkit#129). An app's `used()` may call
   `Downloader.jobs()`: it runs without the budget's lock, and a job that
   ends during the count, or whose part a restart removes, makes it count
-  again (nexumia-de/phosh-toolkit#143). A file that was published before
-  the count but whose job is released after it counts once. The reserve
+  again (nexumia-de/phosh-toolkit#143). The engine tells the count right
+  before a part is published (`Budget.publishing()`): from then on the
+  job's bytes are its file's and it expects no more, so the file counts
+  once also while its worker still syncs the folder and saves the queue,
+  and does not refuse a job that starts then
+  (nexumia-de/phosh-toolkit#250). A part that is gone without that is a
+  restart, which needs its whole room. What a part
+  grows during a count is counted twice, never missed; where only that
+  would refuse a job, at its start or at a chunk, it is counted again (up
+  to 3 times) while the other jobs wait before their next chunk. Each
+  check reads a part's size once, so a chunk written meanwhile is not
+  missed (nexumia-de/phosh-toolkit#239). The reserve
   is checked against the disk before every chunk. During a file its part counts as it is on
   disk, not the job's `done` (the last attempt's count, whose part may
   be gone); a part that a restart
@@ -217,10 +237,10 @@ are `failed` at once. Being stopped from outside (network condition,
   `*.part` and `*.part.json` are the engine's names; targets made with
   `file_name()` in a sub-directory keep both.
 - `cancel(id)` removes the job and its part (also a file that became
-  complete while it was being cancelled); `cancel_all()`; `pause(id)`
-  keeps the part, also when the request that was open then fails;
-  `resume(id)` or `resume()` queues paused and failed jobs again at
-  once.
+  complete while it was being cancelled); `cancel_many(ids)`;
+  `cancel_all()`; `pause(id)` keeps the part, also when the request that
+  was open then fails; `resume(id)` or `resume()` queues paused and
+  failed jobs again at once; `pause_many(ids)` and `resume_many(ids)`.
 - `stop()` waits 5 s for the workers; one still inside a request ends
   when that returns, also if `start()` was called meanwhile.
 
@@ -287,7 +307,10 @@ in-app default:
   makes the folders itself. Which files move, the new names, the room
   check and the index stay in the app.
 - `used=` lets the app count its own files, since the folder may hold
-  others; `remove_all()` is not for such a folder.
+  others; `remove_all()` is not for such a folder. It must count a
+  finished file as soon as the file has its name, before the app hears
+  `DONE`: the engine expects it there, and a file missing in it is room
+  for the next job, past the limit.
 - `safe_name()` and `unique_name()` build the readable path parts;
   `resolve()` still refuses everything that leaves `root`.
 

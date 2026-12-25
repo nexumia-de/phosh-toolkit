@@ -219,10 +219,11 @@ def test_a_request_without_a_cancellable_argument_still_works(
 def test_no_room_before_the_first_byte(files, tmp_path):
     target = tmp_path / "a.flac"
     with pytest.raises(DownloadError) as e:
-        fetch(opener(files), target, room=lambda: len(DATA) - 100)
+        fetch(opener(files), target, room=lambda needed: len(DATA) - 100)
     assert (e.value.kind, e.value.missing) == (SPACE, 100)
     assert not part_path(target).exists()
-    assert fetch(opener(files), target, room=lambda: len(DATA)) == len(DATA)
+    assert fetch(opener(files), target,
+                 room=lambda needed: len(DATA)) == len(DATA)
 
 
 def test_no_length_stops_when_the_room_ends(files, tmp_path):
@@ -235,7 +236,7 @@ def test_no_length_stops_when_the_room_ends(files, tmp_path):
         written[0] = done
     with pytest.raises(DownloadError) as e:
         fetch(opener(files), target, progress=progress, resumable=False,
-              room=lambda: 100_000 - written[0])
+              room=lambda needed: 100_000 - written[0])
     assert e.value.kind == SPACE
     assert written[0] <= 100_000
     assert not target.exists()
@@ -334,7 +335,7 @@ def test_a_known_length_stops_when_the_room_ends_meanwhile(files, tmp_path):
     target = tmp_path / "a.flac"
     asked = []
 
-    def room():
+    def room(needed):
         asked.append(1)
         return len(DATA) if len(asked) == 1 else 0
     with pytest.raises(DownloadError) as e:

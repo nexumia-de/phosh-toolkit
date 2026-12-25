@@ -2,6 +2,8 @@
 a floating dialog on the desktop. Searches only when the user presses
 Enter: the usage policy forbids search as you type
 (docs/place-search.md)."""
+import json
+import logging
 import urllib.error
 
 import gi
@@ -11,9 +13,12 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, GLib, GObject, Gtk  # noqa: E402
 
 from phosh_toolkit import geocode, services, tasks, widgets  # noqa: E402
+from phosh_toolkit.widgets import weakly  # noqa: E402
 
 SEARCH_ICON = "system-search-symbolic"
 COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"
+
+log = logging.getLogger("phosh_toolkit.place_search")
 
 
 def _problem(error):
@@ -24,6 +29,25 @@ def _problem(error):
         return SEARCH_ICON, "The search service has a problem, try again later"
     return ("network-offline-symbolic",
             "Check the internet connection and try again")
+
+
+def _cause(error):
+    """What the log says about a failed search: types and numbers only,
+    as the text of an error may contain the URL and with it the query."""
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTPError {error.code}"
+    if isinstance(error, json.JSONDecodeError):
+        return (f"JSONDecodeError at {error.pos} of {len(error.doc)} "
+                "characters")
+    text = type(error).__name__
+    if isinstance(error, OSError) and error.errno is not None:
+        text += f" {error.errno}"
+    # URLError has the real error as its reason, the geocoder's "bad
+    # answer" (also a dropped connection) as its cause.
+    inner = getattr(error, "reason", None)
+    if not isinstance(inner, Exception):
+        inner = error.__cause__
+    return f"{text} from {_cause(inner)}" if inner else text
 
 
 class SearchDialog(Adw.Dialog):
@@ -45,13 +69,13 @@ class SearchDialog(Adw.Dialog):
                                      placeholder_text=placeholder)
         self.entry.update_property([Gtk.AccessibleProperty.LABEL],
                                    ["Search places"])
-        self.entry.connect("activate", self._on_activate)
-        self.entry.connect("stop-search", lambda *_: self.close())
+        self.entry.connect("activate", weakly(self._on_activate))
+        self.entry.connect("stop-search", weakly(self._on_stop_search))
 
         self.results = Gtk.ListBox(css_classes=["boxed-list"],
                                    selection_mode=Gtk.SelectionMode.NONE,
                                    valign=Gtk.Align.START)
-        self.results.connect("row-activated", self._on_row_activated)
+        self.results.connect("row-activated", weakly(self._on_row_activated))
         found = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
                         margin_start=12, margin_end=12, margin_top=6,
                         margin_bottom=12)
@@ -83,6 +107,9 @@ class SearchDialog(Adw.Dialog):
         # The dialog has no other purpose than typing.
         self.set_focus(self.entry)
 
+    def _on_stop_search(self, _entry):
+        self.close()
+
     def _on_activate(self, entry):
         query = entry.get_text()
         if not query.strip():
@@ -103,6 +130,7 @@ class SearchDialog(Adw.Dialog):
         try:
             return self._geocoder.search(query), None
         except (OSError, ValueError) as error:
+            log.warning("search failed: %s", _cause(error))
             return [], error
 
     def _on_done(self, generation, answer, bug):

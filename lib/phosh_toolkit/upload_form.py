@@ -8,7 +8,7 @@ from phosh_toolkit.connection_check import describe_error
 from phosh_toolkit.form_message import FormMessage
 from phosh_toolkit.http import AUTH
 from phosh_toolkit.webdav import UploadError
-from phosh_toolkit.widgets import button_row
+from phosh_toolkit.widgets import button_row, weakly
 
 
 class UploadForm:
@@ -25,7 +25,7 @@ class UploadForm:
       server that new songs are copied to".
 
     Errors and the test's result are shown under the group until a field
-    is edited."""
+    is edited. Whoever makes the form keeps it: its rows do not."""
 
     def __init__(self, account, keyring, client, *, description):
         self.client = client
@@ -41,17 +41,20 @@ class UploadForm:
                                              text=password)
         for row in (self.address, self.user, self.password):
             self.group.add(row)
-            row.connect("changed", self._on_edited)
+            row.connect("changed", weakly(self._on_edited))
         self.message = FormMessage(self.group)
         self.actions = Adw.PreferencesGroup()
         self.test = button_row("Test Upload Folder")
-        self.test.connect("activated", lambda *_: self.check())
+        self.test.connect("activated", weakly(self._on_test))
         self.actions.add(self.test)
         self._cancellable = None
 
     @property
     def groups(self):
         return [self.group, self.actions]
+
+    def _on_test(self, _row):
+        self.check()
 
     def _on_edited(self, *_):
         if self._cancellable is not None:
