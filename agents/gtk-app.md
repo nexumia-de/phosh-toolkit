@@ -132,7 +132,7 @@ Full guideline and review checklist: [design](../docs/design.md).
   adopted the fix in its own pull request or has an issue for it.
 - Shared behaviour is on by default; opt-in switches only for behaviour
   some apps must not have. A pull request with a toolkit change apps need
-  says so; the firm tags the toolkit release after merging it.
+  says so; whoever merges it tags the toolkit release.
 - Closed pages and dialogs stay in memory unless the window calls
   `phosh_toolkit.closing.Closer(…).follow()`; late answers then ask
   `closed(page)` ([closed pages](../docs/closed-pages.md)).
