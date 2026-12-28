@@ -1,0 +1,1 @@
+* **Fix**: `route.normalize` raises its `AddressError` for addresses `urlsplit` refuses (a broken IPv6 address like `https://[::1`, characters like `℀` in the host) instead of a plain `ValueError`, so the address forms show their message (#267, found in nexumia-de/semita#20). No app has to change. Test `test_normalize_rejects_what_urlsplit_refuses` in `tests/lib/test_route.py`.
