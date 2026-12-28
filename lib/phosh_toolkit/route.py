@@ -12,6 +12,9 @@ REMOTE = "remote"
 TIMEOUT = {LOCAL: 3, REMOTE: 15}
 
 
+EXAMPLE = "Use an address like https://media.example.org"
+
+
 class AddressError(ValueError):
     pass
 
@@ -29,9 +32,12 @@ def normalize(text):
         raise AddressError("Enter an address")
     if "://" not in text:
         text = f"https://{text}"
-    parts = urlsplit(text)
+    try:
+        parts = urlsplit(text)
+    except ValueError:  # "http://[", a host that changes under NFKC
+        raise AddressError(EXAMPLE) from None
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise AddressError("Use an address like https://media.example.org")
+        raise AddressError(EXAMPLE)
     if "@" in parts.netloc:
         raise AddressError("Leave user name and password out of the address")
     try:

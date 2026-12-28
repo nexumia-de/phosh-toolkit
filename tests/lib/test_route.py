@@ -19,7 +19,8 @@ def test_normalize(text, url):
     assert normalize(text) == url
 
 
-@pytest.mark.parametrize("text", ["", "ftp://x.org", "http://", "https://a.org:port"])
+@pytest.mark.parametrize("text", ["", "ftp://x.org", "http://", "https://a.org:port",
+                                  "http://[", "https://[::1", "https://\u2100.com"])
 def test_normalize_rejects(text):
     with pytest.raises(AddressError):
         normalize(text)
