@@ -71,7 +71,8 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 
 | Module | GTK | What |
 |---|---|---|
-| `http` | no | `Client(user_agent)`: libsoup 3, one session per worker thread, which the main loop never touches ([below](#sessions-and-the-main-loop-http)), optional `certificate` and `tls_database`, `open()` streams an answer (also for a `POST` body) and takes a `cancellable` that ends the wait for the headers; errors as `HttpError` with `kind` `network`, `tls`, `certificate-required`, `auth` (401), `server`, `cancelled` |
+| `http` | no | `Client(user_agent)`: libsoup 3, one session per worker thread, which the main loop never touches ([below](#sessions-and-the-main-loop-http)), optional `certificate` and `tls_database`, `open()` streams an answer (also for a `POST` body) and takes a `cancellable` that ends the wait for the headers; errors as `HttpError` with `kind` `network`, `tls`, `certificate-required`, `auth` (401), `server`, `cancelled`, and the `headers` and `body` of the answer ([below](#answers-and-errors-http_headers-http)) |
+| `http_headers` | no | `Headers`: the headers of an answer, a dict that also keeps repeated ones (`get_all`, `get_one`) |
 | `redirects` | no | Redirect rules of `http.Client` (`next_hop`, `carried_headers`) and `origin(url)`, the key of the per-origin headers |
 | `tls` | no | `load(data, password)` for PKCS #12 or PEM with key, `describe(cert)` |
 | `route` | no | `normalize(text)` (no scheme → `https://`; user info is refused), `candidates(remote, local, home_networks, ssids)`, probe `TIMEOUT` |
@@ -387,6 +388,35 @@ keys, 300 connections). Requests on an open connection cost nothing.
   connections as they are, and a host that is asked both directly and
   through a redirect that withholds the certificate: libsoup may use one
   connection for both.
+
+# Answers and errors (`http_headers`, `http`)
+
+`Response.headers`, `HttpError.headers` and the headers from
+`Client.open()` are a `Headers`: read as a dict, each name as the server
+wrote it with its last value; `get_all(name)` gives every value (several
+`Set-Cookie`), `get_one(name, default="")` the last one. Use these two
+for a lookup: they ignore case, and HTTP/2 sends all names in lower case.
+Values are never joined with commas, which a `Set-Cookie` date contains.
+
+An `HttpError` with a `status` has the `headers` and `body` (bytes) of
+that answer, for example:
+
+```python
+except HttpError as e:
+    if e.status in (429, 503):
+        pause = e.headers.get_one("Retry-After")   # seconds or an HTTP date
+    elif e.status == 422:
+        reason = json.loads(e.body)["detail"]      # may be no JSON at all
+```
+
+- Without an answer (`network`, `tls`, `cancelled`) and for
+  `proxy-login` from `Client` both are empty. Errors of the download
+  engine have the headers only: it does not read the body of a refused
+  answer.
+- The message (`str(error)`) never contains them. They can hold cookies
+  and personal data: do not log them.
+- The toolkit's own retries (downloads, uploads) keep their pauses and do
+  not read `Retry-After`.
 
 # Redirects (`redirects`, `http`)
 

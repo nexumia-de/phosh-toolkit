@@ -76,7 +76,8 @@ def _call(send, method, path, headers, body=None, ok=None, **kwargs):
         if _content_type(response).startswith("text/html"):
             raise proxy_login("")
         raise HttpError(SERVER, f"Server error {response.status}",
-                        response.status)
+                        response.status, headers=response.headers,
+                        body=response.body)
     return response
 
 
@@ -104,7 +105,8 @@ def stat(send, path, cancellable=None):
             # A proxy's login page, reached through a redirect.
             raise proxy_login("")
         raise HttpError(SERVER, f"Not a WebDAV folder (answer "
-                        f"{response.status})", response.status)
+                        f"{response.status})", response.status,
+                        headers=response.headers, body=response.body)
     return parse(response.body)
 
 
