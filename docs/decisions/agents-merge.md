@@ -1,7 +1,7 @@
 ---
 type: Decision Record
 title: Agents merge reviewed pull requests
-description: The firm (identical7) reviews pull requests and merges them once the required checks are green; other sessions stop at an open, green pull request; the owner acts as the customer and is asked only for what they alone can provide.
+description: The firm (identical7) reviews pull requests and merges them once the required checks are green; other sessions stop at an open, green pull request, except owner chat sessions, which merge and release their own; the owner acts as the customer and is asked only for what they alone can provide.
 tags: [decision, agents, pull-requests]
 generated: { by: claude-code/2.1, at: 2026-11-29T19:40:00Z }
 sources:
@@ -75,6 +75,17 @@ request, not asked of the owner:
   (nexumia-de/phosh-toolkit#156). Unchanged there: merge commits for
   upstream merges, nothing goes upstream on an agent's initiative, and
   the owner's approval of each publish in aports.
+
+# Update 2026-12-28: owner chat sessions merge their own
+
+A session the owner writes in directly no longer stops at the open pull
+request. A fresh subagent that did not write the change has reviewed it
+before the push; the session then merges its pull request and the
+release itself, under the conditions above: required checks green,
+squashed, no bypass. When the firm is already working on the pull
+request, the firm finishes it, and the session then releases all the
+same. Why and how: [owner chat sessions](owner-chat-sessions.md). For
+the firm and every other session nothing changes.
 
 # Consequences
 
