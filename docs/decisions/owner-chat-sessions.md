@@ -69,14 +69,24 @@ Worked out by the agent that wrote this record, not asked of the owner:
 - **After the push** the same holds for a red check, a conflict or a
   finding. Only bringing the branch up to date with `main` without a
   conflict needs no new review.
-- **Merge.** The session looks itself whether every check named in
-  `.github/rulesets/main.json` is green, because GitHub does not enforce
-  that everywhere: on 2026-12-28 Semita's `main` had no live ruleset
-  (nexumia-de/semita#23) and the toolkit's did not require `lib` yet
-  ([owner checks](../owner-checks.md)). `gh pr merge` needs GitHub's
-  GraphQL API, which cloud sessions cannot reach (403). The REST call
-  works without it; with the reviewed and checked head as `sha` it fails
-  when somebody pushed in between:[^github-merge]
+- **Merge.** Right before it the session looks itself whether the head
+  has what `.github/rulesets/main.json` asks for: every check named there
+  is green and, where `strict_required_status_checks_policy` is `true`
+  (not in nuntius), the head contains the current `main`. GitHub does not
+  enforce the file everywhere: on 2026-12-28 Semita's `main` had no live
+  ruleset (nexumia-de/semita#23) and the toolkit's did not require `lib`
+  yet ([owner checks](../owner-checks.md)). The head contains `main` when
+  this prints `0`; otherwise the session brings the branch up to date and
+  waits for the checks again:
+
+  ```sh
+  gh api repos/nexumia-de/<repo>/compare/main...<head> -q .behind_by
+  ```
+
+  `gh pr merge` needs GitHub's GraphQL API, which cloud sessions cannot
+  reach (403). The REST call works without it; with the reviewed and
+  checked head as `sha` it fails when somebody pushed in
+  between:[^github-merge]
 
   ```sh
   gh api -X PUT repos/nexumia-de/<repo>/pulls/<n>/merge -f merge_method=squash -f sha=<head>
@@ -90,26 +100,33 @@ Worked out by the agent that wrote this record, not asked of the owner:
   of the toolkit and Semita take 3 to 7, so a chat session is usually
   done before. Whoever is first finishes: once another run's commits or
   comments are there, the session neither pushes nor merges, lets the
-  firm finish and then makes sure that the release follows. A review by
-  the firm that has left no trace yet is no reason to wait: the change
-  has had its review, and the firm's run finds it merged.
+  firm finish and then releases all the same. A review by the firm that
+  has left no trace yet is no reason to wait: the change has had its
+  review, and the firm's run finds it merged.
 - **Release of an app.** The session starts the workflow *Release* by
-  hand ([release pull request](../releases.md#release-pull-request)); an
-  open release pull request is updated, not doubled. A reviewer subagent
-  looks at the text and the screenshots, then the session merges it like
-  any other. Done when the tag's Flatpak run is green: it publishes the
-  version, and phosh-apps passes it on to the phone
+  hand ([release pull request](../releases.md#release-pull-request)). An
+  open release pull request is updated only while the version stays the
+  same; when a feature raises it (0.1.1 to 0.2.0), a second one opens
+  with everything from the older one in it, and the session closes the
+  older one. A reviewer subagent looks at the text and the screenshots,
+  then the session merges the release like any other pull request. Done
+  when the tag's Flatpak run is green: it publishes the version, and
+  phosh-apps passes it on to the phone
   ([app repository](../app-repository.md)).
 - **Release of the toolkit.** A tag
   ([*Tag release*](../toolkit-usage.md#3c-shared-python-package)) when
   something apps pin changed: `lib/`, `flatpak/`, workflows, scripts.
   The app that needs it follows with its own pull request and release.
   Rules and docs hold from `main` at once.
-- **Nothing to release.** A change without a changelog fragment (docs,
-  tests, label `no-changelog`) ends with the merge.
+- **Nothing to release.** A change users do not notice (docs, tests,
+  label `no-changelog`) ends with the merge.
 - **A repository's own rules** stay: merge commits for upstream merges,
   the owner's approval of each publish in aports, how quest-arc and
-  tabularium set their version ([agents merge](agents-merge.md)).
+  tabularium set their version ([agents merge](agents-merge.md)). Who
+  releases is not one of them: the owner asked for this in all their
+  apps, so an owner chat session tags the release in quest-arc and
+  tabularium too, although the `AGENTS.md` of both still leaves that to
+  the firm alone.
 
 # Alternatives
 
@@ -133,5 +150,10 @@ Worked out by the agent that wrote this record, not asked of the owner:
 - Repositories that do not import `agents/core.md` (LocalGameGalaxy,
   art_standalone, bionic_translation;
   [log entries](log-entries-as-files.md)) do not get the rule.
+- "Only the firm … tags releases" in the `AGENTS.md` of quest-arc and
+  tabularium (section "Releases", read 2026-12-28) contradicts this
+  record. Each file needs the change in its own pull request; the session
+  that wrote this record could not write to those repositories, so an
+  issue is needed in each.
 
 [^github-merge]: GitHub Docs, REST API, merge a pull request

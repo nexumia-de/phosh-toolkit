@@ -83,9 +83,9 @@ request. A fresh subagent that did not write the change has reviewed it
 before the push; the session then merges its pull request and the
 release itself, under the conditions above: required checks green,
 squashed, no bypass. When the firm is already working on the pull
-request, the firm finishes it. Why and how:
-[owner chat sessions](owner-chat-sessions.md). For the firm and every
-other session nothing changes.
+request, the firm finishes it, and the session then releases all the
+same. Why and how: [owner chat sessions](owner-chat-sessions.md). For
+the firm and every other session nothing changes.
 
 # Consequences
 

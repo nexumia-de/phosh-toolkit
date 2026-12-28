@@ -53,8 +53,8 @@ firm does none of this: its text says how it ends.
 - The session then ships the change as a new version itself: pull
   request, required checks green, squash merge, release
   ([releases](../docs/releases.md)); never with `--admin` or another
-  ruleset bypass. If the firm already works on the pull request, the
-  firm finishes it.
+  ruleset bypass. If the firm already works on the pull request, let it
+  finish, then release all the same.
 
 ## Network access
 
@@ -163,11 +163,11 @@ Standing instruction unless a repository says otherwise.
    except an [owner chat session](#owner-chat-sessions), is done when its
    pull request is open and its checks are green: do not merge, do not
    retarget stacked pull requests, do not push once the firm works on it
-   (its commits or comments are there). Merge only in an owner chat
-   session, when the owner's task itself says "merge" or when your task
-   comes from the firm: with every required check green, after a review by
-   a run that did not write the pull request, squashed; never with
-   `--admin` or another ruleset bypass.
+   (its commits or comments are there). Merge only in one of three
+   cases: an owner chat session, an owner's task that says "merge", a
+   task from the firm. In each: every required check green, a review by a
+   run that did not write the pull request, squashed, never `--admin` or
+   another ruleset bypass.
 5. The owner only uses the apps. Do not ask them questions: decide
    yourself, prefer what is easy to undo, and note the decision and the
    reason on the issue or pull request. The label `needs-owner` is only
