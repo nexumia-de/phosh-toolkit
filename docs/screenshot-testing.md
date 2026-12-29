@@ -140,19 +140,39 @@ GTK 4.24) make the display server abort or draw wrong pictures (#48).
   and 1 of 16 at 360×720 (2026-11-21), in CI in all three attempts of
   `task-desktop-light`. Apps on the host's GTK 4.14 do not share nodes
   (0 of 28 runs failed).
-- **Fix in the script.** The proxy forwards everything, but in each
-  frame (`SET_NODES` request) it replaces the second and later reuse of
-  an id, and a reuse of a node below an already reused one, by a copy of
-  that node with new ids (from 2³¹ on; the renderer's own ids stay
-  below). A copy may show a texture the app released after its frame
-  (textures drawn for unsupported nodes), which made the web client
-  throw `Cannot read properties of undefined (reading 'ref')` and stop
-  drawing; so the proxy holds a `RELEASE_TEXTURE` back while a node it
-  could still copy uses the texture. With the proxy: 0 of 57 runs failed
-  (31 at 1000×700) while it replaced reuses in 33 of 40 counted runs,
-  no page errors, and each of the four shots was identical byte for
-  byte in 10 runs (before, icons were missing in some). On a request it cannot read it says so and
-  forwards unchanged from then on. Tests: `tests/test_broadway_dedup.py`.
+- **Missing icon.** The daemon also takes everything below a reused node.
+  When the shared icon is drawn first in one place and later a whole part
+  that contains it is reused, the icon moves out of that part and is
+  missing there (#272: Semita's filter chip and the filter button in the
+  bar below it), without an abort.
+- **Fix in the script.** The proxy forwards everything, but it keeps the
+  tree the daemon has, and in each frame (`SET_NODES` request) a reused
+  node must be in that tree and have no part in the frame yet. Otherwise
+  it sends a copy with new ids (from 2³¹ on; the renderer's own ids stay
+  below), down to the parts that are still free; later frames reuse the
+  copy. A node that is twice in the first frame that shows it gets two ids
+  there, and the renderer remembers only the last, also when just the
+  other place is left; the proxy therefore keeps nodes of one frame that
+  look the same as long as one of them is shown (a cause of
+  `decode_nodes: … node != NULL`). A copy may show a texture the app
+  released after its frame (textures drawn for unsupported nodes), which
+  made the web client throw `Cannot read properties of undefined (reading
+  'ref')` and stop drawing; so the proxy holds a `RELEASE_TEXTURE` back
+  while a node it could still copy uses the texture. On a request it cannot
+  read it says so and forwards unchanged from then on.
+- **Checked.** #48: 0 of 57 runs failed with the proxy (31 at 1000×700)
+  while it replaced reuses in 33 of 40 counted runs. #272: Semita on GTK
+  4.24.1 against `gtk4-broadwayd` 4.14.5 lost the filter icon in every run
+  before; since, 8 of 8 shots show it and are identical byte for byte, and
+  on a desktop-size shot the icon is the only difference between before
+  and after. `tests/test_broadway_dedup.py` plays random frames of shared
+  nodes through models of the renderer and of the daemon with its
+  assertions; the models follow GTK's source, they are not GTK.
+- **A newer GTK on Ubuntu 24.04** without Flathub: `debootstrap` Ubuntu's
+  `devel` series into a directory, install `gir1.2-gtk-4.0`,
+  `gir1.2-adw-1` and `python3-gi` there, bind `/proc`, `/dev`, `/run`,
+  `/tmp` and the sources into it, and give `screenshot.sh` the command
+  `chroot <directory> python3 -m <app>` (GTK 4.24.1 on 2026-12-29).
 - **Not fixed in GTK.** The bug is GTK's (renderer or daemon); no GTK
   issue was found for it (searched 2026-10-27). Real devices use Wayland
   and are not affected.
