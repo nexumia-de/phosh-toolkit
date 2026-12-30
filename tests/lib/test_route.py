@@ -25,9 +25,25 @@ def test_normalize_rejects(text):
         normalize(text)
 
 
+@pytest.mark.parametrize("text", [
+    "http://[",
+    "https://[::1",
+    "https://[media]",
+    # NFKC turns this character into "a/c", which would end the host.
+    "https://\u2100.com",
+    "[::1",
+])
+def test_normalize_rejects_what_urlsplit_refuses(text):
+    """urlsplit raises a plain ValueError for these (#267)."""
+    with pytest.raises(AddressError):
+        normalize(text)
+
+
 @pytest.mark.parametrize("text", ["https://robin:pw@media.example.org",
                                   "robin@media.example.org",
-                                  "http://:pw@192.168.1.5:8096"])
+                                  "http://:pw@192.168.1.5:8096",
+                                  # The ValueError of urlsplit names these.
+                                  "https://robin:pw@\u2100.com"])
 def test_normalize_rejects_user_info(text):
     """A user name or password in the address would be saved in the
     account file and sent with every request."""

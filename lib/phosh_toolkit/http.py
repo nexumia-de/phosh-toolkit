@@ -13,6 +13,7 @@ gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup  # noqa: E402
 
 from phosh_toolkit import redirects  # noqa: E402
+from phosh_toolkit.http_headers import Headers  # noqa: E402
 # origin() is part of this module's interface.
 from phosh_toolkit.redirects import origin  # noqa: E402,F401
 
@@ -29,14 +30,23 @@ PROXY_LOGIN = "proxy-login"
 
 class HttpError(Exception):
     """`challenge` is the WWW-Authenticate header of a 401, e.g.
-    'Basic realm="pangolin"': a proxy that wants HTTP Basic auth."""
+    'Basic realm="pangolin"': a proxy that wants HTTP Basic auth.
 
-    def __init__(self, kind, message, status=0, url="", challenge=""):
+    `headers` (http_headers.Headers) and `body` (bytes) are those of the
+    answer with `status`, e.g. for the Retry-After of a 429 or the JSON
+    reason of a 422; empty without a `status`. They are not part of the
+    message and may hold personal data or cookies: never log them."""
+
+    def __init__(self, kind, message, status=0, url="", challenge="",
+                 headers=None, body=b""):
         super().__init__(message)
         self.kind = kind
         self.status = status
         self.url = url
         self.challenge = challenge
+        self.headers = headers if isinstance(headers, Headers) else \
+            Headers((headers or {}).items())
+        self.body = body
 
     @property
     def wants_basic(self):
@@ -107,6 +117,8 @@ def is_certificate_page(body):
 
 
 class Response:
+    """`headers` is an http_headers.Headers, `body` bytes."""
+
     def __init__(self, status, headers, body):
         self.status = status
         self.headers = headers
@@ -150,10 +162,21 @@ class Client:
         (nexumia-de/nauta#153). So the session is made with a context of
         its own, which only runs here, before each request. It is not the
         default during the requests: libsoup aborts when a stream from
-        open() is closed under another default than it was opened."""
+        open() is closed under another default than it was opened.
+
+        libsoup reuses an open connection whatever certificate it was
+        made with, so another `certificate` means a new session. The old
+        one goes when its last stream is closed. The request then uses
+        `_local.certificate` for every hop: `certificate` may change
+        meanwhile, and a connection made with the new one would stay in
+        the session of the old one."""
+        certificate = self.certificate
         session = getattr(self._local, "session", None)
-        if session is None:
-            context = self._local.context = GLib.MainContext.new()
+        if session is None or \
+                not _same_certificate(certificate, self._local.certificate):
+            context = getattr(self._local, "context", None)
+            if context is None:
+                context = self._local.context = GLib.MainContext.new()
             context.push_thread_default()
             try:
                 session = Soup.Session(user_agent=self.user_agent, timeout=30,
@@ -163,6 +186,7 @@ class Client:
             if self.tls_database is not None:
                 session.set_tls_database(self.tls_database)
             self._local.session = session
+            self._local.certificate = certificate
         while self._local.context.iteration(False):
             pass
         return session
@@ -171,14 +195,15 @@ class Client:
         """The certificate for a hop to `host` of a request the app made
         to the host `asked`, or None: a redirect never chooses who the
         app identifies itself to."""
-        if self.certificate is None or \
+        certificate = self._local.certificate
+        if certificate is None or \
                 host.lower() not in {asked, *self.certificate_hosts}:
             return None
-        return self.certificate
+        return certificate
 
     def _withheld(self, host, first_url):
         """A hop to `host` got no certificate although there is one."""
-        return self.certificate is not None and self._certificate_for(
+        return self._local.certificate is not None and self._certificate_for(
             host, redirects.host(first_url)) is None
 
     def _message(self, method, url, headers, body, content_type, asked,
@@ -242,7 +267,7 @@ class Client:
         finally:
             if timeout is not None:
                 session.props.timeout = 30
-        status = msg.get_status()
+        status = int(msg.get_status())  # a Soup.Status prints as an enum
         response = Response(status, _headers(msg.props.response_headers),
                             data.get_data() or b"")
         if _wants_json(headers) and status < 400 and \
@@ -254,12 +279,15 @@ class Client:
             if self._withheld(msg.get_uri().get_host() or "", url):
                 raise proxy_login(url)
             raise HttpError(CERTIFICATE_REQUIRED,
-                            "The server asks for a client certificate", status)
+                            "The server asks for a client certificate", status,
+                            headers=response.headers, body=response.body)
         if status == 401:
             raise HttpError(AUTH, "Signed out by the server", status,
-                            challenge=_header(response.headers, "WWW-Authenticate"))
+                            challenge=_header(response.headers, "WWW-Authenticate"),
+                            headers=response.headers, body=response.body)
         if status >= 400:
-            raise HttpError(SERVER, f"Server error {status}", status)
+            raise HttpError(SERVER, f"Server error {status}", status,
+                            headers=response.headers, body=response.body)
         return response
 
     def open(self, method, url, headers=None, body=None,
@@ -267,13 +295,14 @@ class Client:
              cancellable=None):
         """Blocking request that returns (status, headers, input stream)
         before the body is read, for the media proxy and the download
-        engine. Cancelling `cancellable` (a Gio.Cancellable, from any
+        engine; the headers are an http_headers.Headers. Cancelling `cancellable` (a Gio.Cancellable, from any
         thread) ends the wait for the headers at once with HttpError
         `CANCELLED`."""
         msg, stream = self._send(self._session(), method, url, headers,
                                  body, content_type, read=False,
                                  cancellable=cancellable)
-        return msg.get_status(), _headers(msg.props.response_headers), stream
+        return int(msg.get_status()), \
+            _headers(msg.props.response_headers), stream
 
     def _send(self, session, method, url, headers, body, content_type,
               read, cancellable=None, length=None, progress=None):
@@ -321,11 +350,27 @@ def _before_handshake(_msg, event, connection, certificate):
     Gio.TlsInteraction, which answers on the application's main context:
     the request waits for the main loop, and while no main loop runs, that
     thread runs the app's timers and redraws itself, which crashes or
-    hangs GTK (nexumia-de/vestigia#94)."""
+    hangs GTK (nexumia-de/vestigia#94).
+
+    Its session is not kept for later connections: glib-networking looks
+    those up without regard to a certificate set this late, and the
+    server then takes the client for who it was in the old session
+    (issue #210). For connections without a certificate too, or one
+    chosen after a refused request would not count."""
     if event == Gio.SocketClientEvent.TLS_HANDSHAKING:
         if certificate is not None:
             connection.set_certificate(certificate)
         connection.set_interaction(None)
+        connection.set_property("session-resumption-enabled", False)
+
+
+def _same_certificate(one, other):
+    """Also for a file that was loaded again. With the chain, which is
+    sent too and which is_same() leaves out."""
+    if one is None or other is None:
+        return one is other
+    return one.is_same(other) and \
+        _same_certificate(one.get_issuer(), other.get_issuer())
 
 
 def _wants_json(headers):
@@ -340,6 +385,6 @@ def _header(headers, name):
 
 
 def _headers(soup_headers):
-    out = {}
-    soup_headers.foreach(lambda name, value: out.__setitem__(name, value))
-    return out
+    pairs = []
+    soup_headers.foreach(lambda name, value: pairs.append((name, value)))
+    return Headers(pairs)

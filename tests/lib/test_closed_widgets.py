@@ -263,3 +263,48 @@ def test_weakly_calls_the_method_while_its_object_lives():
     assert handler("button", "name") == ("button", "name")
     del page
     assert handler("button", "name") is None
+
+
+def test_weakly_calls_a_widget_that_no_python_code_refers_to():
+    """The widget is shown, but its Python object is gone: here because it
+    holds no data, with PyGObject 3.56 for every widget. The handler must
+    not take the widget for closed (Report a Problem's buttons did
+    nothing), and must not keep it either."""
+    hits = []
+
+    class Row(Gtk.Box):
+        def on_clicked(self, button, name):
+            hits.append((self.get_name(), button.get_label(), name))
+
+    Adw.init()
+    parent, button = Gtk.Box(), Gtk.Button(label="Go")
+    row = Row(name="row")
+    row.append(button)
+    button.connect("clicked", widgets.weakly(row.on_clicked), "name")
+    parent.append(row)
+    python_object, widget = weakref.ref(row), row.weak_ref()
+    del row
+    gc.collect()
+    assert python_object() is None and widget() is not None
+    button.emit("clicked")
+    assert hits == [("row", "Go", "name")]
+    parent.remove(parent.get_first_child())
+    gc.collect()
+    assert widget() is None
+    button.emit("clicked")
+    assert len(hits) == 1
+
+
+def test_the_buttons_of_a_shown_report_dialog_act(window, keyring):
+    """As in an app: only the window holds the dialog."""
+    opened = []
+    ReportDialog(repo="o/r", app_name="Demo", version="1", keyring=keyring,
+                 client=Client("test/1"),
+                 opener=lambda window, url: opened.append(url)).present(window)
+    gc.collect()
+    dialog = window.get_visible_dialog()
+    help_row = dialog.help_row
+    del dialog
+    gc.collect()
+    help_row.emit("activated")
+    assert opened == [TOKEN_PAGE]

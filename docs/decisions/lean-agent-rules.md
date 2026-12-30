@@ -17,6 +17,11 @@ sources:
 
 Accepted (2026-11-08, at the owner's request).
 
+Changed 2026-12-28: in [owner chat sessions](owner-chat-sessions.md) the
+main agent delegates every change to Opus subagents at max effort;
+"subagents only for real parallel work" below holds for the other
+sessions.
+
 # Context
 
 The owner's Max plan reached 88% of its weekly limit while the agents

@@ -89,8 +89,9 @@ def fetch(open_request, target, cancellable=None, progress=None, size=None,
     `headers` only. `size` is the exact length if the caller
     knows it; an answer of another length is refused. `resumable` False
     is for an answer that differs between requests (a live conversion):
-    it always starts again. `room()` returns how many bytes may still be
-    written, or None for no limit. `overwrite` False (a folder of the
+    it always starts again. `room(needed)` returns how many bytes may
+    still be written, or None for no limit; `needed` is what comes next,
+    None if the server sends no length. `overwrite` False (a folder of the
     user's) never replaces a file at `target`: DownloadError kind
     `exists`, and the complete part stays, so the file can be
     published later without a new download. `publishing()` is called
@@ -174,27 +175,31 @@ def _resume_point(part, state_path, size, resumable):
 
 def _answer(status, headers, stream, offset, cancellable=None):
     """(offset to write at, total length or None) for an answer. The
-    same checks as http.Client.request(), which the engine cannot use."""
+    same checks as http.Client.request(), which the engine cannot use.
+    An HttpError has the headers, but no body: the stream is not read."""
     if status == 401:
         raise HttpError(AUTH, "Signed out by the server", status,
-                        challenge=_get(headers, "WWW-Authenticate") or "")
+                        challenge=_get(headers, "WWW-Authenticate") or "",
+                        headers=headers)
     if status in (400, 403) and is_certificate_page(_head(stream, cancellable)):
         raise HttpError(CERTIFICATE_REQUIRED,
-                        "The server asks for a client certificate", status)
+                        "The server asks for a client certificate", status,
+                        headers=headers)
     if status in (200, 206) and \
             (_get(headers, "Content-Type") or "").startswith("text/html"):
         # A file to download is never a web page: a proxy's login page,
         # usually reached through a redirect. Not saved as the file.
         raise HttpError(PROXY_LOGIN, "The proxy in front of the server asks "
-                        "for its own login", status)
+                        "for its own login", status, headers=headers)
     if status == 206 and offset:
         first, total = _content_range(_get(headers, "Content-Range"))
         if first != offset:
             raise HttpError(SERVER, "The server sent another range than "
-                            "asked for", status)
+                            "asked for", status, headers=headers)
         return offset, total
     if status != 200:
-        raise HttpError(SERVER, f"Server error {status}", status)
+        raise HttpError(SERVER, f"Server error {status}", status,
+                        headers=headers)
     # 200 to a Range request: the file changed (If-Range) or the server
     # knows no ranges. Start again with this answer.
     length = _get(headers, "Content-Length")
@@ -235,7 +240,7 @@ def _validator(headers):
 def _check_room(room, needed):
     if room is None:
         return
-    left = room()
+    left = room(needed)
     if left is None:
         return
     if left <= 0 or (needed is not None and needed > left):

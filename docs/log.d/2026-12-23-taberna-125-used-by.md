@@ -1,0 +1,1 @@
+* **Update**: [Used by](../shared-connection.md#used-by), [closed pages](../closed-pages.md#measured): Taberna uses `closing` and `weakly` (nexumia-de/taberna#125); its preferences, pins and favourite rows stayed too.

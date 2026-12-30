@@ -43,7 +43,7 @@ links between concepts. Change history: one file per entry in
 
 * [Shared connection and playback](shared-connection.md) - The `phosh_toolkit` Python package: HTTP with client certificates, home/local and remote route with server id check, keyring, connection form, media proxy and playbin player, image cache, own location, release notes for the About dialog and What's New after an update.
 * [Translations of the toolkit's texts](translations.md) - `i18n.use()` shows What's New, Report a Problem and the Style row in the app's language (German so far); English by default.
-* [Closed pages are freed](closed-pages.md) - Why an app's closed pages and dialogs stay in memory, how `closing.Closer` frees them, what late answers must ask, and what was measured per app.
+* [Closed pages are freed](closed-pages.md) - Why an app's closed pages, dialogs and windows stay in memory, how `closing.Closer` frees them, what late answers must ask, and what was measured per app.
 * [Place search and switchable services](place-search.md) - Nominatim search and place names within the usage policy, the search dialog, and the switch file that moves or pauses a service without a release.
 * [Downloads for offline use](downloads.md) - The download engine Nauta and Ephyra share: saved queue, resumable files written atomically, room accounting, cancel, retry, network condition; the app opens the requests.
 * [Folders the user chooses](folders.md) - The folder list preferences group, the single folder row and the download folder outside the app: file chooser portal, saved paths, missing folders, `safe_name()`, blocked kind `folder`.

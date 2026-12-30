@@ -1,0 +1,1 @@
+* **Update**: [shared code](../shared-connection.md#used-by), [closed pages](../closed-pages.md#measured): Ephyra uses `closing` (nexumia-de/ephyra#169); its player, an attribute `_closed` of the app's own, and breakpoint handlers with libadwaita 1.9.

@@ -8,11 +8,12 @@ that show it), it sends the same id twice, and gtk4-broadwayd aborts with
 
     broadway-output.c: append_node_ops: assertion failed: (!reused_node->consumed)
 
-This proxy forwards everything unchanged, except that in each frame the
-second and later "reuse" of an id is replaced by a copy of that node with new
-ids. A copy may show a texture the app has released meanwhile (textures drawn
-for one frame), so a release is held back while a node that can still be
-copied uses the texture. Details: docs/screenshot-testing.md.
+or, when the shared node is below another reused node, takes it away from
+there, so an icon is missing. This proxy forwards everything unchanged, except
+that in each frame a "reuse" of a node that has its place in the frame already,
+or has such a node below it, is replaced by a copy with new ids. A copy may show a texture the app has
+released meanwhile (textures drawn for one frame), so a release is held back
+while a node that can still be copied uses the texture. Details: docs/screenshot-testing.md.
 
 Usage: broadway_dedup.py LISTEN_SOCKET BROADWAYD_SOCKET
 """
@@ -64,78 +65,118 @@ def _layout(kind, words, pos):
 
 
 class Surface:
-    """The nodes one surface's renderer may reuse in its next frame."""
+    """One surface: the nodes its renderer may reuse in the next frame, and
+    the tree the daemon has. The two differ where a copy was sent: the
+    renderer knows one node, the daemon has several of it."""
 
     def __init__(self):
-        self.nodes = {}  # id -> (type, data words, child ids)
+        self.nodes = {}  # renderer's id -> (type, data words, child ids)
+        self.twins = {}  # renderer's id -> ids that may be the same node
+        self.tree = {}  # daemon's id -> (renderer's id, daemon's child ids)
+        self.shown = {}  # renderer's id -> daemon's ids of that node
         self.textures = set()  # texture ids the nodes use
         self.next_copy = FIRST_COPY_ID
         self.copies = 0
 
     def rewrite(self, words):
-        """One frame (the data of a SET_NODES request) with every id reused
-        at most once. Returns the input list itself when nothing changed."""
-        out, seen, defined = [], set(), {}
-        pos, changed = self._read(words, 0, out, seen, defined)
+        """One frame (the data of a SET_NODES request) with every node of
+        the daemon's tree reused at most once. Returns the input list
+        itself when nothing changed."""
+        self._out, self._new, self._taken, self._looks = [], {}, set(), {}
+        pos, root, _sent, _look = self._read(words, 0)
         if pos != len(words):
             raise ValueError("trailing data after the root node")
-        # The renderer reuses only what was in this frame.
-        for node in seen:
-            if node in self.nodes:
-                defined.setdefault(node, self.nodes[node])
-        self.nodes = defined
-        self.textures = {data[4] for kind, data, _children in defined.values()
-                         if kind == TEXTURE}
-        return out if changed else words
+        self.tree = self._new
+        self.shown = {}
+        for sent, (node, _children) in self.tree.items():
+            self.shown.setdefault(node, []).append(sent)
+        for same in self._looks.values():
+            if len(same) > 1:
+                self.twins.update(dict.fromkeys(same, same))
+        self._forget(root)
+        return words if self._out == words else self._out
 
-    def _read(self, words, pos, out, seen, defined):
-        """Copies the node at words[pos] to `out`. Returns the position
-        after it and whether anything was replaced."""
+    def _read(self, words, pos):
+        """Sends the node at words[pos]. Returns the position after it, its
+        id at the renderer and at the daemon, and what it looks like."""
         kind, node = words[pos], words[pos + 1]
         pos += 2
         if kind == REUSE:
-            if node in seen and node in self.nodes:
-                self._copy(node, out)
-                return pos, True
-            self._mark(node, seen)
-            out += (kind, node)
-            return pos, False
+            return pos, node, self._reuse(node), (REUSE, node)
         size, n_children = _layout(kind, words, pos)
         data = tuple(words[pos:pos + size])
         if len(data) != size:
             raise ValueError("truncated node")
         pos += size
-        out += (kind, node)
-        out += data
-        children, changed = [], False
+        self._out += (kind, node)
+        self._out += data
+        children, sent, looks = [], [], []
         for _ in range(n_children):
-            children.append(words[pos + 1])
-            pos, replaced = self._read(words, pos, out, seen, defined)
-            changed = changed or replaced
-        defined[node] = (kind, data, tuple(children))
-        return pos, changed
+            pos, child, child_sent, child_look = self._read(words, pos)
+            children.append(child)
+            sent.append(child_sent)
+            looks.append(child_look)
+        self.nodes[node] = (kind, data, tuple(children))
+        self._new[node] = (node, tuple(sent))
+        # Each drawing of a node has its own texture.
+        look = (kind, data[:4] if kind == TEXTURE else data, tuple(looks))
+        same = self._looks.setdefault(look, [])
+        same.append(node)
+        return pos, node, node, (REUSE, same[0])
 
-    def _mark(self, node, seen):
-        """The daemon takes a reused node with everything below it, so
-        none of those may be reused again in this frame."""
-        todo = [node]
-        while todo:
-            node = todo.pop()
-            if node not in seen:
-                seen.add(node)
-                todo.extend(self.nodes.get(node, (0, (), ()))[2])
-
-    def _copy(self, node, out):
+    def _reuse(self, node):
+        """Sends the renderer's `node` as a node the daemon still has, else
+        as a copy. Returns its id at the daemon."""
+        for sent in self.shown.get(node, ()):
+            if self._take(sent):
+                self._out += (REUSE, sent)
+                return sent
+        if node not in self.nodes:  # not ours to expand
+            self._out += (REUSE, node)
+            self._new[node] = (node, ())
+            return node
         kind, data, children = self.nodes[node]
-        out += (kind, self.next_copy)
-        out += data
+        copy = self.next_copy
         self.next_copy += 1
         self.copies += 1
-        for child in children:
-            if child in self.nodes:
-                self._copy(child, out)
-            else:  # not ours to expand; the daemon knows it
-                out += (REUSE, child)
+        self._out += (kind, copy)
+        self._out += data
+        self._new[copy] = (node, tuple([self._reuse(child) for child in children]))
+        return copy
+
+    def _take(self, sent):
+        """The daemon takes a reused node with everything below it. False
+        when a part of that has a place in this frame already."""
+        below, todo = [], [sent]
+        while todo:
+            sent = todo.pop()
+            if sent in self._taken:
+                return False
+            below.append(sent)
+            todo.extend(self.tree[sent][1])
+        self._taken.update(below)
+        self._new.update((sent, self.tree[sent]) for sent in below)
+        return True
+
+    def _forget(self, root):
+        """Keeps the nodes the renderer may reuse: those of this frame and
+        their twins. It gives a node that is twice in the first frame that
+        shows it two ids and remembers the last one, also for later frames
+        where only the place with the first id is left."""
+        keep, todo, groups = set(), [root], set()
+        while todo:
+            node = todo.pop()
+            if node not in keep and node in self.nodes:
+                keep.add(node)
+                todo.extend(self.nodes[node][2])
+                same = self.twins.get(node, ())
+                if id(same) not in groups:  # each group once
+                    groups.add(id(same))
+                    todo.extend(same)
+        self.nodes = {node: self.nodes[node] for node in keep}
+        self.twins = {node: same for node, same in self.twins.items() if node in keep}
+        self.textures = {data[4] for kind, data, _children in self.nodes.values()
+                         if kind == TEXTURE}
 
 
 class Requests:

@@ -14,7 +14,9 @@ and implemented with the recommended choice.
 
 Changed 2026-12-22: the firm merges the release pull request, not the
 owner ([decision](agents-merge.md)); "the owner merges" below is the
-earlier rule.
+earlier rule. Since 2026-12-28 an
+[owner chat session](owner-chat-sessions.md) starts and merges the
+release of its own change, besides the weekly run.
 
 # Context
 
