@@ -189,10 +189,14 @@ With libadwaita 1.9.3, unlike 1.5.0, widgets that the handler of an
 `Adw.Breakpoint` refers to stay after the `Adw.BreakpointBin` around them
 is gone (found there, tried in a bare window): refer to them weakly.
 
-Not measured: pages not named here (Pensum's journey pages, Vestigia's
-visit page and others), the phone, the GTK of the GNOME runtime. In the
-table, Taberna's page was opened in a bare window, because its main page
-needs libadwaita 1.6.
+In Vestigia's own test its visit, history, setup and two-factor pages
+stayed, too. With `Closer`, and `weakly()` in the preferences' tracking
+page and certificate group (what held them) and in the widgets of the
+history page, all are freed (nexumia-de/vestigia#96).
+
+Not measured: pages not named here (Pensum's journey pages and others),
+the phone, the GTK of the GNOME runtime. In the table, Taberna's page was
+opened in a bare window, because its main page needs libadwaita 1.6.
 
 Closed windows, same day and versions, one window each, closed 0.5 s
 after it was shown, then `free_window()` called from the
