@@ -123,7 +123,7 @@ class Media(GObject.Object):
             self._streams = path + "?" + parts.query if parts.query else path
         self.audio_position = audio_position
         self._collection = None
-        self._decoder_started = False
+        self._prepared_start = False
         self._name = self.pipeline.get_name()
         self.paintable = None
         if video:
@@ -175,8 +175,9 @@ class Media(GObject.Object):
             return
         if playing and self.ended:
             self.ended = False
-        if not self._decoder_started:
-            self._decoder_started = True
+        if not self._prepared_start:
+            self._prepared_start = True
+            playbin.ready_video_sink(self.pipeline)
             playbin.start_decoder(self.pipeline)
         state = Gst.State.PLAYING if playing else Gst.State.PAUSED
         if self.pipeline.set_state(state) == Gst.StateChangeReturn.FAILURE:

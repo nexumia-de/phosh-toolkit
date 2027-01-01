@@ -868,9 +868,10 @@ phone, 2026-11-04). `video=False` plays sound only.
   error. With a local FLAC file on a busy machine (GStreamer 1.24.2) 66
   of 1510 starts got stuck, with the fix 0 of 34736. Not measured on a
   phone or with 1.28 (nexumia-de/nauta#156).
-- **Two deadlocks at `stop()`** froze the app for good (found with a
-  debug build of GStreamer 1.24.2, #211; not seen on a phone, 1.28 not
-  tested). Both are avoided in `playbin.py`:
+- **Three deadlocks at `stop()`** froze the app for good: two found with
+  a debug build of GStreamer 1.24.2 (#211), the third with the GNOME 51
+  runtime's 1.28.6 (#314). None was seen on a phone. All are avoided in
+  `playbin.py`:
   - *A paused video with an embedded subtitle.* When `Media` deselected
     the subtitle, `playsink` removed its overlay on a streaming thread
     (`gst_play_sink_do_reconfigure`), holding its lock and waiting for
@@ -888,6 +889,19 @@ phone, 2026-11-04). `video=False` plays sound only.
     long. Starting and stopping a local file at once in a loop hung in
     15 of 15 runs before, 12 of them within 100 players; after it, in
     none of 8 runs with 200 to 550 players each.
+  - *A stop while the video sink is being set up.* `gtk4paintablesink`
+    (gst-plugin-gtk4 0.15.2) asks the main thread for the display on its
+    way from NULL to READY and waits for the answer. `playsink` makes
+    that step on a streaming thread while it holds its lock
+    (`gst_play_sink_do_reconfigure`), and `set_state(READY)` in `stop()`
+    waits for that lock on the main thread. The 200 ms do not help: the
+    main loop stands still meanwhile. `Media` therefore takes the video
+    sink to READY itself, on the main thread, before the first play or
+    pause (`playbin.ready_video_sink()`); `playsink` then finds it
+    READY and asks nothing. With the real sink in the runtime a loop of
+    players stopped 0 to 38 ms after the start hung before, and none of
+    40 after. Only video is affected: with `video=False` the sink asks
+    nobody.
 - **Stopping**: nothing to pass: `Media` finds the serving `MediaProxy`
   whose URLs its `uri` is one of (`proxy.find()`, a weak registry that
   `start()` fills and `stop()` empties). `Media(url, proxy=proxy)` still
@@ -917,8 +931,9 @@ phone, 2026-11-04). `video=False` plays sound only.
   After `stop()` the object does nothing more.
 - Tested (`tests/lib/test_media.py`): the German of two audio tracks
   plays, no subtitle, switching to English without a restart; stop()
-  then a release on another thread. `tests/lib/test_playbin.py`: the two
-  deadlocks, each in a process of its own.
+  then a release on another thread. `tests/lib/test_playbin.py`: the
+  three deadlocks, each in a process of its own; the third with a
+  stand-in for gtk4paintablesink, which Ubuntu 24.04 does not have.
 
 # Own location (`location`)
 

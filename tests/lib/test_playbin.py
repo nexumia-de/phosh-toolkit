@@ -1,4 +1,4 @@
-"""Stopping a player never freezes the app (#211). Each test runs its
+"""Stopping a player never freezes the app (#211, #314). Each test runs its
 players in a process of its own: a deadlock is a failed test there, not
 a hung run here. Fake sinks and a local file, no real screen or sound."""
 import subprocess
@@ -87,3 +87,51 @@ for n in range(8):
     spin(0.3)
     media.stop()
 """)) == {"plain"}
+
+
+def test_a_video_sink_that_needs_the_main_thread_does_not_block_a_stop():
+    """gtk4paintablesink asks the main thread for the display on its way
+    to READY. playsink made that step on a streaming thread, holding the
+    lock stop() waited for on the main thread (#314). The stand-in asks
+    and waits in the same way; the real sink is not on the CI host."""
+    done = run("""
+import threading
+from gi.repository import GObject
+from phosh_toolkit.media import init
+
+init()
+main = threading.get_ident()
+asked = []
+
+class AskingSink(Gst.Bin):
+    __gstmetadata__ = ("Asking sink", "Sink/Video", "Needs the main thread", "tests")
+
+    def __init__(self):
+        super().__init__()
+        sink = Gst.ElementFactory.make("fakesink", None)
+        sink.props.sync = True
+        self.add(sink)
+        self.add_pad(Gst.GhostPad.new("sink", sink.get_static_pad("sink")))
+
+    def do_change_state(self, transition):
+        if transition == Gst.StateChange.NULL_TO_READY:
+            asked.append(threading.get_ident() == main)
+            if threading.get_ident() != main:
+                answer = threading.Event()
+                GLib.idle_add(answer.set)
+                answer.wait()
+        return Gst.Bin.do_change_state(self, transition)
+
+GObject.type_register(AskingSink)
+for n in range(5):
+    media = player()
+    sink = media.pipeline.props.video_sink = AskingSink()
+    media.play()
+    # The start reaches the video sink while the main loop stands still.
+    media.pipeline.get_state(Gst.SECOND)
+    media.stop()
+    assert sink.get_state(0)[1] == Gst.State.NULL
+    print(n, flush=True)
+assert asked == [True] * 5, asked
+""")
+    assert done == ["0", "1", "2", "3", "4"]
