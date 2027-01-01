@@ -122,6 +122,18 @@ the tag as comment, like every other action
 - Dependabot's `github-actions` updates (already in every repository's
   `.github/dependabot.yml`) propose the next tag with SHA and comment;
   the app's CI then runs against it.
+- An app with the shared Python package, a shared Flatpak module or
+  the pre-commit hooks names the toolkit in more places: `commit` of
+  the `phosh-toolkit` module in the manifest ([3c](#3c-shared-python-package)),
+  the submodule `toolkit/` ([3d](#3d-shared-flatpak-modules)) and `rev`
+  in `.pre-commit-config.yaml` ([3e](#3e-pre-commit-hooks)). They move
+  to a new tag in the same pull request as the workflows; a bot that
+  moves one of them leaves the others for that pull request.
+  `scripts/check_pins.py [MANIFEST...]` lists the places and says when
+  they differ. The Precheck job runs it and shows a difference as a
+  warning on the run, never as a failure; `--strict` (exit status 1) is
+  for an app that wants it as a check of its own. Locally:
+  `python3 ../phosh-toolkit/scripts/check_pins.py de.nexumia.MyApp.yml`.
 - `@main` still works and is what an app uses until its own pull request
   switches it; from then on a broken commit on the toolkit's `main`
   cannot break that app's CI or a running release.

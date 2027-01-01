@@ -131,7 +131,12 @@ after many minutes costs seconds:
   `*.metainfo.xml`, `desktop-file-validate` and the
   `X-Purism-FormFactor=…mobile;` check ([Phosh](phosh.md)) on every
   `*.desktop`. Templates (`*.in`) are skipped; a repository without such
-  files (Nuntius, a fork with `.in.in` templates) passes with a notice.
+  files (Nuntius, a fork with `.in.in` templates) passes with a notice;
+- `scripts/check_pins.py` on the manifest: a warning, never a failure,
+  when the app names the toolkit at different commits
+  ([pinning the toolkit](toolkit-usage.md#pinning-the-toolkit)). Added
+  on 2027-01-01 and tested with `tests/test_check_pins.py`; the step
+  itself first runs in the self-test of its pull request.
 
 `release.py check` is not part of it: the release workflow's *Changelog*
 job already runs it in seconds.

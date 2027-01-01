@@ -172,6 +172,16 @@ jobs:
           files=($METADATA)
           .phosh-toolkit/scripts/precheck.sh "${files[@]}"
 
+      # Workflows, manifest module, submodule and pre-commit hook should
+      # name the same toolkit commit (docs/toolkit-usage.md, "Pinning
+      # the toolkit"). Only a warning: it never fails the job.
+      - name: Compare the pins of phosh-toolkit
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          python3 .phosh-toolkit/scripts/check_pins.py "$MANIFEST" ||
+            echo "::warning::check_pins.py failed; the pins of phosh-toolkit were not compared."
+
   reuse:
     name: REUSE compliance
     runs-on: ubuntu-24.04
