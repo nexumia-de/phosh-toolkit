@@ -25,17 +25,26 @@ App repositories refer to the toolkit with the relative path
 # 1. Host setup
 
 `setup.sh` installs the build stack on Ubuntu 24.04 and adds the Flathub
-remote. It is idempotent and does not depend on any agent product.
+remote. It is idempotent and needs no agent product; the one thing it does
+for one is the Claude Code user memory block below.
 
-In a cloud agent environment, put this in the environment setup script,
-which runs in the directory above the repositories:
+In a cloud agent environment, put this in the environment's setup script
+field; it runs in the directory above the repositories:
 
 ```sh
-[ -d phosh-toolkit ] || git clone https://github.com/nexumia-de/phosh-toolkit.git
-bash phosh-toolkit/setup.sh
+#!/bin/bash
+[ -d phosh-toolkit ] || git clone -q https://github.com/nexumia-de/phosh-toolkit.git || true
+if [ -f phosh-toolkit/setup.sh ]; then
+  bash phosh-toolkit/setup.sh || true
+fi
 ```
 
-On a laptop or VM, run the same two lines in the workspace directory.
+In the full profile it first writes the block that makes Claude Code load
+the core rules (`SKIP_CLAUDE_MEMORY=1` leaves the user memory alone); the `|| true`
+keeps a failed install from stopping the session
+([loading the agent rules](agent-rules-loading.md)).
+
+On a laptop or VM, run the same lines in the workspace directory.
 `SKIP_FLATHUB=1` skips adding the Flathub remote; `SETUP_PROFILE=ci`
 installs only the validation tools (see [host setup](host-setup.md)).
 
@@ -51,6 +60,12 @@ Each app repository has:
   @../phosh-toolkit/agents/core.md
   @../phosh-toolkit/agents/gtk-app.md
 
+  If the lines above loaded nothing (no 'Core agent rules' heading in
+  context, or in a GTK app no 'Agent rules for Phosh GTK apps' heading),
+  clone phosh-toolkit to ../phosh-toolkit and read agents/core.md, in a GTK
+  app also agents/gtk-app.md, before anything else.
+  `bash ../phosh-toolkit/scripts/rules-check.sh` names the files to read.
+
   # My App
 
   App-specific rules only: what agents would get wrong without them
@@ -58,7 +73,9 @@ Each app repository has:
   ```
 
 Claude Code resolves the `@` import recursively; other agents read the
-path in the prose. See the [AGENTS.md decision](decisions/agents-md.md).
+path in the prose. The import alone does not always load
+([loading the agent rules](agent-rules-loading.md)), hence the sentence
+after it. See the [AGENTS.md decision](decisions/agents-md.md).
 
 # 3. Flatpak CI
 
@@ -122,6 +139,14 @@ the tag as comment, like every other action
 - Dependabot's `github-actions` updates (already in every repository's
   `.github/dependabot.yml`) propose the next tag with SHA and comment;
   the app's CI then runs against it.
+- A caller on a branch (`@main`), or with a `toolkit-ref` other than the
+  commit of the workflow it calls, fails: the *Precheck* job of the
+  Flatpak workflow and the *Changelog* job of the release workflow check
+  it (`scripts/check-pin.sh`). A `uses:` on a tag passes; the commit is
+  still the way to pin. Where the job context gives no value or a ref of
+  an unknown form, the check warns and passes. The update check has no
+  such job, and an action or step of the app's own that takes a toolkit
+  ref is not checked.
 - An app with the shared Python package, a shared Flatpak module or
   the pre-commit hooks names the toolkit in more places: `commit` of
   the `phosh-toolkit` module in the manifest ([3c](#3c-shared-python-package)),
@@ -134,9 +159,6 @@ the tag as comment, like every other action
   warning on the run, never as a failure; `--strict` (exit status 1) is
   for an app that wants it as a check of its own. Locally:
   `python3 ../phosh-toolkit/scripts/check_pins.py de.nexumia.MyApp.yml`.
-- `@main` still works and is what an app uses until its own pull request
-  switches it; from then on a broken commit on the toolkit's `main`
-  cannot break that app's CI or a running release.
 
 For a fork of a third-party app, trigger the workflow on the `phosh`
 branch instead of `main`.

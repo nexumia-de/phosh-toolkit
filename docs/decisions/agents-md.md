@@ -27,7 +27,21 @@ or require duplicated, drifting copies.
   `@../phosh-toolkit/agents/gtk-app.md` (see [toolkit usage](../toolkit-usage.md),
   [lean agent rules](lean-agent-rules.md)).
 - `setup.sh` and the scripts make no assumptions about a particular
-  agent or cloud environment.
+  agent or cloud environment, with one exception since 2027-01-01:
+  `setup.sh` also writes Claude Code's user memory file, because the
+  project-level import alone left sessions without the rules
+  ([loading the agent rules](../agent-rules-loading.md)). The user memory
+  holds for **every** Claude Code project of this user, also one that is
+  not of nexumia-de; the block therefore says where the rules apply
+  (nexumia-de repositories and those whose `AGENTS.md` imports them) and
+  to ignore them elsewhere. It sets no precedence between rules
+  ([open question](owner-chat-sessions.md#open-question)). `SKIP_CLAUDE_MEMORY=1` keeps
+  `setup.sh` from writing it (a block already there stays; delete it by
+  hand). Considered instead: a line in every repository (the same external
+  import, or a copy of the rules that drifts); a SessionStart hook per
+  repository (not run in sessions with several repositories); an approval
+  of external imports per project (a dialog no cloud session shows);
+  importing `gtk-app.md` too (GTK rules in every repository).
 
 # Consequences
 

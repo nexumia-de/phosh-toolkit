@@ -31,6 +31,7 @@ links between concepts. Change history: one file per entry in
 * [Releases, changelog and screenshots](releases.md) - Changelog fragments, release pull request, automatic tag, release notes from the metainfo and screenshots taken by CI from the built Flatpak.
 * [Flathub readiness](flathub.md) - What is prepared for a later Flathub submission, what still blocks it, and the submission steps.
 * [Flatpak build and install](flatpak-workflow.md) - Build Flatpak bundles locally and in CI, publish the stable (tags) and nightly (main) channels, and install them on the phone.
+* [Roll back an app](rollback.md) - How the owner goes back to an app's previous version: taking the bad release out of the repository and installing again, or the bundle of the previous release.
 * [Shared app repository](app-repository.md) - Publish all apps as one Flatpak repository that GNOME Software on the phone installs and updates from.
 * [Dependency updates](dependency-updates.md) - Pinned versions kept current by the update-check workflow (Flatpak modules, GNOME runtime) and Dependabot (GitHub Actions).
 * [One check command](check-command.md) - `scripts/check.sh` in every repository runs the test and lint steps CI runs, for apps with the pinned toolkit commit; how an app adopts it.
@@ -38,6 +39,7 @@ links between concepts. Change history: one file per entry in
 * [Licensing](licensing.md) - REUSE for own files, licence inventory, licence texts and source bundles for bundled code, data attribution.
 * [Branch protection](branch-protection.md) - Ruleset files that keep main behind pull requests with green CI, and how to import them.
 * [Toolkit usage](toolkit-usage.md) - How an app repository consumes this toolkit.
+* [Loading the agent rules](agent-rules-loading.md) - Why the `@../phosh-toolkit` import can load nothing, the setup script lines for cloud environments, the user memory block and the session self-check.
 * [Code structure](code-structure.md) - One job per file, folder modules for features with several jobs, the project's own layout, when to split.
 
 # Shared code

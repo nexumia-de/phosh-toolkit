@@ -143,7 +143,8 @@ flatpak remote-add --user --if-not-exists nexumia https://flatpak.nexumia.de/nex
 GNOME Software lists the stable app ("Cirro") and the nightly app
 ("Cirro (Nightly)") separately; they install side by side. Single
 bundles from CI still work for testing a pull request; see the
-[Flatpak workflow](flatpak-workflow.md).
+[Flatpak workflow](flatpak-workflow.md). Going back to a previous
+version: [roll back an app](rollback.md).
 
 [^flatpak-hosting]: Flatpak documentation, hosting a repository
 [^flatpak-repo-files]: Flatpak documentation, repositories

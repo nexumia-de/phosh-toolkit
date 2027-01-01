@@ -18,6 +18,10 @@ SKIP_FLATHUB=1 bash ../phosh-toolkit/setup.sh     # full, without the Flathub re
 The script is idempotent: it installs only missing packages and adds the
 Flathub remote only once. Unknown profiles fail with an error.
 
+In the `full` profile it first makes Claude Code load the core agent
+rules, also as a cloud environment's setup script
+([loading the agent rules](agent-rules-loading.md)).
+
 # Profiles
 
 | Profile | For | Contents | Fresh-system size* |
