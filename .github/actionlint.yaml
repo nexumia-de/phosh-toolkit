@@ -1,11 +1,9 @@
 # actionlint (Precheck job of the Flatpak workflow) does not know the
 # job context's workflow_* properties yet (actionlint 1.7.12). The reusable
 # workflows use them to check out their own scripts and to check the
-# caller's pin
-# (docs/decisions/toolkit-version-pins.md).
+# caller's pin (docs/decisions/toolkit-version-pins.md).
+# Only the job object: its type lists check_run_id first and status last.
 paths:
   .github/workflows/**/*.yml:
     ignore:
-      - 'property "workflow_sha" is not defined in object type'
-      - 'property "workflow_ref" is not defined in object type'
-      - 'property "workflow_repository" is not defined in object type'
+      - 'property "workflow_(sha|ref|repository)" is not defined in object type \{check_run_id: number; container: .*; status: string\}'
