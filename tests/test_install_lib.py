@@ -1,7 +1,6 @@
 """scripts/install-lib.sh: the package as an app's Flatpak gets it."""
 import subprocess
 import sys
-import sysconfig
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -10,8 +9,11 @@ PACKAGE = ROOT / "lib" / "phosh_toolkit"
 
 
 def installed(prefix):
-    site = Path(sysconfig.get_path("purelib", vars={"base": str(prefix)}))
-    return site / "phosh_toolkit"
+    # Where python3 keeps packages below a prefix differs between
+    # distributions; the script asks python3, the test looks.
+    found = [p for p in Path(prefix).rglob("phosh_toolkit") if p.is_dir()]
+    assert len(found) == 1, found
+    return found[0]
 
 
 def run(*args):
