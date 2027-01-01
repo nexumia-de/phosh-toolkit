@@ -2,7 +2,6 @@
 signed in through the web view (also with mutual TLS), cookies kept and
 sent, an expired proxy session not mistaken for a rejected server login."""
 import json
-import os
 import urllib.request
 
 import pytest
@@ -14,6 +13,7 @@ from phosh_toolkit.http import AUTH, PROXY_LOGIN, Client, HttpError, origin
 from phosh_toolkit.keyring import Keyring
 from phosh_toolkit.proxy import MediaProxy
 from phosh_toolkit.testing import P12_PASSWORD, run_until
+from webview import needs_webkit
 
 UA = "Test/1.0"
 COOKIE = "proxy-session=ok"
@@ -166,13 +166,6 @@ def test_media_proxy_sends_the_proxy_cookie(proxied):
 
 
 # --- the login window (WebKitGTK 6, needs a display) ------------------------
-
-needs_webkit = pytest.mark.skipif(
-    not proxy_login.available()
-    or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
-    or not testing.webkit_sandbox_works(),
-    reason="needs WebKitGTK 6, a display and a working bubblewrap sandbox")
-
 
 @pytest.fixture
 def mtls_proxied(pki):
