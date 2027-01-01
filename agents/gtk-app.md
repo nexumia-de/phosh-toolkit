@@ -92,10 +92,10 @@ Full guideline and review checklist: [design](../docs/design.md).
   `bash ../phosh-toolkit/setup.sh`.
 - Every manifest source gets `x-checker-data`
   ([dependency updates](../docs/dependency-updates.md)).
-- REUSE compliant, third-party files with their real holder and
-  licence, every module's licence texts in the bundle, data sources
-  with their attribution: [licensing](../docs/licensing.md). CI fails
-  otherwise.
+- REUSE compliant, and every module's licence texts in the bundle: CI
+  fails otherwise. CI does not see a wrong holder or licence of a
+  third-party file or a data source without its attribution:
+  [licensing](../docs/licensing.md).
 
 ## Shared code
 

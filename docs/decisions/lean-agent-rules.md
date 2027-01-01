@@ -26,7 +26,8 @@ Changed 2027-01-01: the metadata rules of `agents/gtk-app.md` moved to
 [app metadata](../app-metadata.md), its distribution and licence rules
 became links to the docs that already held them, and the merge rule in
 `agents/core.md` lost what [agents merge](agents-merge.md) says anyway.
-Both files together went from 323 to 305 lines.
+Both files together went from 323 to 305 lines. In owner chat sessions
+the main agent now makes a small change itself.
 
 # Context
 

@@ -3,7 +3,7 @@ type: Guideline
 title: App metadata
 description: Rules for an app's id, names, .desktop file, metainfo, support link and Report a Problem menu, and the validators to run before committing them.
 tags: [metadata, desktop-file, metainfo, app-id, phosh]
-generated: { by: claude-code/2.1, at: 2027-01-01T12:00:00Z }
+generated: { by: claude-code/2.1, at: 2027-01-01T02:17:39Z }
 ---
 
 # Rules
@@ -11,7 +11,6 @@ generated: { by: claude-code/2.1, at: 2027-01-01T12:00:00Z }
 Moved here from `agents/gtk-app.md` on 2027-01-01, unchanged, so they
 are read when a task touches metadata instead of on every turn
 ([lean agent rules](decisions/lean-agent-rules.md)).
-
 
 - App id `de.nexumia.<AppName>`, files named after it
   ([decision](decisions/domain-names.md)).

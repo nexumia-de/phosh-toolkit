@@ -1,7 +1,7 @@
 ---
 type: Decision Record
 title: Owner chat sessions delegate, review and release
-description: In a session the owner writes in directly, the main agent only delegates; one Opus subagent at max effort builds, a fresh one reviews, and the session merges and releases the change as a new version. Tasks from the firm do none of this.
+description: In a session the owner writes in directly, the main agent makes a small change itself and delegates every other one to an Opus subagent at max effort; a fresh one reviews either, and the session merges and releases the change as a new version. Tasks from the firm do none of this.
 tags: [decision, agents, subagents, pull-requests, release]
 generated: { by: claude-code/2.1.358, at: 2026-12-28T19:56:00Z }
 sources:
@@ -18,7 +18,8 @@ Changed 2027-01-01, at the owner's request: a small change (at most
 three files; nothing of stored data, sync, credentials, workflows or
 releases) is made by the main agent itself instead of a builder; the
 fresh reviewer before the push stays. Points 1 and 2 below hold for
-every other change. Reason: two Opus runs at max effort for a one-line
+every other change, and whoever made a change fixes what its reviewer
+finds. Reason: two Opus runs at max effort for a one-line
 fix cost more of the weekly limit than the main agent's short context
 saves.
 
