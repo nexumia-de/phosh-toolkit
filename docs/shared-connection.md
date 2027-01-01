@@ -76,7 +76,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `redirects` | no | Redirect rules of `http.Client` (`next_hop`, `is_downgrade`, `carried_headers`) and `origin(url)`, the key of the per-origin headers |
 | `tls` | no | `load(data, password)` for PKCS #12 or PEM with key, `describe(cert)` |
 | `route` | no | `normalize(text)` (no scheme → `https://`; user info is refused), `candidates(remote, local, home_networks, ssids)`, probe `TIMEOUT` |
-| `network` | no | `current_ssids()` and `nm_metered()` from NetworkManager, `Watcher` ("changed", debounced 1.5 s, from GLib's network monitor and NetworkManager's signals) |
+| `network` | no | `current_ssids()` and `nm_metered()` from NetworkManager, `Watcher` ("changed", debounced 1.5 s, from GLib's network monitor and NetworkManager's signals; `close()` ends both and drops a pending "changed") |
 | `router` | no | `Router`: base class of an app's connection (state, `base_url`, `resolve()`, `call()`); `probe_addresses()` for setup |
 | `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned; one that could not be read stays ([state files](#state-files-state_file)) |
 | `state_file` | no | `StateFile(path)`: the JSON file below `JsonStore` and the transfer queues ([below](#state-files-state_file)) |

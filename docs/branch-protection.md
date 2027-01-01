@@ -1,8 +1,8 @@
 ---
 type: Playbook
 title: Branch protection
-description: How main is protected in every repository with a GitHub ruleset imported from .github/rulesets/main.json.
-tags: [github, rulesets, ci, branches]
+description: How main and the release tags are protected with GitHub rulesets imported from .github/rulesets/main.json and tags.json.
+tags: [github, rulesets, ci, branches, releases]
 generated: { by: claude-code/2.1.310, at: 2026-10-25T12:10:00Z }
 sources:
   - id: rulesets
@@ -52,6 +52,30 @@ Rulesets written before 2026-11-22 list `flatpak / REUSE compliance`,
 Those jobs keep their names, so such a ruleset goes on working; each
 app switches to `flatpak / Flatpak OK` in its own pull request, after
 which the owner imports the file again.
+
+# Release tags
+
+`.github/rulesets/tags.json` of this repository protects the tags `v*`
+and `*-v*` (Domus: `emptio-v0.1.0`) in every repository that releases:
+once made, a tag cannot be moved or deleted, so a version always names
+the same commit. The nightly tags (`nightly`, `emptio-nightly`) do not
+match; every push moves them. The file is the same for all repositories,
+so they hold no copy of it.
+
+- **Making a tag is not restricted.** The release workflows and the firm
+  make the tags; `tag-release.yml` does it with `GITHUB_TOKEN`, which
+  such a rule would refuse, and an admin's token could pass it anyway.
+  What keeps a tag on unreviewed code from being released is the check in
+  the Flatpak workflow
+  ([release channels](flatpak-workflow.md#release-channels)).
+- **No bypass**: agents act under an admin account ([bypass](#bypass)),
+  so one for admins would leave little of the rule. To remove a wrong tag all the same, the owner sets the ruleset to
+  *Disabled* for a moment. Normally a bad release is followed by a higher
+  version ([rollback](rollback.md)).
+
+Agents cannot import it ([applying it](#applying-it)). Importing the file
+was not tried from here; its fields follow GitHub's REST description of
+rulesets, read on 2027-01-01.
 
 # Checking the file
 
@@ -125,6 +149,10 @@ them, so the owner imports the file once per repository:
    first).
 2. Delete any older hand-made ruleset for `main`; rules of several
    rulesets add up, so an old one does no harm but is confusing.
+
+The release tags need a second ruleset, in every repository that
+releases: download `.github/rulesets/tags.json` from **this** repository
+once and import it in each of them in the same way.
 
 To **re-import** after the file changed (the steps were not tried from
 here, and GitHub's labels may differ):

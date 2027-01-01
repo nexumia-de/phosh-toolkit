@@ -125,6 +125,9 @@ after many minutes costs seconds:
 
 - `scripts/check-pin.sh`: a caller on a branch, or with a stale
   `toolkit-ref`, fails ([pinning](toolkit-usage.md#pinning-the-toolkit));
+- `scripts/check-release-commit.sh`, only on a tag that will be released:
+  its commit must be on the default branch
+  ([release channels](#release-channels));
 - actionlint 1.7.9 on the caller's `.github/workflows/` (syntax,
   expressions, job wiring; without its shellcheck and pyflakes passes,
   so a style finding in a `run:` script never stops a build);
@@ -247,9 +250,13 @@ Pull requests build only the stable variant and keep their artifacts;
 nothing they build is published. A newer push to a pull request cancels
 the builds of the older one (the older run's `Flatpak OK` turns red).
 
-**Stable.** A pushed tag `v<version>` builds the stable variant and
-checks that the newest `<release>` in the installed metainfo has that
-version (`v0.2.0` needs `<release version="0.2.0">`). The job *Release
+**Stable.** A pushed tag `v<version>` must name a commit of the default
+branch; for any other commit *Precheck* fails and nothing is built or
+released. This stops a tag on unreviewed code whose workflow files are
+those of the app. It cannot stop a commit that changes the workflow files
+as well, nor somebody who edits a GitHub Release by hand. The run then
+builds the stable variant and checks that the newest `<release>` in the
+installed metainfo has that version (`v0.2.0` needs `<release version="0.2.0">`). The job *Release
 bundles* then attaches both bundles to the GitHub Release of the tag,
 creating it with generated notes if it does not exist. A tag with a
 suffix (`v1.0.0-rc.1`) becomes a pre-release, which phosh-apps does not

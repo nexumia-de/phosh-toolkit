@@ -33,7 +33,7 @@ jobs:
           docker run --rm -v "$PWD:/w" external-data-checker --lint /w/examples/de.nexumia.PhoshDemo.yml
       - name: Screenshot demo at 360x720
         run: |
-          npm install --prefix scripts --no-audit --no-fund
+          npm ci --prefix scripts --no-audit --no-fund
           (cd scripts && npx playwright install --with-deps chromium)
           export NODE_PATH=$PWD/scripts/node_modules
           scripts/screenshot.sh -o demo-360x720.png -- python3 examples/adw-demo.py
