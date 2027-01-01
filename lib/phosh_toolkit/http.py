@@ -27,6 +27,11 @@ SERVER = "server"            # other HTTP errors
 # HttpError.url is the address to open in the login window.
 PROXY_LOGIN = "proxy-login"
 
+# The most bytes of an answer request() holds in memory; far above any
+# answer of the apps' servers, far below what a phone has.
+MAX_BODY = 64 * 1024 * 1024
+_CHUNK = 64 * 1024
+
 
 class HttpError(Exception):
     """`challenge` is the WWW-Authenticate header of a 401, e.g.
@@ -247,7 +252,8 @@ class Client:
 
     def request(self, method, url, headers=None, body=None,
                 content_type="application/json", timeout=None, *,
-                length=None, progress=None, cancellable=None):
+                length=None, progress=None, cancellable=None,
+                max_body=MAX_BODY):
         """Blocking request in the calling (worker) thread.
 
         `body` is bytes, or a Gio.InputStream of `length` bytes (an
@@ -255,13 +261,19 @@ class Client:
         `n` bytes of it written. Redirects of such a request are never
         followed (see redirects.next_hop), so the stream is read once.
         Cancelling `cancellable` ends the request at once with HttpError
-        `CANCELLED`, also half way through the body."""
+        `CANCELLED`, also half way through the body.
+
+        An answer longer than `max_body` bytes (after decompression) is
+        an HttpError `SERVER` with the answer's status, e.g. 200, and no
+        body; of a longer error page only the start is kept. Files go
+        through open()."""
         session = self._session()
         if timeout is not None:
             session.props.timeout = timeout
         try:
+            # One byte more than allowed tells a longer answer.
             msg, data = self._send(session, method, url, headers, body,
-                                   content_type, read=True,
+                                   content_type, read=max_body + 1,
                                    cancellable=cancellable, length=length,
                                    progress=progress)
         finally:
@@ -269,7 +281,7 @@ class Client:
                 session.props.timeout = 30
         status = int(msg.get_status())  # a Soup.Status prints as an enum
         response = Response(status, _headers(msg.props.response_headers),
-                            data.get_data() or b"")
+                            data[:max_body])
         if _wants_json(headers) and status < 400 and \
                 _header(response.headers, "Content-Type").startswith("text/html"):
             # An API never answers with a web page: a proxy's login page,
@@ -288,6 +300,9 @@ class Client:
         if status >= 400:
             raise HttpError(SERVER, f"Server error {status}", status,
                             headers=response.headers, body=response.body)
+        if len(data) > max_body:
+            raise HttpError(SERVER, "The server's answer is too large",
+                            status, headers=response.headers)
         return response
 
     def open(self, method, url, headers=None, body=None,
@@ -299,25 +314,25 @@ class Client:
         thread) ends the wait for the headers at once with HttpError
         `CANCELLED`."""
         msg, stream = self._send(self._session(), method, url, headers,
-                                 body, content_type, read=False,
+                                 body, content_type,
                                  cancellable=cancellable)
         return int(msg.get_status()), \
             _headers(msg.props.response_headers), stream
 
     def _send(self, session, method, url, headers, body, content_type,
-              read, cancellable=None, length=None, progress=None):
-        """(message, bytes or input stream) of the last hop, following
-        redirects (see redirects.py)."""
+              read=None, cancellable=None, length=None, progress=None):
+        """(message, input stream) of the last hop, following redirects
+        (see redirects.py); with `read` the first `read` bytes of the
+        body instead of the stream."""
         first = url
         asked = redirects.host(url)
         for _ in range(redirects.MAX_HOPS + 1):
             msg = self._message(method, url, headers, body, content_type,
                                 asked, length, progress)
             try:
-                if read:
-                    result = session.send_and_read(msg, cancellable)
-                else:
-                    result = session.send(msg, cancellable)
+                result = session.send(msg, cancellable)
+                if read is not None:
+                    result = _read(result, read, cancellable)
             except GLib.Error as e:
                 if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED):
                     raise HttpError(CANCELLED, "Cancelled") from None
@@ -334,12 +349,34 @@ class Client:
                                      location)
             if hop is None or isinstance(body, Gio.InputStream):
                 return msg, result
-            if not read:
+            if read is None:
                 result.close(None)
             next_method, next_url = hop
+            if redirects.is_downgrade(url, next_url):
+                raise HttpError(TLS, "The server redirects to an address "
+                                "without encryption")
             headers = redirects.carried_headers(headers, url, next_url)
             method, url, body = next_method, next_url, None
         raise HttpError(NETWORK, "Too many redirects")
+
+
+def _read(stream, limit, cancellable):
+    """The first `limit` bytes of a body; closes the stream."""
+    parts = []
+    try:
+        while limit > 0:
+            part = stream.read_bytes(min(limit, _CHUNK),
+                                     cancellable).get_data()
+            if not part:
+                break
+            parts.append(part)
+            limit -= len(part)
+    finally:
+        try:
+            stream.close(None)
+        except GLib.Error:
+            pass    # what was read, or the error of reading it, counts
+    return b"".join(parts)
 
 
 def _before_handshake(_msg, event, connection, certificate):

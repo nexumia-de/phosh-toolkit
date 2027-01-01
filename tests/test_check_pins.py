@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import check_pins  # noqa: E402
 
@@ -102,7 +104,7 @@ def test_an_app_without_the_toolkit_passes(tmp_path, capsys):
     assert "0 pin(s)" in capsys.readouterr().out
 
 
-def test_the_submodule_is_read_from_the_commit(tmp_path):
+def test_the_submodule_is_read_from_the_index(tmp_path):
     app(tmp_path)
 
     def git(*args):
@@ -120,6 +122,9 @@ def test_the_submodule_is_read_from_the_commit(tmp_path):
     git("add", ".gitmodules")
     git("commit", "-q", "-m", "submodules")
     assert check_pins.submodules(tmp_path) == {"submodule toolkit": TWO}
+    # Moved and staged, not committed yet: what the next commit will have.
+    git("update-index", "--cacheinfo", f"160000,{ONE},toolkit")
+    assert check_pins.submodules(tmp_path) == {"submodule toolkit": ONE}
 
 
 def test_two_refs_in_one_workflow_file_are_both_compared(tmp_path, capsys, monkeypatch):
@@ -134,7 +139,7 @@ def test_two_refs_in_one_workflow_file_are_both_compared(tmp_path, capsys, monke
                      ".github/workflows/flatpak.yml:8": TWO}
     assert check_pins.main(["--root", str(tmp_path), "--strict"]) == 1
     assert check_pins.main(["--root", str(tmp_path)]) == 0
-    assert "different commits" in capsys.readouterr().err
+    assert "different refs" in capsys.readouterr().err
 
 
 def test_a_branch_instead_of_a_commit_is_a_difference(tmp_path, capsys, monkeypatch):
@@ -163,3 +168,60 @@ def test_a_manifest_module_without_commit_gives_its_tag(tmp_path):
     path.write_text(MANIFEST.format(commit=ONE, other=OTHER).replace(
         f"        commit: {ONE}\n", ""))
     assert check_pins.manifest(path) == "v0.26.2"
+
+
+CHECKOUT = """\
+jobs:
+  test:
+    steps:
+      - uses: actions/checkout@{other} # v7.0.1
+        with:
+          ref: {other}
+      - name: Check out phosh-toolkit
+        uses: actions/checkout@{other} # v7.0.1
+        with:
+{keys}
+      - run: echo
+        env:
+          ref: {other}
+"""
+
+
+@pytest.mark.parametrize("keys, line, ref", [
+    (["repository: nexumia-de/phosh-toolkit", f"ref: {ONE} # v0.27.0",
+      "path: toolkit"], 11, ONE),
+    ([f"ref: '{ONE}'", "", "# the toolkit", "path: toolkit",
+      'repository: "nexumia-de/phosh-toolkit"  # ours'], 10, ONE),
+    (["repository: nexumia-de/phosh-toolkit", "path: toolkit"],
+     10, "(default)"),
+    (["repository: nexumia-de/phosh-toolkit",
+      "ref: ${{ steps.pin.outputs.commit }}"], None, None),
+    (["repository: nexumia-de/phosh-toolkit-other", f"ref: {ONE}"],
+     None, None),
+])
+def test_the_ref_of_a_checkout_step(tmp_path, keys, line, ref):
+    """Ludus checks the toolkit out with actions/checkout."""
+    folder = tmp_path / ".github" / "workflows"
+    folder.mkdir(parents=True)
+    (folder / "test.yml").write_text(CHECKOUT.format(
+        other=OTHER, keys="\n".join(key and " " * 10 + key for key in keys)))
+    assert check_pins.workflows(tmp_path) == (
+        {f".github/workflows/test.yml:{line}": ref} if line else {})
+
+
+def test_a_comment_after_the_module_name(tmp_path):
+    path = tmp_path / "app.yml"
+    path.write_text(MANIFEST.format(commit=ONE, other=OTHER).replace(
+        "name: phosh-toolkit", "name: phosh-toolkit  # shared package"))
+    assert check_pins.manifest(path) == ONE
+
+
+@pytest.mark.parametrize("url", [
+    "'https://github.com/nexumia-de/phosh-toolkit'",
+    '"https://github.com/nexumia-de/phosh-toolkit.git"',
+    "https://github.com/nexumia-de/phosh-toolkit  # the hooks"])
+def test_a_quoted_or_commented_hook_repository(tmp_path, url):
+    (tmp_path / ".pre-commit-config.yaml").write_text(
+        PRE_COMMIT.format(commit=ONE, other=OTHER).replace(
+            "https://github.com/nexumia-de/phosh-toolkit", url))
+    assert check_pins.pre_commit(tmp_path) == ONE
