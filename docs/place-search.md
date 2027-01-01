@@ -117,6 +117,26 @@ would only hide the cause and send a busy public server more requests;
 pressing Enter again does the same. Failures are not cached, so that
 asks the server again. Look at this again when a log names the cause.
 
+# Why `urllib` and not `http.Client`
+
+`geocode` and `services` make their requests with Python's
+`urllib.request`, not with the toolkit's `http.Client`
+([shared connection](shared-connection.md)). Decided on 2027-01-01 to
+keep it so:
+
+- `http.Client` is for the user's own server: client certificate, proxy
+  login, cookies, redirects that must not carry credentials away. A
+  public service gets none of that, only a `User-Agent` and a timeout.
+- Both modules import nothing from GLib, Gio or libsoup, so they run in
+  any worker thread and in an app that does not need the other parts.
+- Their failures are `OSError` (no network, `services.ServiceOff`) and
+  `ValueError` (a bad answer), which `place_search` shows
+  ([when a search fails](#when-a-search-fails)); they never become an
+  `http.HttpError`.
+
+A new module for a public service without sign-in follows these two; a
+request to the user's server always goes through `http.Client`.
+
 # Verified
 
 2026-12-22, cloud container: tests `test_services.py`,

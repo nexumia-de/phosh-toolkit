@@ -1,7 +1,9 @@
 """Place search and place names from a Nominatim server (OpenStreetMap
 data), within the usage policy of the public one (docs/place-search.md):
 at most one request per second, an identifying User-Agent, results
-cached, no search as you type. No GTK, for worker threads."""
+cached, no search as you type. No GTK, for worker threads. urllib, not
+http.Client: a public service needs none of what that one is for
+(docs/place-search.md, "Why urllib")."""
 import http.client
 import json
 import locale
