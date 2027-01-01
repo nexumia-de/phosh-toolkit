@@ -143,7 +143,7 @@ own. aarch64 and GitHub's runners were not tried there.
 | Taberna | `d34e561` | 796 passed | |
 | Pensum | `1189cc4` | 961 passed, 3 failed, 11 errors, 34 skipped | all 14 need `git` |
 | Reperio | `a2d5c59` | 965 passed, 5 failed, 2 errors, 4 skipped | the same numbers as with the checkout writable (`470d4c3`): 2 need `git`, at least 2 of the others the stable app id |
-| Nauta | `b093206` | with `--toolkit`: 847 passed, 6 failed, 1 skipped | closed page, row menu, swipe, reorder, selection, late login; without `test_uploads_ui.py`. Without `--toolkit` the two upload files cannot import the WebDAV server |
+| Nauta | `2010260` (nexumia-de/nauta#256), its own build, run with the script as it was before #326 | 875 passed, 1 skipped (`xdotool`), one run of 9 minutes | before it, at `b093206` with `--toolkit`: 847 passed, 6 failed, 1 skipped: closed page (a [breakpoint's handlers](closed-pages.md#findings) kept it), row menu, swipe, reorder, selection (rows watched with Python's `weakref`), late login; without `test_uploads_ui.py`. Without `--toolkit` the two upload files could not import the WebDAV server |
 | Ephyra | `529bee0` | with `--toolkit`: 666 passed, 2 failed | the light header over the video, one seek bar test. Complete for the first time: this checkout has the fix for #314, without which a player test hung |
 
 Semita, Nuntius (Rust) and Ludus were not tried. FP6 Settings is not a
