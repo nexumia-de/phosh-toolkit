@@ -1,0 +1,2 @@
+* **Update**: [Closed pages](../closed-pages.md#what-the-app-has-to-observe): handlers of an `Adw.Breakpoint` inside a page go through `widgets.weakly()`, because libadwaita 1.9.0 to 1.10.0 never frees a breakpoint (cause and upstream fix in the findings). `add_setter()` keeps the widget it sets only through a widget given as value. The pages with a breakpoint in Pensum, Ephyra, Vestigia and Pulsus were checked in the GNOME 51 runtime (#323).
+* **Update**: [Tests in the shipped runtime](../runtime-tests.md#results): Nauta's suite passes with nexumia-de/nauta#256 (#323).

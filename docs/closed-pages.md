@@ -24,6 +24,12 @@ sources:
   - id: toolkit-256
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/256
     title: phosh-toolkit, a closed window with a split view can crash the app
+  - id: toolkit-323
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/323
+    title: phosh-toolkit, libadwaita 1.10 keeps a breakpoint whose bin is gone
+  - id: adw-breakpoint-fix
+    resource: https://github.com/GNOME/libadwaita/commit/f2e30ed1ea41b2238acda1cf2af232f61a48a17d
+    title: "libadwaita, breakpoint-bin: Fix breakpoint leaks"
 ---
 
 # Why they stay
@@ -123,6 +129,12 @@ object of the app and would hold up the way back to the page below.
   goes for the actions of a `Gio.SimpleActionGroup` the page inserts, and
   for a widget's own gesture: Pulsus's charts stayed although their page
   was freed (nexumia-de/pulsus#78).
+- **An `Adw.Breakpoint` inside the page** is never freed in the GNOME 51
+  runtime, and what its handlers refer to stays with it
+  ([why](#findings)): connect `apply` and `unapply` with
+  `widgets.weakly()`. `add_setter()` is safe for the widget it sets; only
+  a widget given as the *value* (a header's `title-widget`), or the one it
+  replaces, must not have strong handlers that lead back to the page.
 - **Objects that outlive the page** (settings, the player) must not keep
   its handlers: disconnect them when it is closed.
 - **A test** as in Nauta's `tests/test_closed_pages_ui.py`: open and close
@@ -185,9 +197,17 @@ next track, stayed until `Closer` moved the focus
 of the app that sets an attribute `_closed` of its own, there a dialog, is
 never emptied: `closed()` reads that name.
 
-With libadwaita 1.9.3, unlike 1.5.0, widgets that the handler of an
-`Adw.Breakpoint` refers to stay after the `Adw.BreakpointBin` around them
-is gone (found there, tried in a bare window): refer to them weakly.
+Pages with an `Adw.BreakpointBin` in the GNOME 51 runtime (GTK 4.24.2,
+libadwaita 1.10.0, x86_64, Xvfb), 2027-01-01, the apps' own tests for
+closed pages in their nightly bundles:[^toolkit-323]
+
+| App | Page | Its breakpoint | Result |
+|---|---|---|---|
+| Pensum `3686f85` | place, run | setters | freed |
+| Pensum | Journeys | setters | not tried: the window keeps this page and shows it again |
+| Ephyra `010e364` | player of a track | setter, weak handlers | freed |
+| Vestigia `f215ed5` | history | setters | freed after signing out |
+| Pulsus `bea8608` | home with Today | setters (one with a widget as value), strong handlers | not freed when a probe replaced it; the app never does, the page lives as long as the window. Not traced whether the breakpoint alone holds it |
 
 In Vestigia's own test its visit, history, setup and two-factor pages
 stayed, too. With `Closer`, and `weakly()` in the preferences' tracking
@@ -250,6 +270,20 @@ probe:[^reperio-113]
   closed window, seven runs side by side, crashed in 6 of 21 runs before
   and in none of 21 now.[^toolkit-256] Not covered: a split view that the
   app itself removes right after such a change.
+- **libadwaita 1.9.0 to 1.10.0 never frees a breakpoint.**
+  `Adw.BreakpointBin` takes over the reference of `add_breakpoint()` and
+  never drops it, neither when it goes nor in `remove_breakpoint()`
+  (read in the source of 1.9.0, 1.9.3, 1.9.4 and 1.10.0; 1.5.0 to 1.8.0
+  free their breakpoints when the bin goes). Fixed upstream on
+  2026-10-20,[^adw-breakpoint-fix] after 1.10.0; no release had it on
+  2027-01-01. Do not drop the reference by hand: with the fix that is
+  one too many, as its commit message warns. Tried in a bare window with
+  1.10.0, applied and not applied:[^toolkit-323] the breakpoint always
+  stays; a strong handler keeps its widgets, a weak one does not; a
+  setter holds its widget weakly (`g_object_weak_ref`), but the value it
+  sets and the value it found strongly, so a widget among those with a
+  strong handler to the widgets around it keeps them all. The last
+  happens with 1.5.0 as well, in some states only.
 - A popover menu whose row goes first crashes GTK: Nauta opens menus
   through its `actions.popup()`.[^nauta-180]
 
@@ -259,3 +293,5 @@ probe:[^reperio-113]
 [^toolkit-232]: nexumia-de/phosh-toolkit#232 and nexumia-de/reperio#114.
 [^toolkit-253]: nexumia-de/phosh-toolkit#253, measured in nexumia-de/cirro#175.
 [^toolkit-256]: nexumia-de/phosh-toolkit#256, found in nexumia-de/cirro#177.
+[^toolkit-323]: nexumia-de/phosh-toolkit#323, found in nexumia-de/nauta#256.
+[^adw-breakpoint-fix]: libadwaita commit `f2e30ed`, "breakpoint-bin: Fix breakpoint leaks".
