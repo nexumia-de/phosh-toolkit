@@ -6,6 +6,10 @@ workers and what the outcome of an attempt does. No GTK."""
 import threading
 from dataclasses import replace
 
+# Seconds a worker sleeps at most before it looks at the queue again.
+LONGEST_WAIT = 3600
+ERROR = "error"     # Job.error kind, as in downloads and uploads
+
 
 class Control:
     """Base of Downloader and Uploader. A subclass sets `queue` (a
@@ -173,8 +177,22 @@ class Control:
         if not self._allowed or self._blocked is not None:
             return None
         wait = self.queue.wait()
-        # Another worker may hold the only due job.
-        return None if wait is None else max(wait, 0.05)
+        # Another worker may hold the only due job. At most LONGEST_WAIT:
+        # the lock refuses a time as long as a damaged queue file can ask
+        # for, which would end the worker.
+        return None if wait is None else min(max(wait, 0.05), LONGEST_WAIT)
+
+    def _ended(self, job, record):
+        """record(), the jobs (or None) to notify after an attempt. If
+        that fails, the job does, not the worker."""
+        try:
+            return record()
+        except Exception as error:
+            self.log.exception("%s: end of the attempt not recorded", job.id)
+            with self._wake:
+                failed = self.queue.fail(job.id, ERROR, str(error),
+                                         retry=False)
+                return [] if failed is None else [replace(failed)]
 
     # -- for the subclass ---------------------------------------------
 

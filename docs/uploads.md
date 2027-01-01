@@ -129,9 +129,10 @@ login reached through a redirect) is `proxy-login`, as for downloads.
 
 `uploads.json` in the app's data directory: the download queue's file
 format and rules (`download_queue.Queue`: states, a running job queued
-again after a restart, a broken file kept as `.bad`). One worker: a
-phone's upload is the slow direction, and one file at a time keeps the
-server's scan from seeing many half-done folders.
+again after a restart, a broken file kept as `.bad`, one that could not
+be read as `.unread`). One worker: a phone's upload is the slow
+direction, and one file at a time keeps the server's scan from seeing
+many half-done folders.
 
 - **Retried** with `backoff()` (30 s doubled, at most an hour, 5
   attempts then `failed` until Retry): `network`, `5xx` (`507`, the

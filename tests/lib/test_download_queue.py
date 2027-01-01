@@ -1,5 +1,6 @@
 """The saved download queue, the room accounting and the network
 condition: pure code, no server."""
+import errno
 import json
 import os
 import stat
@@ -361,3 +362,49 @@ def test_a_queue_file_of_the_wrong_shape_loads_what_it_can(tmp_path):
         7, {"id": ["x"], "target": "a"}, {"id": "b", "target": 3},
         {"id": "c", "target": "c"}]}))
     assert [job.id for job in Queue(path).jobs()] == ["c"]
+
+
+@pytest.mark.parametrize("field, value, loaded", [
+    ("retry_at", "soon", 0), ("retry_at", None, 0), ("retry_at", True, 0),
+    ("retry_at", float("inf"), 0), ("retry_at", float("nan"), 0),
+    ("retry_at", 10 ** 400, 0), ("retry_at", 5, 5),
+    ("attempts", "2", 0), ("attempts", -3, 0), ("attempts", 2, 2),
+    ("size", "7", None), ("size", -1, None), ("size", 7.5, None),
+    ("size", 7, 7), ("estimate", [], None), ("missing", {}, 0),
+    ("resumable", 0, True), ("resumable", False, False),
+    ("published", "yes", False), ("error", 5, ""), ("message", None, ""),
+    ("state", "waiting", QUEUED), ("state", ["paused"], QUEUED),
+    ("state", "done", QUEUED), ("state", PAUSED, PAUSED)])
+def test_a_field_of_the_wrong_type_gets_its_default(tmp_path, clock, field,
+                                                    value, loaded):
+    path = tmp_path / "queue.json"
+    path.write_text(json.dumps({"version": 1, "jobs": [
+        {"id": "a", "target": "songs/a", field: value},
+        {"id": "b", "target": "songs/b"}]}))
+    queue = Queue(path, clock)
+    assert [job.id for job in queue.jobs()] == ["a", "b"]
+    assert getattr(queue.get("a"), field) == loaded
+    # What the workers do with every entry.
+    assert queue.next() is not None and queue.wait() == 0
+    queue.fail("a", "network", "x")
+    assert Queue(path, clock).get("a").error == "network"
+
+
+def test_a_read_error_keeps_the_queue_file(tmp_path, clock, monkeypatch):
+    path = tmp_path / "queue.json"
+    Queue(path, clock).add(Job("a", "songs/a"))
+    good = path.read_text()
+    read_text = type(path).read_text
+
+    def fail(self, *args, **kwargs):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(type(path), "read_text", fail)
+    queue = Queue(path, clock)
+    monkeypatch.setattr(type(path), "read_text", read_text)
+    assert len(queue) == 0
+    assert [job.id for job in Queue(path, clock).jobs()] == ["a"]
+    # Written only now, with the unread file set aside.
+    queue.add(Job("b", "songs/b"))
+    assert [job.id for job in Queue(path, clock).jobs()] == ["b"]
+    assert (tmp_path / "queue.unread").read_text() == good

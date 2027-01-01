@@ -68,6 +68,32 @@ def test_cookie_jar(keyring):
     assert keyring.lookup(proxy_login.COOKIES) is None
 
 
+@pytest.mark.parametrize("text", ["[]", "null", "1", '"x"', "{broken",
+                                  '{"https://a:443": 5}'])
+def test_a_keyring_entry_of_the_wrong_shape_is_none(keyring, text):
+    """Valid JSON that is not what these classes stored must not stop the
+    app from starting; signing in to the proxy again replaces it."""
+    keyring.store(proxy_login.COOKIES, text)
+    keyring.store(proxy_login.CREDENTIALS, text)
+    jar = proxy_login.CookieJar(keyring)
+    logins = proxy_login.ProxyCredentials(keyring)
+    assert jar.load() == {} and logins.load() == {}
+    assert logins.headers() == {} and logins.get("https://a") == ("", "")
+    jar.save({"https://a:443": "s=1"})
+    logins.set("https://a", "robin", "pw")
+    assert jar.load() == {"https://a:443": "s=1"}
+    assert logins.get("https://a") == ("robin", "pw")
+
+
+def test_proxy_credentials_that_are_no_text_are_dropped(keyring):
+    keyring.store(proxy_login.CREDENTIALS, json.dumps({
+        "https://a:443": {"user": 5, "password": "x"},
+        "https://b:443": {"user": "robin", "password": None},
+        "https://c:443": {"user": "robin"}}))
+    logins = proxy_login.ProxyCredentials(keyring)
+    assert list(logins.headers()) == ["https://c:443"]
+
+
 class Route(router.Router):
     def __init__(self, http, url):
         super().__init__(watch=False)
@@ -231,6 +257,44 @@ def test_web_view_gives_the_certificate_to_extra_hosts(
         server, mtls_server, pki, trust):
     _load_through_redirect(server, mtls_server, pki, trust, ["127.0.0.1"])
     assert [p for _, p, _ in mtls_server.requests] == ["/page"]
+
+
+@needs_webkit
+@pytest.mark.parametrize("sliding", [True, False])
+def test_an_answer_after_going_back_is_dropped(
+        proxied, keyring, no_wifi, held_probe, sliding):
+    """Back while the server is asked with the new cookies: the late answer
+    pops no other page, stores nothing and reports nothing, also while the
+    login page still slides out (#278)."""
+    import gi
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw
+    Adw.init()
+    http = Client(UA)
+    conn = Route(http, proxied.url)
+    resolve(conn)
+    nav = Adw.NavigationView()
+    nav.push(Adw.NavigationPage(title="Library"))
+    album = Adw.NavigationPage(title="Album")
+    nav.push(album)
+    window = Adw.Window(content=nav, default_width=360, default_height=720)
+    window.present()
+    _KEEP.append(nav)
+    jar, done = proxy_login.CookieJar(keyring), []
+    try:
+        page = proxy_login.sign_in(nav, conn, http, jar, held_probe.wrap(info),
+                                   done=lambda: done.append(1))
+        run_until(held_probe.started.is_set, 30)
+        nav.pop()
+        if sliding:
+            assert page.get_parent() is nav
+        else:
+            run_until(lambda: page.get_parent() is None)
+        held_probe.answer()
+        assert nav.get_visible_page() is album
+        assert jar.load() == {} and http.cookies == {} and done == []
+    finally:
+        window.destroy()
 
 
 # --- HTTP Basic auth at the proxy (Pangolin's header authentication) ---
