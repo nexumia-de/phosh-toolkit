@@ -54,9 +54,11 @@ never held in memory, and never sent again to a redirect.
 from phosh_toolkit import download_network, download_storage, upload_channel
 from phosh_toolkit.uploads import Uploader, UploadJob
 
+login = upload_channel.Credentials.of(keyring, account)
 # In a worker: the keyring may prompt.
-user, password = upload_channel.Credentials.of(keyring, account).get()
-folder = upload_channel.Folder(connection.client, account.upload_url,
+user, password = login.get()
+# login.address, not account.upload_url: that may be another one by now.
+folder = upload_channel.Folder(connection.client, login.address,
                                user, password)
 uploader = Uploader(data_dir, folder,
                     notify=lambda job: GLib.idle_add(
@@ -212,8 +214,11 @@ its address:
 - `Credentials(keyring)` without an address checks nothing. It is for
   removing the login (`set("", "")`), never for sending it.
 
-Tests `tests/lib/test_upload_address.py`, with a stand-in keyring; not
-tested with a real one that refuses a save.
+Tests `tests/lib/test_upload_address.py`, with a stand-in keyring. Checked
+once by hand with a real gnome-keyring (2027-01-01): entries stored by
+toolkit v0.33.2 and by both apps' wrappers are read, and after a save
+refused by the locked keyring the old login is not given for the new
+address at the next start. Not tested through the Secret portal.
 
 # Server setup (for the owner)
 
