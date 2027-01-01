@@ -58,11 +58,40 @@ which the owner imports the file again.
 `scripts/check-ruleset.py` compares a repository's ruleset file with
 this repository's: the same rules, no review required, strict checks
 from GitHub Actions, `… / Flatpak OK` and `… / Changelog` for every job
-that calls those workflows on pull requests, and none of the old job
-names. `examples/check.sh` runs it; an app gets it with
-`scripts/check.sh` once it copies that line and pins a toolkit tag that
-has the script. It reads the file only: what GitHub's settings hold
-cannot be seen from there.
+that calls those workflows on every pull request (not where a path filter
+limits the workflow or an `if:` the job), and none of the old job names. `examples/check.sh`
+runs it; an app gets it with `scripts/check.sh` once it copies those
+lines and pins a toolkit tag that has the script. A repository that does
+not require up-to-date branches on purpose passes `--not-strict` in its
+own `check.sh` and says why in its docs (nuntius, a fork whose upstream
+merges a strict rule would block).
+
+## Against GitHub's ruleset
+
+The file is only what gets imported. Agents in a cloud session can read
+(not change) what GitHub holds:
+
+```sh
+gh api repos/nexumia-de/<repository>/rulesets
+```
+
+```sh
+gh api repos/nexumia-de/<repository>/rulesets/<id> > ruleset-live.json
+```
+
+```sh
+../phosh-toolkit/scripts/check-ruleset.py --live ruleset-live.json
+```
+
+`--live` also reports a required check that no job produces and every
+difference to the file. Where the first command prints `[]`, there is no
+ruleset; save that output and the script says so. Bypass actors are only
+returned to admins.
+
+Read on 2027-01-01: phosh-toolkit's ruleset on GitHub still requires the
+old job names and neither `lib` nor `flatpak / Flatpak OK`; phosh-apps'
+is not strict although the file is; nuntius has none (`phosh` is
+unprotected); domus matches.
 
 # Bypass
 
@@ -80,8 +109,8 @@ they are, and the check only reports the bypass.
 
 # Applying it
 
-Agents in the cloud environment have no GitHub API access to repository
-settings, so the owner imports the file once per repository:
+Agents in the cloud environment can read the rulesets but not change
+them, so the owner imports the file once per repository:
 
 1. Settings → Rules → Rulesets → **New ruleset → Import a ruleset**,
    choose `.github/rulesets/main.json` (download it from the repository

@@ -26,7 +26,7 @@ def check(tmp_path):
         (workflows / name).write_text(WORKFLOW.format(job=job, name=name, sha="a" * 40))
     (tmp_path / ".github/rulesets").mkdir()
 
-    def check(*contexts, edit=lambda ruleset: None):
+    def check(*contexts, edit=lambda ruleset: None, args=()):
         ruleset = json.loads(TEMPLATE)
         ruleset["rules"][-1]["parameters"]["required_status_checks"] = [
             {"context": c, "integration_id": 15368} for c in contexts
@@ -34,7 +34,7 @@ def check(tmp_path):
         edit(ruleset)
         (tmp_path / ".github/rulesets/main.json").write_text(json.dumps(ruleset))
         return subprocess.run(
-            ["/usr/bin/env", "python3", str(ROOT / "scripts/check-ruleset.py"), str(tmp_path)],
+            [str(ROOT / "scripts/check-ruleset.py"), *args, str(tmp_path)],
             capture_output=True,
             text=True,
         )
@@ -86,5 +86,96 @@ def test_missing_file_fails(tmp_path):
     assert "is missing" in result.stdout
 
 
-def test_the_toolkits_own_ruleset_passes():
-    assert subprocess.run([str(ROOT / "scripts/check-ruleset.py"), str(ROOT)]).returncode == 0
+def not_strict(ruleset):
+    ruleset["rules"][-1]["parameters"]["strict_required_status_checks_policy"] = False
+
+
+def test_not_strict_can_be_declared(check):
+    assert check(*GOOD, edit=not_strict).returncode == 1
+    assert check(*GOOD, edit=not_strict, args=["--not-strict"]).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        "on:\n  pull_request:\n    paths: [linux/**]\n",
+        "on:\n  pull_request:\n    branches: [main]\n\n    paths-ignore:\n      - docs/**\n",
+        "# pull_request builds are elsewhere\non:\n  push:\n    tags: ['v*']  # no pull_request\n",
+    ],
+)
+def test_workflows_not_on_every_pull_request_are_not_demanded(check, tmp_path, trigger):
+    path = tmp_path / ".github/workflows/flatpak.yml"
+    path.write_text(trigger + "jobs:" + path.read_text().split("\njobs:")[1])
+    result = check("test", "release / Changelog")
+    assert result.returncode == 0, result.stdout
+
+
+def test_a_path_filter_on_push_still_demands_the_check(check, tmp_path):
+    path = tmp_path / ".github/workflows/flatpak.yml"
+    path.write_text(path.read_text().replace("on:\n", "on:\n  push:\n    paths: [a]\n"))
+    assert '"flatpak / Flatpak OK" is not required' in check("release / Changelog").stdout
+
+
+def test_a_conditional_call_is_not_demanded(check, tmp_path):
+    path = tmp_path / ".github/workflows/flatpak.yml"
+    path.write_text(path.read_text().replace("    uses:", "    if: false\n    uses:"))
+    assert check("release / Changelog").returncode == 0
+
+
+@pytest.fixture
+def live(check, tmp_path):
+    """check() with the file holding GOOD and GitHub holding what is given."""
+    (tmp_path / ".github/workflows/tests.yml").write_text(
+        "on: [pull_request]\njobs:\n  test:\n    runs-on: x\n"
+    )
+
+    def live(content):
+        (tmp_path / "live.json").write_text(json.dumps(content))
+        return check(*GOOD, args=["--live", str(tmp_path / "live.json")])
+
+    return live
+
+
+def github(*contexts):
+    ruleset = json.loads(TEMPLATE)
+    ruleset["rules"][-1]["parameters"]["required_status_checks"] = [
+        {"context": c, "integration_id": 15368} for c in contexts
+    ]
+    return {"id": 1, "current_user_can_bypass": "never", **ruleset}
+
+
+def test_live_ruleset_equal_to_the_file_passes(live):
+    result = live(github(*GOOD))
+    assert result.returncode == 0, result.stdout
+
+
+def test_live_ruleset_with_old_names_differs(live):
+    out = live(github("test", "flatpak / Build (x86_64)", "release / Changelog")).stdout
+    assert '"flatpak / Flatpak OK" of the file is not required' in out
+    assert '"flatpak / Build (x86_64)" is required but not in the file' in out
+    assert "no job" not in out
+
+
+@pytest.mark.parametrize("context", ["tests", "flatpak / Flatpack OK", "publish / Changelog"])
+def test_live_check_no_job_reports(live, context):
+    result = live(github(*GOOD, context))
+    assert result.returncode == 1
+    assert f'"{context}" is required, but no job' in result.stdout
+
+
+def test_no_live_ruleset_and_a_list_are_reported(live):
+    assert "not protected" in live([]).stdout
+    assert "not one ruleset" in live([{"id": 1}]).stdout
+
+
+def test_the_toolkits_own_ruleset_fits_its_workflows():
+    """Its file, read as GitHub's answer: every check is reported by a job."""
+    path = ROOT / ".github/rulesets/main.json"
+    result = subprocess.run(
+        [str(ROOT / "scripts/check-ruleset.py"), "--live", str(path), str(ROOT)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout
+    assert {c["context"] for c in json.loads(TEMPLATE)["rules"][-1]["parameters"][
+        "required_status_checks"]} == {"validate", "lib", "flatpak / Flatpak OK"}
