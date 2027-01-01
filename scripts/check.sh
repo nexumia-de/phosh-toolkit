@@ -12,6 +12,9 @@
 # Arguments after the job go to pytest, e.g.
 #   scripts/check.sh lib -k keyring
 #
+# A skipped test fails the run, except for the reasons listed in
+# tests/skip_guard.py.
+#
 # Installs missing apt packages. Only in CI: the external data checker's
 # image, the demo screenshots and the Flatpak build
 # (docs/check-command.md).
@@ -28,7 +31,7 @@ validate() {
     git python3-pytest
   # Metadata, shellcheck and reuse lint: .pre-commit-config.yaml.
   pre-commit run --all-files --show-diff-on-failure
-  "$python" -m pytest -v tests --ignore=tests/lib "$@"
+  PYTHONPATH=$PWD/tests "$python" -m pytest -p skip_guard -v tests --ignore=tests/lib "$@"
   "$python" scripts/release.py --root examples check
 }
 
@@ -41,7 +44,8 @@ lib() {
     gstreamer1.0-plugins-good gir1.2-webkit-6.0 bubblewrap \
     gir1.2-xdp-1.0 gir1.2-xdpgtk4-1.0 openssl xvfb xauth dbus \
     gnome-keyring gir1.2-gcr-4 fonts-inter
-  scripts/test-session.sh "$python" -m pytest -v tests/lib "$@"
+  PYTHONPATH=$PWD/tests scripts/test-session.sh \
+    "$python" -m pytest -p skip_guard -v tests/lib "$@"
 }
 
 case ${1:-} in

@@ -52,6 +52,25 @@ def wait_for(predicate, timeout=20):
         time.sleep(0.01)
 
 
+def settle(downloader):
+    """Returns once every worker looked for work again and found none.
+    Proves that nothing was started, which a fixed wait does not."""
+    idle, take = set(), downloader._take
+
+    def watched():
+        job = take()
+        if job is None:
+            idle.add(threading.get_ident())
+        return job
+    downloader._take = watched
+    try:
+        with downloader._wake:
+            downloader._wake.notify_all()
+        wait_for(lambda: len(idle) == downloader.workers)
+    finally:
+        del downloader._take
+
+
 def make(files, tmp_path, events=None, token=None, **kwargs):
     """A Downloader whose requests go through the app's client; the job
     id is the server path. Nothing waits long between attempts."""
@@ -142,7 +161,7 @@ def test_a_job_that_is_gone_before_its_notify_is_not_told_as_none(
 def test_nothing_runs_until_it_is_allowed(downloader, events, files):
     downloader.add(Job("a", "a"))
     downloader.start()
-    time.sleep(0.3)
+    settle(downloader)
     assert files.requests == [] and downloader.get("a").state == QUEUED
     downloader.set_allowed(True)
     wait_for(lambda: events.done("a"))
@@ -161,7 +180,7 @@ def test_losing_the_network_condition_stops_and_later_continues(
     assert job.attempts == 0     # not the download's fault
     have = part_path(downloader.root / "a").stat().st_size
     assert 0 < have < len(DATA)
-    time.sleep(0.2)
+    settle(downloader)
     assert len(files.requests) == 1
     files.rate = 0
     downloader.set_allowed(True)
@@ -297,7 +316,7 @@ def test_pause_keeps_the_part_and_resume_continues(downloader, events,
     assert downloader.pause("a")
     wait_for(lambda: len(events.of("a", PAUSED)) >= 2)   # worker let go
     have = part_path(downloader.root / "a").stat().st_size
-    time.sleep(0.2)
+    settle(downloader)
     assert downloader.get("a").state == PAUSED and len(files.requests) == 1
     files.rate = 0
     downloader.resume("a")
@@ -406,7 +425,7 @@ def test_signed_out_blocks_the_queue_until_resume(files, tmp_path, events):
         wait_for(lambda: downloader.blocked is not None)
         assert isinstance(downloader.blocked, HttpError)
         assert downloader.blocked.kind == AUTH
-        time.sleep(0.3)
+        settle(downloader)
         # One request told it; the others are not sent to be refused.
         assert len(files.requests) == 1
         assert [(j.state, j.attempts) for j in downloader.jobs()] == \
@@ -460,7 +479,7 @@ def test_a_server_error_is_tried_again_a_missing_file_is_not(
     wait_for(lambda: events.of("missing", FAILED))
     failed = downloader.get("missing")
     assert failed.error == SERVER and "404" in failed.message
-    time.sleep(0.3)
+    settle(downloader)
     asked = [path for _method, path, _headers in files.requests]
     # The two 5xx went to whichever job asked first; each was followed
     # by another attempt, the 404 by none.
