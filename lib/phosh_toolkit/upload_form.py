@@ -78,7 +78,9 @@ class UploadForm:
         return self.user.get_text().strip(), self.password.get_text()
 
     def _fill(self, login, _error):
-        """What _read() found, unless the person typed a login meanwhile."""
+        """What _read() found, beside what the person typed meanwhile: the
+        user name completes a new password, but the password goes only
+        with its own user name."""
         if self._filled:
             return
         self._filled = True
@@ -86,12 +88,14 @@ class UploadForm:
         user, password = login or ("", "")
         if self._saved[0]:
             self._saved = (self._saved[0], user, password)
-        if self._login() != ("", ""):
+        typed_user, typed_password = self._login()
+        if typed_user not in ("", user):
             return
         self._filling = True
         try:
             self.user.set_text(user)
-            self.password.set_text(password)
+            if not typed_password:
+                self.password.set_text(password)
         finally:
             self._filling = False
 

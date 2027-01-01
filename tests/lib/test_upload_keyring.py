@@ -84,14 +84,21 @@ def test_filling_is_never_seen_as_an_unsaved_change(keyring):
     assert form.message.text == "Wrong"     # filling is no edit
 
 
-def test_late_answer_keeps_what_was_typed(keyring):
+@pytest.mark.parametrize("typed, filled", [
+    (("bob", ""), ("bob", "")),         # anna's password is not bob's
+    (("", "new"), ("anna", "new")),     # or saving would forget the name
+    (("anna", ""), ("anna", "secret")),
+    (("bob", "new"), ("bob", "new")),
+])
+def test_late_answer_keeps_what_was_typed(keyring, typed, filled):
     keyring.answered.clear()
     form, _ = make(keyring)
-    form.user.set_text("bob")
+    form.user.set_text(typed[0])
+    form.password.set_text(typed[1])
     keyring.answered.set()
     run_until(lambda: form.reading.arrived)
-    assert login(form) == ("bob", "")
-    assert form.unsaved
+    assert login(form) == filled
+    assert form.unsaved == (filled != ("anna", "secret"))
 
 
 def test_check_waits_for_the_keyring(keyring, dav):

@@ -164,8 +164,10 @@ prompt would freeze the window
 ([why](shared-connection.md#the-keyring-and-the-main-thread), #286):
 
 - The form shows at once and fills in the login when the keyring has
-  answered; a login typed meanwhile stays. `form.reading.then(callback)`
-  waits for it, and `check()` does so by itself.
+  answered; what was typed meanwhile stays. A new password alone gets the
+  saved user name, another user name does not get the saved password.
+  `form.reading.then(callback)` waits for it, and `check()` does so by
+  itself.
 - `form.unsaved` says whether the fields differ from what is kept. An app
   that asks about unsaved changes uses it instead of comparing the fields
   with their values right after making the form: those have no login yet,
