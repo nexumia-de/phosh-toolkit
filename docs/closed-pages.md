@@ -134,7 +134,9 @@ object of the app and would hold up the way back to the page below.
   ([why](#findings)): connect `apply` and `unapply` with
   `widgets.weakly()`. `add_setter()` is safe for the widget it sets; only
   a widget given as the *value* (a header's `title-widget`), or the one it
-  replaces, must not have strong handlers that lead back to the page.
+  replaces, must not have strong handlers that lead back to the page. The
+  same goes for the window's own breakpoints when `free_window()` is to
+  free it.
 - **Objects that outlive the page** (settings, the player) must not keep
   its handlers: disconnect them when it is closed.
 - **A test** as in Nauta's `tests/test_closed_pages_ui.py`: open and close
@@ -214,9 +216,10 @@ stayed, too. With `Closer`, and `weakly()` in the preferences' tracking
 page and certificate group (what held them) and in the widgets of the
 history page, all are freed (nexumia-de/vestigia#96).
 
-Not measured: pages not named here (Pensum's journey pages and others),
-the phone, the GTK of the GNOME runtime. In the table, Taberna's page was
-opened in a bare window, because its main page needs libadwaita 1.6.
+Not measured: pages not named here, the phone, and in the GTK of the GNOME
+runtime any page but those with an `Adw.BreakpointBin` above. In the first
+table, Taberna's page was opened in a bare window, because its main page
+needs libadwaita 1.6.
 
 Closed windows, same day and versions, one window each, closed 0.5 s
 after it was shown, then `free_window()` called from the
@@ -283,7 +286,8 @@ probe:[^reperio-113]
   setter holds its widget weakly (`g_object_weak_ref`), but the value it
   sets and the value it found strongly, so a widget among those with a
   strong handler to the widgets around it keeps them all. The last
-  happens with 1.5.0 as well, in some states only.
+  happens with 1.5.0 as well, in some states only. The breakpoints of an
+  `Adw.Window` gave the same results once it was destroyed.
 - A popover menu whose row goes first crashes GTK: Nauta opens menus
   through its `actions.popup()`.[^nauta-180]
 
