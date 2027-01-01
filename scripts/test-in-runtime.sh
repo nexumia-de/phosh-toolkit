@@ -156,4 +156,5 @@ stoppable "$scripts/test-session.sh" flatpak run \
   --env=PYTHONPATH="$python_path" --env=PYTHONDONTWRITEBYTECODE=1 \
   --env=PHOSH_TOOLKIT_TEST_KEYRING=memory --env=GDK_BACKEND=x11 \
   --env=GTK_IM_MODULE=gtk-im-context-simple "${options[@]}" \
-  "$app_id" -m pytest -p no:cacheprovider -p phosh_toolkit_used "$@"
+  "$app_id" -m pytest -p no:cacheprovider -p keep_icons \
+  -p phosh_toolkit_used "$@"
