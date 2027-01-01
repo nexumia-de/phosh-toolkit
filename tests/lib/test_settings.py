@@ -114,15 +114,27 @@ def test_a_save_after_a_read_error_keeps_the_unread_file(tmp_path,
     assert (tmp_path / "account.unread").read_text() == good
 
 
-def test_a_read_that_works_again_sets_nothing_aside(tmp_path, monkeypatch):
-    store = JsonStore(tmp_path / "account.json", Account)
+@pytest.mark.parametrize("other", [False, True])
+def test_a_later_load_does_not_forget_the_unread_file(tmp_path, monkeypatch,
+                                                      other):
+    """One part of the app holds the defaults of the failed read; another
+    one loads the file, with the same store or its own, and can. Saving
+    the defaults must still not write over the good file."""
+    path = tmp_path / "account.json"
+    store = JsonStore(path, Account)
     store.save(Account("robin"))
-    readable = unreadable(monkeypatch, store.path)
-    store.load()
+    good = path.read_text()
+    readable = unreadable(monkeypatch, path)
+    defaults = store.load()
     readable()
-    account = store.load()
-    store.save(account)
-    assert [p.name for p in tmp_path.iterdir()] == ["account.json"]
+    second = JsonStore(path, Account) if other else store
+    assert second.load() == Account("robin")
+    second.save(defaults)
+    assert (tmp_path / "account.unread").read_text() == good
+    # Once: the next save, of either, keeps what was set aside.
+    store.save(Account("alex"))
+    assert (tmp_path / "account.unread").read_text() == good
+    assert store.load() == Account("alex")
 
 
 def test_a_save_that_fails_leaves_the_unread_file(tmp_path, monkeypatch):

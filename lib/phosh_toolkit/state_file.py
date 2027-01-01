@@ -9,13 +9,18 @@ from pathlib import Path
 
 log = logging.getLogger("phosh_toolkit.state_file")
 
+# Files of this process that are there but could not be read. Not per
+# StateFile, and a later load() that works does not take a file out: what
+# the app goes on with, and saves, may still be the defaults it got first.
+_unread = set()
+
 
 class StateFile:
     """Not thread-safe. Files are readable by the user only (mode 600)."""
 
     def __init__(self, path):
         self.path = Path(path)
-        self._unread = False    # the file is there, load() could not read it
+        self._key = os.path.abspath(path)   # in _unread
 
     def load(self, parse):
         """parse(data) of the file's JSON; None when there is none to
@@ -23,14 +28,14 @@ class StateFile:
 
         A broken file is renamed to .bad, for a bug report. One that
         could not be read (a bad block, no permission) may be fine: it
-        stays, and the first save() sets it aside as .unread."""
-        self._unread = False
+        stays, and the next save() in this process, of any StateFile with
+        this path, sets it aside as .unread."""
         try:
             return parse(json.loads(self.path.read_text(encoding="utf-8")))
         except FileNotFoundError:
             return None
         except OSError as e:
-            self._unread = True
+            _unread.add(self._key)
             log.warning("%s not read: %s", self.path.name, e.strerror)
         except ValueError:
             log.warning("%s is broken", self.path.name)
@@ -55,7 +60,7 @@ class StateFile:
             f.write(text)
             f.flush()
             os.fsync(fd)
-        if self._unread:
+        if self._key in _unread:
             self._set_aside()
         tmp.replace(self.path)
 
@@ -66,4 +71,4 @@ class StateFile:
             log.warning("%s kept as %s", self.path.name, kept.name)
         except FileNotFoundError:
             pass
-        self._unread = False
+        _unread.discard(self._key)

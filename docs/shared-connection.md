@@ -173,7 +173,10 @@ broken file: the good account file was renamed and the user signed out.
   have no place to show one. The next start reads the file again. Apps
   save that object sooner or later, so the first `save()` after such a
   `load()` renames the unread file to `<name>.unread`, where it can be
-  recovered by hand; there is one, the latest.
+  recovered by hand; there is one, the latest. This holds for the whole
+  process and every store with that path, also when a `load()` in between
+  worked: another part of the app may still hold the fresh object (Day
+  Planner's window and its reminder watch load the same store).
 - **Saved** to `<name>.tmp`, synced, then renamed: after a power cut there
   is the old file or the new one. The directory is not synced, so it may
   be the old one. Not tested: a real power cut.
