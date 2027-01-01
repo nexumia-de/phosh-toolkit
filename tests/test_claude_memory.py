@@ -101,11 +101,11 @@ def test_empty_home_is_refused(fake):
     assert "HOME is empty" in result.stderr
 
 
-@pytest.mark.parametrize("git", [True, False])
-@pytest.mark.parametrize("folder", ["", "linux", "apps/culina/packages/linux"])
+# Without Git only one folder level is searched.
+@pytest.mark.parametrize("folder, git", [
+    ("", True), ("linux", True), ("apps/culina/packages/linux", True),
+    ("", False), ("linux", False)])
 def test_rules_check_wants_the_gtk_rules_of_a_gtk_app(fake, tmp_path, folder, git):
-    if not git and folder.count("/"):
-        pytest.skip("without Git only one folder level is searched")
     toolkit, memory, run = fake
     app = tmp_path / "app"
     (app / folder).mkdir(parents=True, exist_ok=True)
