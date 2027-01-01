@@ -24,7 +24,7 @@ and the engine parts are here, once ([code reuse](decisions/code-reuse.md)).
 | Module | GTK | Job |
 |---|---|---|
 | `folders` | no (GLib) | `FolderList(paths, default, default_on)`: the default XDG folder (`"MUSIC"`, `"VIDEOS"`, …) first, switched off but not removed; added folders; `add()`, `remove()`/`restore()` for Undo, `active()`, `Folder.missing`; `is_missing()` |
-| `folder_picker` | yes | `choose_folders(parent, title, done, multiple=True)`: `Gtk.FileDialog`, in the Flatpak the file chooser portal |
+| `folder_picker` | yes | `choose_folders(parent, title, done, multiple=True)`: `Gtk.FileDialog`, in the Flatpak the file chooser portal. Closing it does nothing; any other error (the portal failed) is logged as a warning |
 | `folder_group` | yes | `FolderGroup(folders, title, description)`: an `Adw.PreferencesGroup` with a row per folder, **Add Folder…**, remove with an Undo toast, signal `changed` |
 | `folder_row` | yes | `FolderRow(title, path, placeholder="In the App")`: one folder (the download folder); signal `changed`, `path`; a reset button back to the placeholder with an Undo toast |
 

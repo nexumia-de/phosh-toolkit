@@ -130,7 +130,8 @@ class Watcher(GObject.Object):
         super().__init__()
         self._timeout = 0
         self._monitor = Gio.NetworkMonitor.get_default()
-        self._monitor.connect("network-changed", self._on_changed)
+        self._monitor_handler = self._monitor.connect(
+            "network-changed", self._on_changed)
         self._bus = None
         self._subscription = 0
         try:
@@ -142,6 +143,13 @@ class Watcher(GObject.Object):
             log.info("NetworkManager signals not available: %s", e.message)
 
     def close(self):
+        """Stop watching; "changed" is not emitted any more."""
+        if self._monitor_handler:
+            self._monitor.disconnect(self._monitor_handler)
+            self._monitor_handler = 0
+        if self._timeout:
+            GLib.source_remove(self._timeout)
+            self._timeout = 0
         if self._subscription and self._bus is not None:
             self._bus.signal_unsubscribe(self._subscription)
             self._subscription = 0
