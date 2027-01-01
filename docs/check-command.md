@@ -75,6 +75,8 @@ directly still only reports skips.
   demo screenshots (need a Chromium of Playwright).
 - The host stays what it is: other package versions than on the runner
   can still make a difference.
+- Ubuntu's GTK, libadwaita and Python, not those the app ships with:
+  [tests in the shipped runtime](runtime-tests.md).
 
 # An app adopts it
 

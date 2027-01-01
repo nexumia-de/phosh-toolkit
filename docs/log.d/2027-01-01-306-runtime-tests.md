@@ -1,0 +1,1 @@
+* **Creation**: [Tests in the shipped runtime](../runtime-tests.md), #306: `scripts/test-in-runtime.sh` runs an app's pytest suite inside its installed Flatpak; the reusable Flatpak workflow does so on both architectures with the input `runtime-tests` (`off` by default, `report`, `require`). The self-test requires it for Pulsus.

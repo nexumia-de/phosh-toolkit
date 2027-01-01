@@ -111,7 +111,9 @@ attaches it to the pre-release `nightly`; see
 (default `v`; the release tag prefix of one app in a repository with
 several) and
 `publish-repo` (repository to notify afterwards; needs the secret
-`PUBLISH_TOKEN`). Details in the [Flatpak workflow](flatpak-workflow.md);
+`PUBLISH_TOKEN`) and `runtime-tests` (`report` or `require` also runs the
+app's pytest suite inside the built Flatpak, default `off`; see
+[tests in the shipped runtime](runtime-tests.md)). Details in the [Flatpak workflow](flatpak-workflow.md);
 publishing to the phone through GNOME Software is described in
 [shared app repository](app-repository.md).
 
