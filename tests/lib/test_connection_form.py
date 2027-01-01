@@ -342,6 +342,7 @@ def test_proxy_basic_fields(tmp_path, monkeypatch, trust):
             window, account, CertificateFile(tmp_path / "cert", keyring), probe,
             "Test/1.0", server_description="Where", home_description="Home",
             proxy_basic=True)
+        run_until(lambda: again.reading.arrived)
         assert again.proxy_user.get_text() == "phone" and again.proxy.get_expanded()
         again.proxy_user.set_text("")
         again.apply(account)

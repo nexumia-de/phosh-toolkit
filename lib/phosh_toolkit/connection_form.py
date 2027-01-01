@@ -3,8 +3,9 @@ network (phosh-toolkit docs/shared-connection.md). The same groups serve
 the first-run setup page and the "Connection" page of the preferences."""
 from gi.repository import Adw, Gtk
 
-from phosh_toolkit import connection_check, network, proxy_login, route
-from phosh_toolkit.certificate_rows import CertificateRows
+from phosh_toolkit import (connection_check, network, proxy_login, route,
+                           tasks)
+from phosh_toolkit.certificate_rows import CertificateRows, keep
 # describe_error is imported from here by apps.
 from phosh_toolkit.connection_check import describe_error  # noqa: F401
 from phosh_toolkit.form_message import FormMessage
@@ -20,6 +21,11 @@ class ConnectionForm:
     Whoever makes the form keeps it (`self.form = …` on the page): its
     rows do not, so that it goes with the page. A running check() keeps
     it until the answer.
+
+    What is in the keyring (certificate password, proxy cookies, proxy
+    login) is read in a worker, since its unlock prompt blocks: the form
+    shows at once and fills itself when `reading` (a tasks.Answer) has
+    arrived. check() and apply(account, done) wait for that.
 
     - `account` has `remote_url`, `local_url`, `home_networks` (list) and
       `certificate` (bool: a certificate is saved).
@@ -61,7 +67,7 @@ class ConnectionForm:
         # Proxy login (proxy_login.py): the stored cookies, plus new ones
         # from a login in this form, saved by apply().
         self.cookies = proxy_login.CookieJar(certificates.keyring)
-        self.proxy_cookies = self.cookies.load()
+        self.proxy_cookies = {}
         # Tests: (Gio.TlsCertificate, host) pairs the login view trusts.
         self.trusted = ()
 
@@ -80,17 +86,14 @@ class ConnectionForm:
         self.credentials = proxy_login.ProxyCredentials(certificates.keyring)
         self.proxy = None
         if proxy_basic:
-            user, password = self.credentials.get(account.remote_url)
             self.proxy = Adw.ExpanderRow(
                 title="Proxy Login",
                 subtitle="Only if the proxy in front of the server asks for "
                          "a user name and password")
-            self.proxy_user = Adw.EntryRow(title="Proxy User Name", text=user)
-            self.proxy_password = Adw.PasswordEntryRow(title="Proxy Password",
-                                                       text=password)
+            self.proxy_user = Adw.EntryRow(title="Proxy User Name")
+            self.proxy_password = Adw.PasswordEntryRow(title="Proxy Password")
             self.proxy.add_row(self.proxy_user)
             self.proxy.add_row(self.proxy_password)
-            self.proxy.set_expanded(bool(user))
             self.server.add(self.proxy)
         # Hosts besides the server's that get the certificate in the
         # proxy's login page (proxy_login.certificate_hosts).
@@ -123,10 +126,40 @@ class ConnectionForm:
         if self.proxy is not None:
             self.proxy_user.connect("changed", weakly(self._on_edited))
             self.proxy_password.connect("changed", weakly(self._on_edited))
+        self._filled = False
+        self.reading = tasks.Answer(
+            _read, weakly(self._fill), self.cookies, self.credentials,
+            account.remote_url, after=self.certificate_rows.reading)
 
     @property
     def groups(self):
         return [self.server, self.home]
+
+    def _fill(self, result, _error):
+        """What _read() found, beside what the person did meanwhile."""
+        if self._filled:
+            return
+        self._filled = True
+        cookies, (user, password) = result or ({}, ("", ""))
+        self.proxy_cookies = {**cookies, **self.proxy_cookies}
+        if user and self.proxy is not None \
+                and self.proxy_credentials() == ("", ""):
+            self._rewrite(self.proxy_user, user)
+            self._rewrite(self.proxy_password, password)
+            self.proxy.set_expanded(True)
+
+    @property
+    def unread(self):
+        """Whether check() has to read() first: the keyring has not
+        answered, or the saved certificate could not be read."""
+        return not self.reading.arrived or self.certificate_rows.unread
+
+    def read(self):
+        """The tasks.Answer after which everything from the keyring is
+        here: the first reading, or else another one of the certificate."""
+        if not self.reading.arrived:
+            return self.reading
+        return self.certificate_rows.read()
 
     def clear_messages(self):
         self.server_message.clear()
@@ -260,26 +293,53 @@ class ConnectionForm:
         """The other certificate hosts typed into the form."""
         return proxy_login.parse_hosts(self.hosts_entry.get_text())
 
-    def apply(self, account):
-        """Write the form into `account` and keep the certificate."""
+    def apply(self, account, done=None):
+        """Write the form into `account` and keep the certificate and the
+        proxy's login. Raises route.AddressError.
+
+        With `done` the keyring is written in a worker, then done(error) is
+        called on the main loop, error None when everything is kept. Save
+        the account and read the certificate and the proxy's login there,
+        not before. Without `done` all is kept on return, after blocking
+        on the keyring, for callers that read it right away."""
         account.remote_url, account.local_url = self.addresses()
         account.home_networks = list(self.networks)
         account.certificate_hosts = self.certificate_hosts()
         self._rewrite(self.hosts_entry, ", ".join(account.certificate_hosts))
+        if done is not None:
+            self.reading.then(lambda: self._keep(account, done))
+            return
+        if not self._filled:
+            self._fill(_read(self.cookies, self.credentials,
+                             self._remote_at_start), None)
+        self._keep(account, None)
+
+    def _keep(self, account, done):
+        """The keyring's part of apply(), once the form knows what is in
+        it: what it has not read would be forgotten."""
         # The proxy's sessions and credentials go with their address.
         used = {origin(url) for url in (account.remote_url, account.local_url)
                 if url}
         self.proxy_cookies = {key: value for key, value
                               in self.proxy_cookies.items() if key in used}
-        self.cookies.save(self.proxy_cookies)
+        logins = []
         if self.proxy is not None:
             old = self._remote_at_start
             if old and origin(old) not in used:
-                self.credentials.set(old, "", "")
+                logins.append((old, "", ""))
             if account.remote_url:
-                self.credentials.set(account.remote_url, *self.proxy_credentials())
+                logins.append((account.remote_url, *self.proxy_credentials()))
             self._remote_at_start = account.remote_url
-        self.certificate_rows.apply(account)
+        write_certificate, has = self.certificate_rows.writing()
+        cookies, jar, credentials = \
+            dict(self.proxy_cookies), self.cookies, self.credentials
+
+        def work():
+            jar.save(cookies)
+            for login in logins:
+                credentials.set(*login)
+            write_certificate()
+        keep(work, account, has, done)
 
     # --- check (connection_check.py) --------------------------------------
 
@@ -287,7 +347,8 @@ class ConnectionForm:
         """Validate, load the certificate and ask the server(s).
         done(answers, http) on success (see router.probe_addresses), or
         done(None, None) after an error shown in the form. Returns False
-        when nothing was sent."""
+        when nothing was sent and done() is not called. Before the keyring
+        has answered it waits for it, and returns True."""
         return connection_check.check(self, done)
 
     def new_client(self):
@@ -322,3 +383,9 @@ class ConnectionForm:
     def answer(self, answers):
         """The server info of the address that answered."""
         return next(a for a in answers.values() if not isinstance(a, HttpError))
+
+
+def _read(cookies, credentials, remote_url):
+    """In a worker: the proxy's cookies, and its (user, password) at
+    `remote_url`."""
+    return cookies.load(), credentials.get(remote_url)
