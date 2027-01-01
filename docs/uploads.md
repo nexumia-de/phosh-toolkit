@@ -161,6 +161,27 @@ keyring secret of kind `upload_channel.KIND` (`upload-login`; add it to
 the app's keyring labels). The test does not write: a read-only folder
 shows up with the first upload (`403`, failed at once).
 
+The login is read and written in a worker, because the keyring's unlock
+prompt would freeze the window
+([why](shared-connection.md#the-keyring-and-the-main-thread), #286):
+
+- The form shows at once and fills in the login when the keyring has
+  answered; what was typed meanwhile stays. A new password alone gets the
+  saved user name, another user name does not get the saved password.
+  `form.reading.then(callback)` waits for it, and `check()` does so by
+  itself.
+- `form.unsaved` says whether the fields differ from what is kept. An app
+  that asks about unsaved changes uses it instead of comparing the fields
+  with their values right after making the form: those have no login yet,
+  so the late one would count as a change.
+- `apply(account, done)` writes in a worker and calls `done(error)` on the
+  main loop; several are written in their order. Save the account and
+  read the login (`Credentials.get()`, itself a keyring call) from there
+  on. `apply(account)` without `done` **still blocks**.
+- A login that could not be read (prompt dismissed) is not forgotten by
+  saving with empty login fields; typing one replaces it, and turning
+  uploads off removes it.
+
 # Server setup (for the owner)
 
 The folder must be reachable at an address behind the same reverse

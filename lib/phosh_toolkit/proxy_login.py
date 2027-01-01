@@ -14,6 +14,7 @@ password per origin in the keyring for http.Client.proxy_auth."""
 import json
 import logging
 import re
+import threading
 from urllib.parse import urlsplit
 
 import gi
@@ -43,12 +44,23 @@ class CookieJar:
 
     def __init__(self, keyring):
         self.keyring = keyring
+        # Two add() at once would each lose the other's cookies.
+        self._lock = threading.Lock()
 
     def load(self):
         return {k: v for k, v in _saved(self.keyring, COOKIES).items()
                 if isinstance(v, str)}
 
     def save(self, cookies):
+        with self._lock:
+            self._save(cookies)
+
+    def add(self, key, cookies):
+        """Keep `cookies` for the origin `key` beside those of the others."""
+        with self._lock:
+            self._save({**self.load(), key: cookies})
+
+    def _save(self, cookies):
         if cookies:
             self.keyring.store(COOKIES, json.dumps(cookies))
         else:
@@ -257,11 +269,11 @@ def make_page(server_url, login_url, http, probe, done, trusted=(),
 def sign_in(nav, router, http, jar, probe, url="", trusted=(), done=None,
             on_basic=None, certificate_hosts_extra=()):
     """Push the login page onto `nav` (an Adw.NavigationView) for the
-    router's current or first address; on success store the cookies in
-    `jar`, resolve the route again and call done(). `probe(http, url,
-    timeout)` as in make_page(). Does nothing while the
-    page is already shown or WebKitGTK is missing (then the error stays
-    visible).
+    router's current or first address; on success use the cookies, resolve
+    the route again and call done(). They are stored in `jar` in a worker,
+    which may still wait for the keyring's prompt then. `probe(http, url,
+    timeout)` as in make_page(). Does nothing while the page is already
+    shown or WebKitGTK is missing (then the error stays visible).
 
     A proxy that asks for HTTP Basic auth (router.proxy_error.wants_basic)
     gets no web page: on_basic() is called instead, so the app can point
@@ -282,9 +294,7 @@ def sign_in(nav, router, http, jar, probe, url="", trusted=(), done=None,
         return None
 
     def finished(cookies):
-        stored = jar.load()
-        stored[origin(server)] = cookies
-        jar.save(stored)
+        tasks.run(jar.add, None, origin(server), cookies)
         http.cookies = dict(http.cookies, **{origin(server): cookies})
         nav.pop()
         router.resolve()
