@@ -45,7 +45,7 @@ app repo (tag v*, push to main)            nexumia-de/phosh-apps
    old app does not stay in the shared repository. With `publish-repo` and a `PUBLISH_TOKEN`
    secret it then sends `repository_dispatch` `app-updated`.
 2. **phosh-apps**: `scripts/build-site.sh` downloads, for every
-   repository in `apps.txt`, the bundles of its newest non-pre-release
+   line `owner/repo <app id>` in `apps.txt`, the bundles of its newest non-pre-release
    release (stable; missing one fails the run) and of the pre-release
    `nightly` if it exists, creates a fresh ostree repository,
    `flatpak build-import-bundle --gpg-sign` for each bundle (the source
@@ -79,16 +79,20 @@ releases.
 
 | What | Apps write | phosh-apps reads |
 |---|---|---|
-| Stable release | a GitHub release for the tag `<tag-prefix><version>` (default prefix `v`), not a draft, not a pre-release | GitHub's "latest release" of the repository; for a line `owner/repo <prefix>v*` the newest release by publication date whose tag matches and that is neither draft nor pre-release |
+| Stable release | a GitHub release for the tag `<tag-prefix><version>` (default prefix `v`), not a draft, not a pre-release | GitHub's "latest release" of the repository; for a line `owner/repo <app id> <prefix>v*` the newest release by publication date whose tag matches and that is neither draft nor pre-release |
 | Release candidate | a version with a suffix (`v1.0.0-rc.1`) is a pre-release | never published |
 | Nightly | the pre-release `nightly`, or `<prefix>nightly` with a tag prefix `<prefix>v` (`emptio-v`: `emptio-nightly`); its assets are replaced by every push to the default branch, stale ones deleted | the release with that tag, if there is one; missing is not an error |
 | Bundles | assets whose name ends in `.flatpak`: the app and its sources for x86_64 and aarch64; the nightly app has the id `<app id>.Devel` | every `*.flatpak` asset of the release; other assets (screenshots, the Flathub manifest) are ignored |
 | Complete | the job *Release bundles* attaches the bundles of both architectures when it creates the release | the run fails if a stable release has no stable app (not `.Devel`, not only sources) for x86_64 and aarch64 |
+| App id | a stable release carries `<app id>` and `<app id>.Sources`, a nightly release `<app id>.Devel` and `<app id>.Devel.Sources`, nothing else | the run fails on a bundle with any other ref: the line in `apps.txt` names the one app its repository may publish, so nobody can ship an update of another repository's app; an app id that changes needs its line changed |
+| Nightly complete | the nightly release has both architectures, but its files are replaced one by one | a missing one is a warning, not a failure |
+| Digest | GitHub computes an asset's `digest` at the upload | a download that does not match it fails the run |
 | Branch | the workflow sets no branch, so the bundles have Flatpak's default `master` | `--default-branch=master`, `Branch=master` in the `.flatpakref` |
 | Notice | `repository_dispatch` with type `app-updated` and `client_payload.repository` (needs `PUBLISH_TOKEN`) | the event type starts a run; the payload is not read, every run rebuilds the whole repository from `apps.txt` |
 
-A line `owner/repo <tag>` in `apps.txt` is outside it: the bundles of
-that one release, for a repository that does not use the workflow.
+A line `owner/repo <app id> <tag>` in `apps.txt` is outside it: the
+bundles of that one release, for a repository that does not use the
+workflow. They too may carry only `<app id>` and `<app id>.Sources`.
 
 # Facts verified (2026-10-24, locally, flatpak 1.14 on Ubuntu 24.04)
 
@@ -128,7 +132,7 @@ that one release, for a repository that does not use the workflow.
    `build_label`; an app without meson reads `PROFILE`, `FLATPAK_ID` and
    `FLATPAK_BUILD_LABEL` instead ([apps without
    meson](flatpak-workflow.md#release-channels)).
-2. Push the first tag `v<version>`, then add `owner/repo` to `apps.txt`
+2. Push the first tag `v<version>`, then add `owner/repo <app id>` to `apps.txt`
    in phosh-apps (an app without a stable release fails the publish run).
 
 # On the phone

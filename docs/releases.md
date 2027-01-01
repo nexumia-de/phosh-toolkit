@@ -160,7 +160,7 @@ paths outside the `release.toml`'s directory need no fragment of that
 app; a change to code the app imports from elsewhere in the repository
 therefore asks for no fragment, and its author adds one by hand when
 users notice it. phosh-apps publishes each app from a line
-`owner/repo <tag-prefix>*` in `apps.txt`.
+`owner/repo <app id> <tag-prefix>*` in `apps.txt`.
 
 # Nightly app
 
