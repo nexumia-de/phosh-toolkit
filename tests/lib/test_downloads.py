@@ -6,6 +6,7 @@ import threading
 import time
 
 import pytest
+from gi.repository import Gio
 
 from download_server import DownloadServer
 from phosh_toolkit import download_fetch
@@ -15,6 +16,7 @@ from phosh_toolkit.download_queue import (DONE, FAILED, PAUSED, QUEUED,
                                           RUNNING, Queue)
 from phosh_toolkit.downloads import TARGET, Downloader, Job
 from phosh_toolkit.http import AUTH, NETWORK, SERVER, Client, HttpError
+from phosh_toolkit.http_headers import Headers
 
 DATA = bytes(range(256)) * 1024    # 256 KiB
 OTHER = DATA[::-1]
@@ -863,3 +865,13 @@ def test_a_restart_does_not_count_the_old_part(files, tmp_path, events,
         assert (downloader.root / "a").read_bytes() == DATA
     finally:
         downloader.stop()
+
+
+def test_the_pause_a_server_asks_for_is_kept(downloader):
+    downloader.open_request = lambda *_args, **_kwargs: (
+        429, Headers([("retry-after", "600")]), Gio.MemoryInputStream())
+    started = time.time()
+    downloader.add(Job("a", "a"))
+    run(downloader)
+    wait_for(lambda: downloader.get("a").attempts == 1)
+    assert 600 <= downloader.get("a").retry_at - started < 700

@@ -135,7 +135,7 @@ after many minutes costs seconds:
   `*.desktop`. Templates (`*.in`) are skipped; a repository without such
   files (Nuntius, a fork with `.in.in` templates) passes with a notice;
 - `scripts/check_pins.py` on the manifest: a warning, never a failure,
-  when the app names the toolkit at different commits
+  when the app names the toolkit at different refs
   ([pinning the toolkit](toolkit-usage.md#pinning-the-toolkit)). Added
   on 2027-01-01 and tested with `tests/test_check_pins.py`; the step
   itself was not run in GitHub Actions before its pull request.

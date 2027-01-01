@@ -194,7 +194,8 @@ class Uploader(Control):
             if kind == ERROR:
                 log.error("upload %s failed: %r", job.id, result)
             return [replace(self.queue.fail(job.id, kind, str(result),
-                                            retry))]
+                                            retry,
+                                            after=self._asked_pause(result)))]
 
 
 def _classify(error):

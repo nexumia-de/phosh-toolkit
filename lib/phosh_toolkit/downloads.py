@@ -289,7 +289,8 @@ class Downloader(Control):
             # A part that grew counts as progress, unless its body was
             # refused (`size`): that file will not get better.
             failed = self.queue.fail(job.id, kind, str(result), retry,
-                                     missing, grew and kind != SIZE)
+                                     missing, grew and kind != SIZE,
+                                     after=self._asked_pause(result))
             return [replace(failed)]
 
     def _remove_target(self, job):

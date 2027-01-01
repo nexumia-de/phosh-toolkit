@@ -1,5 +1,6 @@
 """What an app gets of an answer from http.Client: repeated headers, and
 the headers and body of an answer that becomes an HttpError."""
+import gzip
 import io
 import json
 import threading
@@ -10,7 +11,7 @@ import pytest
 from phosh_toolkit import download_fetch, webdav
 from phosh_toolkit.http import AUTH, CERTIFICATE_REQUIRED, SERVER, Client, \
     HttpError
-from phosh_toolkit.http_headers import Headers
+from phosh_toolkit.http_headers import Headers, retry_after
 
 COOKIES = ["session=1; Path=/", "proxy=2; Expires=Wed, 30 Dec 2026 10:00:00 GMT"]
 REASON = json.dumps({"detail": "no such option"}).encode()
@@ -21,6 +22,11 @@ ANSWERS = {
     "/reason": (422, [("Content-Type", "application/json")], REASON),
     "/signed-out": (401, [("WWW-Authenticate", 'Basic realm="x"')] +
                     [("Set-Cookie", value) for value in COOKIES], b"who?"),
+    "/big": (200, [("X-Big", "yes")], b"x" * 300_000),
+    "/big-error": (500, [], b"x" * 300_000),
+    "/big-signed-out": (401, [], b"x" * 300_000),
+    "/big-gzip": (200, [("Content-Encoding", "gzip")],
+                  gzip.compress(b"x" * 300_000)),
     "/certificate": (400, [("X-Proxy", "nginx")],
                      b"No required SSL certificate was sent"),
 }
@@ -30,6 +36,16 @@ class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
+        if self.path == "/endless":
+            self.send_response(200)
+            self.end_headers()      # no length: until the client has enough
+            try:
+                while True:
+                    self.wfile.write(b"x" * 65536)
+            except OSError:
+                self.server.hung_up.set()
+                self.close_connection = True
+            return
         status, headers, body = ANSWERS[self.path]
         self.send_response(status)
         for name, value in headers:
@@ -44,12 +60,20 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
 
+class Url(str):
+    def __new__(cls, text, server):
+        url = super().__new__(cls, text)
+        url.server = server
+        return url
+
+
 @pytest.fixture
 def url():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     server.daemon_threads = True
+    server.hung_up = threading.Event()
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_port}"
+    yield Url(f"http://127.0.0.1:{server.server_port}", server)
     server.shutdown()
     server.server_close()
 
@@ -130,3 +154,47 @@ def test_headers_ignore_case_and_keep_the_order():
     assert headers.get_one("vIa") == "c"
     assert headers == {"Via": "c", "via": "b"}
     assert headers.get_one("Age") == "" and headers.get_one("Age", None) is None
+
+
+@pytest.mark.parametrize("path", ["/big", "/big-gzip"])
+def test_an_answer_over_the_limit_is_refused(url, path):
+    client = Client("Test/1.0")
+    assert client.request("GET", url + path, max_body=300_000).body == \
+        b"x" * 300_000
+    with pytest.raises(HttpError) as e:
+        client.request("GET", url + path, max_body=299_999)
+    assert (e.value.kind, e.value.status, e.value.body) == (SERVER, 200, b"")
+    # The thread's session goes on working.
+    assert client.request("GET", url + "/cookies").body == b"ok"
+
+
+def test_an_endless_answer_ends_at_the_limit(url):
+    with pytest.raises(HttpError) as e:
+        Client("Test/1.0").request("GET", url + "/endless", max_body=10 ** 6)
+    assert "too large" in str(e.value)
+    assert url.server.hung_up.wait(5)
+
+
+def test_a_long_error_page_is_cut_and_stays_its_error(url):
+    for path, kind in (("/big-error", SERVER), ("/big-signed-out", AUTH)):
+        with pytest.raises(HttpError) as e:
+            Client("Test/1.0").request("GET", url + path, max_body=1000)
+        assert (e.value.kind, e.value.body) == (kind, b"x" * 1000)
+
+
+NOW = 1798797600.0      # Fri, 01 Jan 2027 10:00:00 GMT
+
+
+@pytest.mark.parametrize("value, pause", [
+    ("120", 120), (" 7 ", 7), ("0", 0), ("9" * 400, float("inf")),
+    ("Fri, 01 Jan 2027 10:02:00 GMT", 120),
+    ("Fri, 01 Jan 2027 10:02:00 -0000", 120),
+    ("Fri, 01 Jan 2027 09:00:00 GMT", 0),
+    ("", 0), ("-5", 0), ("1.5", 0), ("soon", 0), ("\u0663", 0),
+    ("Fri, 99 Jan 2027 10:00:00 GMT", 0)])
+def test_retry_after(value, pause):
+    assert retry_after(Headers([("retry-after", value)]), NOW) == pause
+
+
+def test_no_retry_after():
+    assert retry_after(Headers(), NOW) == 0
