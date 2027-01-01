@@ -22,8 +22,9 @@ an app?" the same way for every session and in CI.
 
 # Use
 
-Before the pull request of any change to `lib/phosh_toolkit/`,
-`scripts/` or `examples/check.sh`:
+Before the pull request of any change to `lib/phosh_toolkit/` or
+`scripts/` (not `examples/check.sh`: the apps run their own copies of
+it, so the check does not exercise the template):
 
 ```sh
 scripts/check-consumers.sh --base origin/main
@@ -47,10 +48,12 @@ One line per app:
 | Line | Meaning |
 |---|---|
 | `consumer owner/repo: passed` | the app's check and the name check pass with this checkout |
-| `consumer owner/repo: failed (LOG)` | the app's check or a name passes with the toolkit the app pins (and with the toolkit at `--base`) and fails with this checkout: the change breaks the app |
-| `consumer owner/repo: skipped: REASON` | no verdict: the clone failed, the app has no `scripts/check.sh`, it pins no toolkit, it fails with its pinned toolkit too, or it is broken at the base already |
+| `consumer owner/repo: failed (LOG)` | the app's check passes with the toolkit the app pins (and with the toolkit at `--base`) and fails with this checkout, or the app uses a name that only this checkout lacks: the change breaks the app |
+| `consumer owner/repo: skipped: REASON` | no verdict: the clone failed, the app has no `scripts/check.sh`, it pins no toolkit, its check fails with its pinned toolkit too, or fails at the base too |
 
-The exit status is 1 only when an app failed. A failed app means: fix
+The exit status is 1 when an app failed and 0 when none did; 2 is a
+wrong call and 3 means the script itself could not do its work (a
+snapshot or a copy failed), with no verdict for the apps left. A failed app means: fix
 the toolkit change, or, when the break is wanted, say so in the pull
 request and open the app's issue for the adoption
 ([shared code](shared-connection.md)). A skipped app is not proof of
@@ -92,14 +95,23 @@ with status 130 or 143, without a line for the app it was at.
    module the app imports exists, every name of a `from … import` and
    every attribute of a module imported whole is defined there. It finds
    a removed or renamed name in code no test reaches.
-6. An app that fails runs once more untouched, with the toolkit it
-   pins, and with `--base` a third time with the toolkit at that commit.
-   The app's check and the name check are judged separately: what
-   passes with the pin, passes at the base and fails here is a failure.
-   So a name this change removes fails an app even when its check
-   cannot run on this host (Taberna without Docker), and an app that is
-   red on its own, or broken since an earlier change, is skipped with
-   its log.
+6. An app that does not pass runs once more untouched, with the
+   toolkit it pins, and with `--base` its check runs a third time with
+   the toolkit at that commit. The two parts are judged separately:
+   - Names are lists: what is missing here, minus what is missing with
+     the pin, minus what is missing at the base. Anything left fails
+     the app, whatever its check did, so a name this change removes is
+     found even when the check cannot run on this host (Taberna without
+     Docker) and even when the base lacks other names already.
+   - The check is one yes or no per run. Only "passes with the pin,
+     passes at the base, fails here" is a failure. When it fails at the
+     base too, the line says `fails at the base … too: no verdict on
+     this change`: the change may have broken nothing or more of the
+     same app, and the script cannot tell. Compare the failing tests in
+     the log's three parts by hand then.
+7. The app's check and the clone run in a session of their own without
+   a terminal and with no input: a `sudo` that wants a password fails
+   at once instead of waiting. A clone is stopped after 5 minutes.
 
 # Limits
 
@@ -112,6 +124,9 @@ with status 130 or 143, without a line for the app it was at.
 - Without `--base`, "failed" compares only with the app's pin: a break
   that an earlier, merged change brought is reported for every later
   change until the app adopts a tag with it (Semita below).
+- With `--base`, an app whose check fails at the base already gives no
+  verdict on its check until it adopts a tag that fixes it: a change
+  that breaks more of it is not caught there (the names still are).
 - The names of the pinned toolkit are read from the folder the app's
   check fetched; when the check ends before it fetches one, a missing
   name cannot be compared and the app is skipped.
@@ -128,16 +143,21 @@ and for a manual run; not for pushes to `main`. Job `consumers-list`
 reads the table, `consumers (owner/repo)` runs one app each with
 `--base HEAD^1`, the base the pull request's merge commit was made
 with, and uploads its log. So a job is red only for what the pull
-request itself breaks; a skipped app is a warning on the run. The jobs
+request itself breaks; a skipped app is a warning on the run. In a
+manual run `HEAD^1` is only the commit before the branch's tip, so it
+judges that one commit. The jobs
 are for information: they have `continue-on-error`, so a red one does
 not fail the run, and no ruleset names them. A red job is still a
 finding to fix or to explain in the pull request.
 
-To make it required later: remove `continue-on-error`, add a job
-`Consumers OK` that `needs: consumers` and fails unless its result is
-`success` (as `Flatpak OK` does in `flatpak.yml`), add
-`Consumers OK` to `.github/rulesets/main.json` in the same pull request
-and tell the owner to re-import the ruleset
+To make it required later: remove `continue-on-error` and add a job
+`Consumers OK` with `if: always()` that `needs` both `consumers-list`
+and `consumers` and fails only when one of the two results is `failure`
+or `cancelled`. `skipped` must pass: the path filter skips `consumers`
+for a pull request that touches none of the paths, and a gate that
+wants `success` would block every such pull request. Add `Consumers OK`
+to `.github/rulesets/main.json` in the same pull request and tell the
+owner to re-import the ruleset
 ([branch protection](branch-protection.md)). Do that only after some
 weeks without a false failure: a required check that an app's own flaky
 test can turn red blocks every toolkit change.
@@ -156,7 +176,7 @@ the toolkit at `ecd949d` plus this change [^run]:
 | Reperio | passed | 75 s |
 | Vestigia | passed | 36 s |
 | Pulsus, Mirage, FP6 Settings | passed | |
-| Semita | failed without `--base`, skipped with `--base origin/main` (170 s for its two runs) | |
+| Semita | failed without `--base`; with `--base origin/main` skipped, "fails at the base too: no verdict" (170 s for two runs) | |
 | Taberna | skipped: its check needs a running Docker daemon, with either toolkit | |
 
 All eleven repositories clone without a token.
@@ -176,10 +196,17 @@ manifest and workflows pin one toolkit commit
 (`tests/test_metadata.py`); since then the script writes the snapshot's
 commit wherever the app's files name the pinned one.
 
-A planted break (`release_notes.add_to` renamed, not committed) with
-`--base origin/main pulsus`: `failed`, exit status 1; the log names
-`pulsus/main.py:154: phosh_toolkit.release_notes has no add_to`
-and four of Pulsus's own tests fail.
+Planted breaks, not committed, each with `--base origin/main`:
+
+- `release_notes.add_to` renamed, Pulsus: `failed`, exit status 1; the
+  log ends with `only this checkout lacks` and
+  `pulsus/main.py:154: phosh_toolkit.release_notes has no add_to`.
+- `closing.Closer.follow()` made to do nothing, Semita: `skipped: fails
+  at the base origin/main too: no verdict on this change`, exit status
+  0. No name is lost, so only the check could tell, and Semita's check
+  fails at the base already (1 test; 7 with the plant, 0 with its pin,
+  as the log's three parts show). This is the limit named above: the
+  break is in the log, not in the verdict.
 
 # Tests
 

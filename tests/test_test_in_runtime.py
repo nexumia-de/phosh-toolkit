@@ -26,7 +26,9 @@ def world(tmp_path):
     script(
         bin_dir / "flatpak",
         'if [ "$1" = info ]; then [ "$2" = de.nexumia.Test ]; exit; fi\n'
-        'printf "%s\\n" "$@" > "$RECORD"; echo "bus=$DBUS_SESSION_BUS_ADDRESS"; exit "${TESTS_EXIT:-0}"',
+        'printf "%s\\n" "$@" > "$RECORD"; echo "bus=$DBUS_SESSION_BUS_ADDRESS"\n'
+        'echo "$HOME" > "$RECORD.home"; echo "$FLATPAK_USER_DIR" > "$RECORD.installation"\n'
+        'mkdir -p "$HOME/.var/app/de.nexumia.Test"; exit "${TESTS_EXIT:-0}"',
     )
     script(bin_dir / "dbus-run-session", 'shift; DBUS_SESSION_BUS_ADDRESS=test exec "$@"')
     script(bin_dir / "xvfb-run", 'shift; exec "$@"')
@@ -78,14 +80,8 @@ def test_pytest_runs_in_the_app_with_the_checkout_and_a_session(world):
         f"--env=PYTHONPATH={world.path / 'ready'}",
         "--env=PYTHONDONTWRITEBYTECODE=1",
         "--env=PHOSH_TOOLKIT_TEST_KEYRING=memory",
-        # Inside the sandbox, where flatpak has set the app's own folders.
-        "--command=env",
+        "--command=python3",
         "de.nexumia.Test",
-        "XDG_DATA_HOME=/tmp/home/data",
-        "XDG_CONFIG_HOME=/tmp/home/config",
-        "XDG_CACHE_HOME=/tmp/home/cache",
-        "XDG_STATE_HOME=/tmp/home/state",
-        "python3",
         f"{runner}/run_pytest.py",
         "-p",
         "no:cacheprovider",
@@ -97,6 +93,37 @@ def test_pytest_runs_in_the_app_with_the_checkout_and_a_session(world):
     assert not (world.path / "pip").exists()
 
 
+def test_flatpak_runs_with_a_home_of_its_own_that_is_removed(world):
+    """The app's ~/.var/app/<id> holds the user's data: out of reach."""
+    result = world("de.nexumia.Test", TESTS_EXIT="1")
+    home = Path((world.path / "record.home").read_text().strip())
+    assert home != world.path and world.path not in home.parents
+    assert not home.exists()
+    installation = (world.path / "record.installation").read_text().strip()
+    assert installation == f"{world.path}/.local/share/flatpak"
+    assert not (world.path / ".var").exists()
+    assert result.returncode == 1
+
+
+def test_an_installation_named_by_the_environment_is_kept(world):
+    world("de.nexumia.Test", FLATPAK_USER_DIR="/somewhere/flatpak")
+    assert (world.path / "record.installation").read_text().strip() == "/somewhere/flatpak"
+    world("de.nexumia.Test", XDG_DATA_HOME="/data")
+    assert (world.path / "record.installation").read_text().strip() == "/data/flatpak"
+
+
+def test_without_dbus_send_it_says_so(world):
+    tools = world.path / "tools"
+    tools.mkdir()
+    for name in ("bash", "dirname"):
+        (tools / name).symlink_to(f"/usr/bin/{name}")
+    (world.path / "bin/dbus-send").unlink()
+    result = world("de.nexumia.Test", PATH=f"{world.path / 'bin'}:{tools}")
+    assert result.returncode == 1 and result.asked is None
+    assert "dbus-send is missing" in result.stderr
+    assert "dbus-daemon" not in result.stderr
+
+
 def test_the_result_of_the_tests_is_the_result(world):
     assert world("de.nexumia.Test", TESTS_EXIT="1").returncode == 1
 
@@ -106,8 +133,7 @@ def test_a_toolkit_checkout_goes_before_the_bundle(world):
     result = world("--toolkit", str(toolkit), "de.nexumia.Test")
     assert f"--env=PYTHONPATH={toolkit}/lib:{world.path / 'ready'}" in result.asked
     assert f"--filesystem={toolkit}:ro" in result.asked
-    state = result.asked.index("XDG_STATE_HOME=/tmp/home/state")
-    assert result.asked[state + 1 : state + 3] == [f"TEST_IN_RUNTIME_TOOLKIT={toolkit}/lib", "python3"]
+    assert f"--env=TEST_IN_RUNTIME_TOOLKIT={toolkit}/lib" in result.asked
 
 
 def test_a_folder_that_is_no_toolkit_is_refused(world):

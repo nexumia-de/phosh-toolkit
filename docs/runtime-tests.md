@@ -34,8 +34,9 @@ More arguments go to pytest. The last line of the output says which
 `phosh_toolkit` the tests imported. `--toolkit ../phosh-toolkit` before
 the app id makes it that checkout's `lib/`: the package is imported
 before pytest reads the app's `pythonpath` setting, which otherwise
-puts the app's own `toolkit/lib` first (Cirro, FP6 Settings, Taberna),
-and the run fails if another one was used after all.
+puts the app's own toolkit folder first (`toolkit/lib` in Cirro,
+`.phosh-toolkit/lib` in Taberna), and the run fails if another one was
+used after all.
 
 What comes from where:
 
@@ -72,19 +73,26 @@ flatpak install --user https://flatpak.nexumia.de/de.nexumia.Cirro.flatpakref
 
 # What the sandbox gets
 
-- The checkout, pytest and the runner read-only (pytest's cache and
-  bytecode files are off), and the X server of `test-session.sh`
-  (`--socket=x11`). Nothing else beyond the app's own permissions: the
-  session bus stays filtered as for the app. Cirro's results are the
-  same with a writable checkout and the whole session bus.
-- Not the installed app's data. Flatpak points `XDG_DATA_HOME`,
-  `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` at
-  `~/.var/app/<id>/`, where a user's real data is (a location history
-  in Vestigia), and sets them after `--env`, so `--env=XDG_…` changes
-  nothing. The script therefore starts `env` inside the sandbox, which
-  points the four at `/tmp/home/…`: the sandbox's own `/tmp`, gone with
-  it. Checked with Cirro: no file under `~/.var/app/de.nexumia.Cirro`
-  is new or changed after a run (`find -newer`).
+- The checkout, pytest, the runner and the folder of `--toolkit`
+  read-only (pytest's cache and bytecode files are off), and the X
+  server of `test-session.sh` (`--socket=x11`). Nothing else beyond the
+  app's own permissions: the session bus stays filtered as for the app.
+  Cirro's results are the same with a writable checkout and the whole
+  session bus.
+- A home folder of its own. Flatpak mounts `~/.var/app/<id>/` writable
+  into every run of an app, and a user's real data is there (a location
+  history in Vestigia); pointing the XDG variables elsewhere would only
+  keep well-behaved code away from it. So the script runs flatpak with
+  `HOME` set to a new temporary folder, removed after the run, and with
+  `FLATPAK_USER_DIR` naming the real installation so that the app is
+  still found. The sandbox's `~/.var/app/<id>` and `/var/data` are then
+  in that folder. Checked with Cirro and a test that writes to
+  `~/.var/app/de.nexumia.Cirro`, `/var/data`, `$XDG_DATA_HOME` and
+  `$XDG_CACHE_HOME`: all four land in the temporary home, the real
+  folder has the same files as before and none is newer
+  (`find -newer`), and the temporary home is gone afterwards.
+  What the app's own permissions open outside the home folder (a
+  `--filesystem` path, a portal, the network) stays open to the tests.
 - `PHOSH_TOOLKIT_TEST_KEYRING=memory`.
 
 # Measured
@@ -95,10 +103,9 @@ Cirro 0.9.1 [^run]:
 | Where | Result |
 |---|---|
 | host (`scripts/check.sh test`; GTK 4.14, libadwaita 1.5, Python 3.12) | all pass |
-| runtime (GTK 4.24.2, libadwaita 1.10, Python 3.14), 89 s | 692 passed, 3 failed, 2 skipped |
+| runtime (GTK 4.24.2, libadwaita 1.10, Python 3.14), 89 to 95 s | 692 passed, 3 failed, 2 skipped |
 
-The same three in every run, also with a writable checkout and the whole
-session bus:
+In every run, also with a writable checkout and the whole session bus:
 
 - `tests/test_locate.py::test_the_toast_fits_the_phone[StartLocation failed-1.25]`:
   the toast is ellipsized at text scale 1.25 with the runtime's
@@ -109,9 +116,10 @@ session bus:
   checkout's `data/`. That is the setup, not the app: a test that
   compares a path with the checkout's must expect the installed file
   too.
-- `tests/test_dmi_source.py::test_refreshes_while_the_window_stays_open`:
-  fails in the whole suite and passes when its file runs alone; not
-  looked into.
+- One test of `tests/test_dmi_source.py`, not always the same
+  (`test_refreshes_while_the_window_stays_open` in three runs,
+  `test_age_is_checked_without_the_network` in one): it fails in the
+  whole suite and the file passes alone; not looked into.
 
 An earlier commit of Cirro (507 tests, not noted which) had the first
 two.
@@ -119,17 +127,10 @@ two.
 So the first run in the runtime is not green, and each app has to look
 at its own failures once.
 
-# Not done yet
+# Open
 
-- No app's `scripts/check.sh` and no workflow calls the script. The
-  place in CI is after the build of the Flatpak workflow, where runtime
-  and bundle are there already; that changes a workflow every app's
-  required check runs in, so it starts as an input that is off by
-  default and is decided per app after its first run is clean.
-- aarch64 was not tried.
-- `xvfb-run` sometimes prints `problem while cleaning up temporary
-  directory` after the tests; the result of the tests was not affected
-  in the runs here.
+- Calling the script from CI, and aarch64: nexumia-de/phosh-toolkit#306.
+- The three failures of Cirro above: nexumia-de/cirro#220.
 
 # Tests
 

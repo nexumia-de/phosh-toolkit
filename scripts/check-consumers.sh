@@ -18,28 +18,35 @@
 # commit in its workflows) at a snapshot of this checkout with its
 # uncommitted changes, then run the app's own scripts/check.sh and
 # consumer_names.py. What fails runs once more with the toolkit the app
-# pins, and with --base at that commit: "failed" is only what passes
-# with the pin (and at the base) and fails here. One line per app:
+# pins, and with --base at that commit: "failed" is only a check that
+# passes with the pin (and at the base) and fails here, or a name that
+# only this checkout lacks. The app's check has no terminal and no
+# input: a password prompt fails at once. One line per app:
 #
 #   consumer owner/repo: passed
 #   consumer owner/repo: failed (LOG)
 #   consumer owner/repo: skipped: REASON
 #
 # Exit status: 1 when an app failed, 0 otherwise, 2 for a wrong call,
-# 130 or 143 when stopped by a signal (no line for the app it was at).
+# 3 when the script itself could not do its work (no verdict), 130 or
+# 143 when stopped by a signal (no line for the app it was at).
 #
 # Environment:
 #   CHECK_CONSUMERS_BASE     where "owner/repo" is cloned from
 #                            (default https://github.com)
 #   CHECK_CONSUMERS_TIMEOUT  seconds one run of an app's check may take
 #                            (default 2400)
-set -euo pipefail
+set -Eeuo pipefail
+# Also inside $(...): a snapshot that fails must not go on as an empty one.
+shopt -s inherit_errexit
+trap 'echo "check-consumers: could not go on (line $LINENO); no verdict" >&2; exit 3' ERR
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck source-path=SCRIPTDIR
+# shellcheck disable=SC1091  # the hook checks that file on its own
 source "$root/scripts/consumer-pins.sh"
 base=${CHECK_CONSUMERS_BASE:-https://github.com}
 limit=${CHECK_CONSUMERS_TIMEOUT:-2400}
+clone_limit=300
 
 # The apps, from the one list there is: the table under "# Used by".
 consumers() {
@@ -52,14 +59,14 @@ usage() {
   exit 2
 }
 
-list=0 keep=0 parent='' base_ref=''
+list=0 keep=0 parent='' base_ref='' based=0
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --list) list=1 ;;
     --keep) keep=1 ;;
     --work | --base)
       [[ $# -ge 2 ]] || usage
-      if [[ $1 == --work ]]; then parent=$2; else base_ref=$2; fi
+      if [[ $1 == --work ]]; then parent=$2; else base_ref=$2 based=1; fi
       shift
       ;;
     *) usage ;;
@@ -95,8 +102,9 @@ done
 # shellcheck disable=SC2046  # a list of names
 unset $(git -C "$root" rev-parse --local-env-vars)
 
-if [[ -n $base_ref ]] && ! git -C "$root" rev-parse -q --verify "$base_ref^{commit}" >/dev/null; then
-  echo "check-consumers: --base $base_ref is no commit of this repository" >&2
+if [[ $based -eq 1 ]] && { [[ -z $base_ref ]] ||
+  ! git -C "$root" rev-parse -q --verify "$base_ref^{commit}" >/dev/null; }; then
+  echo "check-consumers: --base \"$base_ref\" is no commit of this repository" >&2
   exit 2
 fi
 
@@ -110,7 +118,7 @@ work=$(mktemp -d "$(cd "$parent" && pwd)/check-consumers.XXXXXX")
 child=''
 # shellcheck disable=SC2317  # called by the trap
 cleanup() {
-  trap '' INT TERM
+  trap '' INT TERM ERR
   if [[ -n $child ]]; then
     kill -TERM -- "-$child" 2>/dev/null || true
     for _ in {1..50}; do
@@ -145,36 +153,37 @@ check_of() {
   fi
 }
 
-# run APP-DIR LOG TITLE [LIB]: the app's check, then the toolkit names it
-# uses, looked up in LIB or else in the toolkit the check fetched. Two
-# results in one status: 1 the check failed, 2 a name is missing, 3 both.
-run() {
-  local app=$1 log=$2 lib=${4:-} status=0 names=0 toolkit
-  local -a check
-  read -r -a check <<<"$(check_of "$app")"
+# guarded SECONDS FOLDER COMMAND...: the command in FOLDER, stopped after
+# SECONDS. In the background and in a session of its own: a signal to
+# this script is answered at once, cleanup can stop everything the
+# command started, and there is no terminal to ask for a password on.
+guarded() {
+  local seconds=$1 folder=$2 status=0
+  (cd "$folder" && exec setsid timeout "$seconds" "${@:3}") </dev/null &
+  child=$!
+  wait "$child" || status=$?
+  child=''
+  [[ $status -ne 124 ]] || echo "check-consumers: stopped after $seconds s"
+  return "$status"
+}
+
+# check APP-DIR LOG TITLE: the app's own check.
+check() {
+  local -a command
+  read -r -a command <<<"$(check_of "$1")"
   {
-    echo "== $3: ${check[*]}"
-    # In the background, in a process group of its own: a signal to this
-    # script is answered at once and cleanup can stop all of the check.
-    set -m
-    (cd "$app" && exec timeout "$limit" "${check[@]}") &
-    child=$!
-    set +m
-    wait "$child" || status=$?
-    child=''
-    [[ $status -ne 124 ]] || echo "check-consumers: stopped after $limit s"
-    if [[ -z $lib ]]; then
-      toolkit=$(toolkit_of "$app")
-      lib=${toolkit:+$toolkit/lib}
-    fi
-    echo "== $3: names in ${lib:-no toolkit folder}"
-    if [[ -z $lib ]]; then
-      names=1
-    else
-      python3 "$root/scripts/consumer_names.py" "$app" "$lib" || names=1
-    fi
-  } >>"$log" 2>&1 </dev/null
-  return "$(((status > 0) + 2 * names))"
+    echo "== $3: ${command[*]}"
+    guarded "$limit" "$1" "${command[@]}"
+  } >>"$2" 2>&1
+}
+
+# names APP-DIR LOG TITLE LIB LIST: the toolkit names the app uses that
+# LIB lacks, one per line in LIST.
+names() {
+  {
+    echo "== $3: names in $4"
+    python3 "$root/scripts/consumer_names.py" "$1" "$4" || true
+  } 2>&1 | tee -a "$2" | { grep -v -e '^== ' -e '^names: [0-9]* missing in ' || true; } | sort >"$5"
 }
 
 failed=0
@@ -188,10 +197,10 @@ report() {
 
 # judge SLUG NAME: one app, one line.
 judge() {
-  local slug=$1 log=$work/$2.log here=$work/$2
-  local now=0 pin=0 old=0 broke
+  local slug=$1 log=$work/$2.log here=$work/$2 lists=$work/$2.names
+  local now=0 pin=0 pinned lost
   : >"$log"
-  if ! git clone -q --depth 1 "$base/$slug" "$here" >>"$log" 2>&1; then
+  if ! guarded "$clone_limit" "$work" git clone -q --depth 1 "$base/$slug" "$here" >>"$log" 2>&1; then
     report "$slug" "skipped: clone of $base/$slug failed ($log)"
     return
   fi
@@ -201,33 +210,53 @@ judge() {
   fi
   # The app as it is, before its pins are changed.
   cp -a "$here" "$here.pinned"
-  [[ -z $base_ref ]] || cp -a "$here" "$here.base"
   if ! use_toolkit "$here" "$snapshot" "$commit" >>"$log" 2>&1; then
     report "$slug" "skipped: pins no phosh-toolkit (no submodule, no module in a manifest)"
     return
   fi
-  run "$here" "$log" "with this checkout" "$snapshot/lib" || now=$?
-  if [[ $now -eq 0 ]]; then
+  mkdir "$lists"
+  check "$here" "$log" "with this checkout" || now=$?
+  names "$here.pinned" "$log" "with this checkout" "$snapshot/lib" "$lists/now"
+  if [[ $now -eq 0 && ! -s $lists/now ]]; then
     report "$slug" "passed"
     return
   fi
-  run "$here.pinned" "$log" "with the pinned toolkit" || pin=$?
-  # What passes with the pin and fails here: the check, the names or both.
-  broke=$((now & ~pin))
-  if [[ $broke -eq 0 ]]; then
-    report "$slug" "skipped: fails with the toolkit it pins too ($log)"
+
+  check "$here.pinned" "$log" "with the pinned toolkit" || pin=$?
+  # The names: those only this checkout lacks. The pinned toolkit is the
+  # folder the app's check fetched; without one nothing can be compared.
+  lost=''
+  pinned=$(toolkit_of "$here.pinned")
+  if [[ -s $lists/now && -n $pinned ]]; then
+    names "$here.pinned" "$log" "with the pinned toolkit" "$pinned/lib" "$lists/pin"
+    : >"$lists/base"
+    [[ -z $base_ref ]] ||
+      names "$here.pinned" "$log" "with the toolkit at $base_ref" "$base_snapshot/lib" "$lists/base"
+    lost=$(sort -u "$lists/pin" "$lists/base" | comm -23 "$lists/now" -)
+  fi
+  if [[ -n $lost ]]; then
+    printf '== only this checkout lacks:\n%s\n' "$lost" >>"$log"
+    report "$slug" "failed ($log)"
+    failed=1
     return
   fi
-  if [[ -n $base_ref ]]; then
+
+  # The check: a yes or no each time, so only "passes with the pin,
+  # passes at the base, fails here" proves anything.
+  if [[ $now -eq 0 ]]; then
+    report "$slug" "skipped: the names it misses here, it misses with the toolkit it pins or at the base too ($log)"
+  elif [[ $pin -ne 0 ]]; then
+    report "$slug" "skipped: fails with the toolkit it pins too ($log)"
+  elif [[ -n $base_ref ]] && {
+    cp -a "$here.pinned" "$here.base"
     use_toolkit "$here.base" "$base_snapshot" "$base_commit" >>"$log" 2>&1
-    run "$here.base" "$log" "with the toolkit at $base_ref" "$base_snapshot/lib" || old=$?
-    if [[ $((broke & ~old)) -eq 0 ]]; then
-      report "$slug" "skipped: already broken at the base $base_ref, not by this change ($log)"
-      return
-    fi
+    ! check "$here.base" "$log" "with the toolkit at $base_ref"
+  }; then
+    report "$slug" "skipped: fails at the base $base_ref too: no verdict on this change ($log)"
+  else
+    report "$slug" "failed ($log)"
+    failed=1
   fi
-  report "$slug" "failed ($log)"
-  failed=1
 }
 
 for slug in "${apps[@]}"; do
@@ -236,7 +265,8 @@ for slug in "${apps[@]}"; do
   if [[ $keep -eq 0 ]]; then
     # The clones of this app; the logs stay.
     find "$work" -mindepth 1 -maxdepth 1 \
-      \( -name "$name" -o -name "$name.pinned" -o -name "$name.base" \) -exec rm -rf {} +
+      \( -name "$name" -o -name "$name.pinned" -o -name "$name.base" -o -name "$name.names" \) \
+      -exec rm -rf {} +
   fi
 done
 exit "$failed"

@@ -13,8 +13,9 @@
 #
 # Run it in the app's checkout: the tests and the app's Python code come
 # from there (read-only), everything below them from the Flatpak. The
-# installed app's own data (~/.var/app/<id>) is not used. The last line
-# says which phosh_toolkit the tests imported. pytest itself is
+# run has a home folder of its own, so the installed app's data
+# (~/.var/app/<id>) is out of reach. The last line says which
+# phosh_toolkit the tests imported. pytest itself is
 # not in the runtime; the versions of runtime-test/requirements.txt are
 # downloaded once per user (needs pip and the package index).
 #
@@ -50,6 +51,10 @@ if ! flatpak info "$app" >/dev/null 2>&1; then
 fi
 # flatpak run asks the system bus; a bare container has none, or only
 # the socket a stopped one left behind.
+if ! command -v dbus-send >/dev/null; then
+  echo "test-in-runtime: dbus-send is missing (package dbus); it asks whether a system bus runs" >&2
+  exit 1
+fi
 if ! dbus-send --system --dest=org.freedesktop.DBus --print-reply=literal \
   /org/freedesktop/DBus org.freedesktop.DBus.GetId >/dev/null 2>&1; then
   echo "test-in-runtime: no system bus answers; start one with" >&2
@@ -82,21 +87,28 @@ given=()
 if [[ -n $toolkit ]]; then
   path=$toolkit/lib:$path
   share+=(--filesystem="$toolkit:ro")
-  given=(TEST_IN_RUNTIME_TOOLKIT="$toolkit/lib")
+  given=(--env=TEST_IN_RUNTIME_TOOLKIT="$toolkit/lib")
 fi
+
+# The installed app keeps the user's data in ~/.var/app/<id>, which
+# flatpak mounts writable into every run of the app. So flatpak runs
+# with a home folder made for this run and removed after it, and finds
+# the installed apps through FLATPAK_USER_DIR: the tests get an empty
+# ~/.var/app/<id> of their own and cannot reach the real one.
+installation=${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}
+home=$(mktemp -d -t test-in-runtime.XXXXXX)
+trap 'rm -rf "${home:?}"' EXIT
 
 # An own runtime directory, session bus and X server, as for the tests on
 # the host; the sandbox gets that display and, through the app's own
 # permissions, what it may reach on that bus. The checkout is read-only.
-# "env" inside the sandbox, because flatpak sets the XDG folders after
-# --env: the app's real data in ~/.var/app/<id> is neither read nor
-# written; /tmp is the sandbox's own and goes with it.
-exec "$here/test-session.sh" flatpak run \
+status=0
+HOME=$home FLATPAK_USER_DIR=$installation \
+  XDG_DATA_HOME='' XDG_CONFIG_HOME='' XDG_CACHE_HOME='' XDG_STATE_HOME='' \
+  "$here/test-session.sh" flatpak run \
   --socket=x11 "${share[@]}" --cwd="$PWD" \
   --env=PYTHONPATH="$path" --env=PYTHONDONTWRITEBYTECODE=1 \
-  --env=PHOSH_TOOLKIT_TEST_KEYRING=memory \
-  --command=env "$app" \
-  XDG_DATA_HOME=/tmp/home/data XDG_CONFIG_HOME=/tmp/home/config \
-  XDG_CACHE_HOME=/tmp/home/cache XDG_STATE_HOME=/tmp/home/state \
-  "${given[@]}" \
-  python3 "$here/runtime-test/run_pytest.py" -p no:cacheprovider "$@"
+  --env=PHOSH_TOOLKIT_TEST_KEYRING=memory "${given[@]}" \
+  --command=python3 "$app" \
+  "$here/runtime-test/run_pytest.py" -p no:cacheprovider "$@" || status=$?
+exit "$status"

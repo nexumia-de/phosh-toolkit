@@ -11,14 +11,15 @@ identity=(-c user.name=check-consumers -c user.email=check-consumers@localhost
 # or would add, as they are now. Prints the commit.
 snapshot_of() {
   local root=$1 folder=$2 ref=${3:-}
+  # "cd", not "tar -C": tar reads a backslash in the folder's name.
   git init -q "$folder"
   if [[ -n $ref ]]; then
-    git -C "$root" archive "$ref" | tar -C "$folder" -xf -
+    git -C "$root" archive "$ref" | (cd "$folder" && tar -xf -)
   else
     (cd "$root" && git ls-files -co --exclude-standard -z |
       while IFS= read -r -d '' file; do
         if [[ -e $file || -L $file ]]; then printf '%s\0' "$file"; fi
-      done | tar --null --no-recursion -T - -cf -) | tar -C "$folder" -xf -
+      done | tar --null --no-recursion -T - -cf -) | (cd "$folder" && tar -xf -)
   fi
   git -C "$folder" add -A
   git -C "$folder" "${identity[@]}" commit -q --allow-empty \

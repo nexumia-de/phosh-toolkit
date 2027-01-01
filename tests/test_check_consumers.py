@@ -323,14 +323,14 @@ def test_a_check_that_cannot_run_and_loses_no_name_is_skipped(world):
     assert "skipped: fails with the toolkit it pins too" in result.stdout
 
 
-def test_what_is_broken_at_the_base_already_is_not_this_change(world):
-    """The committed toolkit breaks the app; the change under test does not."""
+def test_a_check_that_fails_at_the_base_too_gives_no_verdict(world):
+    """A yes or no cannot say whether the change broke more of the app."""
     world.pinned()
     write(world.checkout / "new", "the change")
     result = world.run("--base", "HEAD", "pinned")
     assert result.returncode == 0
     assert result.stdout.startswith(
-        "consumer example/pinned: skipped: already broken at the base HEAD, not by this change ("
+        "consumer example/pinned: skipped: fails at the base HEAD too: no verdict on this change ("
     )
     assert "== with the toolkit at HEAD: scripts/check.sh" in world.log("pinned")
 
@@ -354,14 +354,39 @@ def test_a_name_lost_before_the_change_is_skipped_and_one_lost_by_it_fails(world
     commit(world.checkout)
     result = world.run("--base", "HEAD", "pinned")
     assert result.returncode == 0
-    assert "already broken at the base HEAD" in result.stdout
+    assert "skipped: fails with the toolkit it pins too" in result.stdout
+
+
+def test_one_more_lost_name_than_at_the_base_fails(world):
+    """The base lacks one name the app uses, the change removes a second."""
+    uses = "from phosh_toolkit.thing import thing, second\n"
+    world.pinned(uses=uses)
+    world.toolkit(world.released, names="def thing(): pass\ndef second(): pass\n")
+    newer = commit(world.released)
+    app = world.base / "example/pinned"
+    manifest = (app / "de.nexumia.Test.yml").read_text().replace(world.pin, newer)
+    write(app / "de.nexumia.Test.yml", manifest)
+    commit(app)
+    world.toolkit(world.checkout, marker="good", names="def second(): pass\n")
+    commit(world.checkout)
+    # Only what the base lacks: the check fails (names), nothing is new.
+    result = world.run("--base", "HEAD", "pinned")
+    assert result.returncode == 0, result.stdout
+    assert "skipped: the names it misses here" in result.stdout
+    world.toolkit(world.checkout, marker="good", names="def other(): pass\n")
+    result = world.run("--base", "HEAD", "pinned")
+    assert result.returncode == 1
+    log = max(world.work.glob("check-consumers.*/pinned.log"), key=lambda path: path.stat().st_mtime)
+    only = log.read_text().split("== only this checkout lacks:\n")[1]
+    assert only == "names: app.py:1: phosh_toolkit.thing has no second\n"
 
 
 def test_a_base_that_is_no_commit_is_a_wrong_call(world):
     result = world.run("--base", "nothing", "pinned")
     assert result.returncode == 2
-    assert "--base nothing is no commit" in result.stderr
+    assert '--base "nothing" is no commit' in result.stderr
     assert not world.work.exists()
+    assert world.run("--base", "", "pinned").returncode == 2
 
 
 def test_a_check_that_takes_too_long_is_stopped(world):
@@ -416,3 +441,68 @@ def test_a_signal_stops_the_check_and_leaves_no_clone_and_no_verdict(world, sign
         time.sleep(0.05)
     assert not alive(sleeper)
     assert [path.name for path in world.folder.iterdir()] == ["pinned.log"]
+
+
+def test_a_snapshot_that_fails_ends_the_run_without_a_verdict(world):
+    world.pinned()
+    write(world.checkout / "marker", "good")
+    tools = world.work.parent / "tools"
+    write(tools / "tar", "#!/bin/sh\nexit 1\n", 0o755)
+    result = world.run("pinned", PATH=f"{tools}:/usr/bin:/bin")
+    assert result.returncode == 3
+    assert result.stdout == ""
+    assert "no verdict" in result.stderr
+    assert list(world.work.iterdir()) == []
+
+
+def test_a_work_folder_with_a_backslash(world):
+    world.work = world.work.parent / "a\\b"
+    world.pinned()
+    world.sub()
+    write(world.checkout / "marker", "good")
+    result = world.run("pinned", "sub")
+    assert result.stdout.splitlines() == [
+        "consumer example/pinned: passed",
+        "consumer example/sub: passed",
+    ], world.log("pinned")
+
+
+def test_the_check_runs_in_a_session_without_a_terminal(world):
+    """sudo in an app's check cannot wait for a password."""
+    sid = world.work.parent / "sid"
+    world.pinned(check=MANIFEST_CHECK + f'ps -o sid= -p $$ > "{sid}"\n[ ! -t 0 ]\n')
+    write(world.checkout / "marker", "good")
+    result = world.run("pinned")
+    assert result.stdout == "consumer example/pinned: passed\n", world.log("pinned")
+    assert int(sid.read_text()) != os.getsid(0)
+
+
+def test_a_clone_that_hangs_is_stopped_by_a_signal(world):
+    pid_file = world.work.parent / "pid"
+    tools = world.work.parent / "tools"
+    write(
+        tools / "git",
+        f'#!/bin/sh\ncase "$*" in *"clone -q --depth 1"*) echo $$ > "{pid_file}"; exec sleep 300 ;; esac\n'
+        'exec /usr/bin/git "$@"\n',
+        0o755,
+    )
+    world.pinned()
+    process = subprocess.Popen(
+        world.command("pinned"),
+        stdout=subprocess.PIPE,
+        text=True,
+        env=world.env(PATH=f"{tools}:/usr/bin:/bin"),
+    )
+    for _ in range(200):
+        if pid_file.exists() and pid_file.read_text().strip():
+            break
+        time.sleep(0.05)
+    sleeper = int(pid_file.read_text())
+    process.send_signal(signal.SIGTERM)
+    output, _ = process.communicate(timeout=20)
+    assert process.returncode == 143 and output == ""
+    for _ in range(100):
+        if not alive(sleeper):
+            break
+        time.sleep(0.05)
+    assert not alive(sleeper)
