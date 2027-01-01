@@ -140,7 +140,9 @@ the tag as comment, like every other action
   them.
 - Dependabot's `github-actions` updates (already in every repository's
   `.github/dependabot.yml`) propose the next tag with SHA and comment;
-  the app's CI then runs against it.
+  the app's CI then runs against it. The file excludes the toolkit from
+  Dependabot's waiting time, or fresh tags are skipped
+  ([why](dependency-updates.md#dependabots-waiting-time)).
 - A caller on a branch (`@main`), or with a `toolkit-ref` other than the
   commit of the workflow it calls, fails: the *Precheck* job of the
   Flatpak workflow and the *Changelog* job of the release workflow check
