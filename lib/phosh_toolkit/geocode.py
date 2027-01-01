@@ -25,13 +25,28 @@ SEARCH_LIMIT = 10
 TIMEOUT = 20
 # Usage policy: an absolute maximum of 1 request per second.
 MIN_INTERVAL = 1.0
+# Far above an answer with SEARCH_LIMIT places (some 10 KiB).
+MAX_BYTES = 1024 * 1024
 ATTRIBUTION = "Place names © OpenStreetMap contributors (ODbL)"
 
 log = logging.getLogger("phosh_toolkit.geocode")
 
 # The limit counts per app, not per Geocoder.
 _lock = threading.Lock()
-_last = -MIN_INTERVAL
+_last = -MIN_INTERVAL   # when the latest request starts or started
+
+
+def _wait_for_turn():
+    """Sleep until this thread may send its request. The lock is held only
+    to take the next free second, not while waiting or asking: a server
+    that does not answer holds up no other thread."""
+    global _last
+    with _lock:
+        now = time.monotonic()
+        _last = max(now, _last + MIN_INTERVAL)
+        wait = _last - now
+    if wait > 0:
+        time.sleep(wait)
 
 
 def language():
@@ -126,25 +141,21 @@ class Geocoder:
     def _get(self, path, params):
         """GET an endpoint as JSON, at most once per second across all
         threads."""
-        global _last
         url = self._base_url() + path + "?" + urllib.parse.urlencode({
             "format": "jsonv2", "addressdetails": 1,
             "accept-language": language(), **params})
         request = urllib.request.Request(
             url, headers={"User-Agent": self._user_agent})
-        with _lock:
-            wait = _last + MIN_INTERVAL - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            try:
-                with urllib.request.urlopen(request,
-                                            timeout=TIMEOUT) as response:
-                    body = response.read()
-            except http.client.HTTPException as error:
-                # A cut-off or garbled answer: a bad answer, not a bug.
-                raise ValueError(f"{path}: bad answer: {error}") from error
-            finally:
-                _last = time.monotonic()
+        _wait_for_turn()
+        try:
+            with urllib.request.urlopen(request,
+                                        timeout=TIMEOUT) as response:
+                body = response.read(MAX_BYTES + 1)
+        except http.client.HTTPException as error:
+            # A cut-off or garbled answer: a bad answer, not a bug.
+            raise ValueError(f"{path}: bad answer: {error}") from error
+        if len(body) > MAX_BYTES:
+            raise ValueError(f"{path}: bad answer: too large")
         # Never the query: it says where the user is or wants to go.
         log.debug("%s: %d bytes", path, len(body))
         try:

@@ -134,9 +134,11 @@ be read as `.unread`). One worker: a phone's upload is the slow
 direction, and one file at a time keeps the server's scan from seeing
 many half-done folders.
 
-- **Retried** with `backoff()` (30 s doubled, at most an hour, 5
-  attempts then `failed` until Retry): `network`, `5xx` (`507`, the
-  server's disk is full, too), `408`, `429`, `size`.
+- **Retried** with `backoff()` (30 s doubled, at most an hour; longer if
+  the server's `Retry-After` asks for it,
+  [as for downloads](downloads.md#queue-download_queue); 5 attempts then
+  `failed` until Retry): `network`, `5xx` (`507`, the server's disk is
+  full, too), `408`, `429`, `size`.
 - **Failed at once**: `exists`, `source` (the local file is gone or not
   readable), `target`, any other `4xx` (`403`: a read-only folder).
 - **Blocked** (the whole queue, `Uploader.blocked`, `resume()` after the

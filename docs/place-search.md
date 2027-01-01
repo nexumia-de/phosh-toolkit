@@ -34,7 +34,7 @@ The public Nominatim server asks for the following[^nominatim-policy]
 
 | Rule | Kept by |
 |---|---|
-| At most 1 request per second per application | `geocode`: one lock and clock for all `Geocoder`s of the process |
+| At most 1 request per second per application | `geocode`: one clock for all `Geocoder`s of the process; each request takes the next free second and is sent then, so one the server leaves hanging holds up no other |
 | `User-Agent` that identifies the application | required argument, `<App>/<version> (+repo URL)` |
 | No search as you type | `SearchDialog` asks only on Enter; never call `search()` from a `changed` handler |
 | Cache results | `Geocoder` for the session; names from `reverse()` are the app's to store |
@@ -63,6 +63,13 @@ paused alone:
 - To switch: edit the file on `main`; phones follow within a day of
   their next search. Why a file and not a server:
   Cirro's decision[^cirro-switch].
+- The file may name any `https` host, not one of a list in the app
+  (looked at again on 2027-01-01, #284). The switch is for the day the
+  public server asks the project to leave, and the host to move to is not
+  known before; a list would need the release the switch avoids. Who can
+  change the file can push to the app's `main`, and so into its next
+  release as well. The server gets no credentials, only the search text
+  or position and the `User-Agent`.
 
 # Use in an app
 
@@ -89,7 +96,7 @@ dialog.present(window)
 A search result without a name of its own (a house) is titled with its
 street and number. The log names the endpoint and the size of an answer,
 never the query or a position. A cut-off answer from the server, or
-one nested too deep to read, is a `ValueError` like any other bad
+one nested too deep to read or longer than 1 MiB, is a `ValueError` like any other bad
 answer. A locale Python cannot read asks for English names. The
 dialog drops the answer, and also the failure, of a search that a
 newer one replaced.

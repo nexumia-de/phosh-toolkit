@@ -52,6 +52,13 @@ def next_hop(method, url, status, location):
     return None
 
 
+def is_downgrade(from_url, to_url):
+    """A redirect from https to plain http: the answer, and the address
+    with its query, would travel unencrypted. http.Client refuses it."""
+    return urlsplit(from_url).scheme == "https" and \
+        urlsplit(to_url).scheme == "http"
+
+
 def carried_headers(headers, from_url, to_url):
     """The app's headers for the next hop: all of them within one origin,
     only CROSS_ORIGIN_HEADERS across origins."""

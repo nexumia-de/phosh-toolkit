@@ -520,3 +520,17 @@ def test_a_damaged_queue_file_does_not_end_the_worker(dav, song, tmp_path):
         wait_for(lambda: events.of("1", DONE))
     finally:
         up.stop()
+
+
+def test_the_pause_a_server_asks_for_is_kept(song, tmp_path):
+    def busy(*_args, **_kwargs):
+        raise HttpError(SERVER, "Server error 503", 503,
+                        headers={"Retry-After": "600"})
+    up, events = uploader(tmp_path, busy)
+    try:
+        started = time.time()
+        up.add(UploadJob("1", str(song), "1.flac"))
+        wait_for(lambda: up.get("1").attempts == 1)
+        assert 600 <= up.get("1").retry_at - started < 700
+    finally:
+        up.stop()
