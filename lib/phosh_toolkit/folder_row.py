@@ -5,7 +5,7 @@ from gi.repository import Adw, GObject, Gtk
 
 from phosh_toolkit import folder_group, folder_picker
 from phosh_toolkit.folders import is_missing
-from phosh_toolkit.widgets import weakly
+from phosh_toolkit.weak import weakly
 
 
 class FolderRow(Adw.ActionRow):

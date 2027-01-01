@@ -33,11 +33,13 @@ with it is tagged[^nauta-54][^ephyra-42].
 
 All without GTK, flat files in `lib/phosh_toolkit/` (the apps'
 manifests install `lib/phosh_toolkit/*.py`, so a sub-package would not
-be installed).
+be installed, until every app installs with `scripts/install-lib.sh`:
+[toolkit usage](toolkit-usage.md#3c-shared-python-package)).
 
 | Module | Job |
 |---|---|
-| `downloads` | `Downloader`: worker threads over the queue; allowed/blocked state, cancel, pause, resume, what the outcome of an attempt does to the queue |
+| `downloads` | `Downloader`: worker threads over the queue, what the outcome of an attempt does to the queue |
+| `transfer_queue` | `Control`, the base of `Downloader` and `Uploader`: allowed/blocked state, add, cancel, pause, resume, telling the listener; the same code for both directions |
 | `download_attempt` | `run()`: one attempt at a job, called by a worker: folder check, a file that is there already, room check, then `fetch()`; `classify()`: which failures are retried; the error kinds `TARGET`, `FOLDER`, `FILE`, `ERROR` (apps import them from `downloads`) |
 | `download_budget` | `Budget`: the space limit shared by the running jobs |
 | `download_fetch` | `fetch()`: one file, `*.part`, `Range`/`If-Range`, length check, atomic rename; `discard()` |

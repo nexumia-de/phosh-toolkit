@@ -132,8 +132,8 @@ the tag as comment, like every other action
 
 - The commit of a tag: `git ls-remote https://github.com/nexumia-de/phosh-toolkit refs/tags/v0.7.0`.
 - All three workflows of an app (`flatpak.yml`, `release.yml`,
-  `update-check.yml`) use the same commit. Nothing else names the
-  version: the jobs check out the toolkit's scripts at
+  `update-check.yml`) use the same commit. Nothing else in the
+  workflows names the version: the jobs check out the toolkit's scripts at
   `job.workflow_sha`, the commit of the workflow file that defines
   them.
 - Dependabot's `github-actions` updates (already in every repository's
@@ -144,8 +144,21 @@ the tag as comment, like every other action
   Flatpak workflow and the *Changelog* job of the release workflow check
   it (`scripts/check-pin.sh`). A `uses:` on a tag passes; the commit is
   still the way to pin. Where the job context gives no value or a ref of
-  an unknown form, the check warns and passes. The update check has no such job, and an action
-  or step of the app's own that takes a toolkit ref is not checked.
+  an unknown form, the check warns and passes. The update check has no
+  such job, and an action or step of the app's own that takes a toolkit
+  ref is not checked.
+- An app with the shared Python package, a shared Flatpak module or
+  the pre-commit hooks names the toolkit in more places: `commit` of
+  the `phosh-toolkit` module in the manifest ([3c](#3c-shared-python-package)),
+  the submodule `toolkit/` ([3d](#3d-shared-flatpak-modules)) and `rev`
+  in `.pre-commit-config.yaml` ([3e](#3e-pre-commit-hooks)). They move
+  to a new tag in the same pull request as the workflows; a bot that
+  moves one of them leaves the others for that pull request.
+  `scripts/check_pins.py [MANIFEST...]` lists the places and says when
+  they differ. The Precheck job runs it and shows a difference as a
+  warning on the run, never as a failure; `--strict` (exit status 1) is
+  for an app that wants it as a check of its own. Locally:
+  `python3 ../phosh-toolkit/scripts/check_pins.py de.nexumia.MyApp.yml`.
 
 For a fork of a third-party app, trigger the workflow on the `phosh`
 branch instead of `main`.
@@ -184,12 +197,12 @@ modules:
   - name: phosh-toolkit
     buildsystem: simple
     build-commands:
-      - install -Dm644 -t "$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib", vars={"base":"/app"}))')/phosh_toolkit" lib/phosh_toolkit/*.py
+      - scripts/install-lib.sh /app
       - install -Dm644 -t /app/share/licenses/$FLATPAK_ID/phosh-toolkit LICENSE
     sources:
       - type: git
         url: https://github.com/nexumia-de/phosh-toolkit.git
-        tag: v0.1.0
+        tag: <toolkit tag>
         commit: <commit of the tag>
         x-checker-data:
           type: git
@@ -197,6 +210,24 @@ modules:
   - name: my-app
     ...
 ```
+
+`scripts/install-lib.sh [PREFIX]` (in the toolkit from the first tag
+after v0.28.0 on; an older tag has no such file, and its manifest keeps
+the line below) installs every module of the package, so the toolkit says
+which files belong to it. Manifests written before it install the files
+themselves:
+
+```yaml
+      - install -Dm644 -t "$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib", vars={"base":"/app"}))')/phosh_toolkit" lib/phosh_toolkit/*.py
+```
+
+That line keeps working while the package is a flat folder of modules,
+and `tests/test_install_lib.py` fails if a folder module is added: the
+package can only get folder modules
+([code structure](code-structure.md)) once every app in
+[used by](shared-connection.md#used-by) has moved to the script. An app
+moves in the pull request that takes the toolkit tag with the script:
+replace the line, nothing else changes.
 
 The files land in the runtime Python's `site-packages` under `/app`,
 which is also where meson installs the app's own package, so the app's

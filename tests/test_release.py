@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import release  # noqa: E402
+import release_screenshots  # noqa: E402
 
 METAINFO = """\
 <?xml version="1.0" encoding="UTF-8"?>
@@ -307,7 +308,7 @@ def test_a_failed_screenshot_is_taken_again(capsys):
         if len(calls) < 3:
             raise subprocess.CalledProcessError(1, args)
 
-    assert release.run_shot(["shot"], run=run) == 3
+    assert release_screenshots.run_shot(["shot"], run=run) == 3
     assert "attempt 2 of 3" in capsys.readouterr().out
 
 
@@ -316,7 +317,7 @@ def test_a_screenshot_that_keeps_failing_fails_the_build():
         raise subprocess.CalledProcessError(1, args)
 
     with pytest.raises(subprocess.CalledProcessError):
-        release.run_shot(["shot"], run=run)
+        release_screenshots.run_shot(["shot"], run=run)
 
 
 def test_quick_takes_each_shot_once(tmp_path, monkeypatch):
@@ -324,7 +325,7 @@ def test_quick_takes_each_shot_once(tmp_path, monkeypatch):
         'metainfo = "m.xml"\n[[screenshots.shot]]\nname = "main"\ncaption = "Main"\n'
         '[[screenshots.shot]]\nname = "other"\ncaption = "Other"\n')
     config = release.Config(tmp_path)
-    monkeypatch.setattr(release, "run_shot", lambda args: 1)
+    monkeypatch.setattr(release_screenshots, "run_shot", lambda args: 1)
     out = tmp_path / "shots"
     names = [p.name for p in release.take_screenshots(config, out, ["app"])]
     assert len(names) == 8 and "other-desktop-dark.png" in names

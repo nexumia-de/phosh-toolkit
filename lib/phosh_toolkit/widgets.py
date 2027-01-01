@@ -1,32 +1,10 @@
 """Small widgets every app needs: spinner, loading and error pages, a box
-of fixed aspect ratio for artwork, and the cleanup of custom widgets and
-of closed pages."""
-import weakref
+of fixed aspect ratio for artwork, and the cleanup of custom widgets."""
+from gi.repository import Adw, Gtk
 
-from gi.repository import Adw, GObject, Gtk
-
-
-def weakly(method):
-    """A signal handler that calls the bound `method` while its object
-    lives. For a widget inside the object whose method it calls: a strong
-    handler would keep the object for good, because the button's parent
-    holds the button as well, and Python's cycle collector follows a
-    widget's handlers only while nobody but Python holds the widget
-    (#199).
-
-    The widget itself is watched, not its Python object: that one goes as
-    soon as no Python code refers to it, while the widget is still shown
-    (always with PyGObject 3.56), and PyGObject makes a new one when it is
-    needed."""
-    owner, function = method.__self__, method.__func__
-    ref = owner.weak_ref() if isinstance(owner, GObject.Object) \
-        else weakref.ref(owner)
-    del owner, method       # `call` must not keep them
-
-    def call(*args):
-        alive = ref()
-        return function(alive, *args) if alive is not None else None
-    return call
+# weakly() was here before it got its own module; apps import it from
+# here.
+from phosh_toolkit.weak import weakly  # noqa: F401
 
 
 def spinner():

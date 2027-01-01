@@ -1,7 +1,8 @@
 """The connection form's check: validate the addresses, load the
 certificate, ask the server(s) and show the proxy's own login page when
 it asks for one (phosh-toolkit docs/shared-connection.md). Called by
-connection_form.ConnectionForm.check()."""
+connection_form.ConnectionForm.check(); it uses the form's rows and
+public methods only."""
 from gi.repository import Adw
 
 from phosh_toolkit import proxy_login, route, tls
@@ -35,7 +36,7 @@ def check(form, done):
     except route.AddressError as e:
         # addresses() checks the remote row first and marks the one
         # that failed; the local row may still carry a mark from apply().
-        form._address_message(str(e), not form.remote.has_css_class("error"))
+        form.address_message(str(e), not form.remote.has_css_class("error"))
         return False
     except tls.PasswordNeeded as e:
         form.password.set_visible(True)
@@ -45,7 +46,7 @@ def check(form, done):
         form.server_message.show(str(e), form.cert_row)
         return False
     form.password.remove_css_class("error")
-    http = form._client()
+    http = form.new_client()
     http.certificate = certificate
     http.certificate_hosts = (
         proxy_login.certificate_hosts(remote, form.certificate_hosts())
@@ -67,7 +68,7 @@ def check(form, done):
             done(None, None)
             return
         if getattr(error, "kind", None) == PROXY_LOGIN and \
-                form._proxy_login(error, http, remote, local, done):
+                form.show_proxy_login(error, http, remote, local, done):
             return
         if error is not None:
             if getattr(error, "kind", None) == CERTIFICATE_REQUIRED:
@@ -77,7 +78,7 @@ def check(form, done):
                 form.server_message.show(describe_error(error),
                                          form.remote, form.local)
             else:
-                form._address_message(describe_error(error), not remote)
+                form.address_message(describe_error(error), not remote)
             done(None, None)
             return
         local_answer = answers.get(route.LOCAL)
@@ -94,7 +95,7 @@ def show_proxy_login(form, error, http, remote, local, done):
     """Show the proxy's login page; afterwards check the form again.
     False if it can't be shown."""
     server = remote or local
-    push_pop = form._page_stack()
+    push_pop = form.page_stack()
     if push_pop is None or not proxy_login.available():
         return False
     push, pop = push_pop
@@ -116,7 +117,7 @@ def show_proxy_login(form, error, http, remote, local, done):
         page.disconnect(handler)
         if not state["signed_in"]:
             # Back without signing in.
-            form._address_message(describe_error(error), not remote)
+            form.address_message(describe_error(error), not remote)
             done(None, None)
 
     # The proxy's login page says itself what it is for.

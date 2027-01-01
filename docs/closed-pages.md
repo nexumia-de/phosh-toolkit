@@ -114,7 +114,7 @@ object of the app and would hold up the way back to the page below.
   the user leaves while the `Adw.PreferencesDialog` stays open, and the
   pages of an `Adw.NavigationView` inside an `Adw.Dialog`, stay if they
   hold themselves (tried in a bare window). Their handlers use
-  `widgets.weakly()`. A subpage still open when the preferences close is
+  `widgets.weakly()` (module `weak`). A subpage still open when the preferences close is
   freed.
 - **Widgets inside the page** that hold themselves, because their own
   children call them (a row, a preferences group, a menu), also hold the
