@@ -81,8 +81,8 @@ releases.
 |---|---|---|
 | Stable release | a GitHub release for the tag `<tag-prefix><version>` (default prefix `v`), not a draft, not a pre-release | GitHub's "latest release" of the repository; for a line `owner/repo <prefix>v*` the newest release by publication date whose tag matches and that is neither draft nor pre-release |
 | Release candidate | a version with a suffix (`v1.0.0-rc.1`) is a pre-release | never published |
-| Nightly | the pre-release `nightly`, or `<prefix>nightly` with a tag prefix `<prefix>v` (`emptio-v`: `emptio-nightly`); its assets are replaced by every push to the default branch, stale ones deleted | the release with that tag, if there is one; missing is not an error |
-| Bundles | assets whose name ends in `.flatpak`: the app and its sources for x86_64 and aarch64; the nightly app has the id `<app id>.Devel` | every `*.flatpak` asset of the release; other assets (screenshots, the Flathub manifest) are ignored |
+| Nightly | the pre-release `nightly`, or `<prefix>nightly` with a tag prefix `<prefix>v` (`emptio-v`: `emptio-nightly`); its assets are replaced by every push to the default branch once all new ones are uploaded (as `*.flatpak.next`), stale ones deleted | the release with that tag, if there is one; missing is not an error |
+| Bundles | assets whose name ends in `.flatpak`: the app and its sources for x86_64 and aarch64; the nightly app has the id `<app id>.Devel` | every `*.flatpak` asset of the release; other assets (screenshots, the Flathub manifest, `*.flatpak.next`) are ignored |
 | Complete | the job *Release bundles* attaches the bundles of both architectures when it creates the release | the run fails if a stable release has no stable app (not `.Devel`, not only sources) for x86_64 and aarch64 |
 | Branch | the workflow sets no branch, so the bundles have Flatpak's default `master` | `--default-branch=master`, `Branch=master` in the `.flatpakref` |
 | Notice | `repository_dispatch` with type `app-updated` and `client_payload.repository` (needs `PUBLISH_TOKEN`) | the event type starts a run; the payload is not read, every run rebuilds the whole repository from `apps.txt` |

@@ -1,0 +1,1 @@
+* **Fix**: [Flatpak workflow](../flatpak-workflow.md#release-channels), #289: *Publish nightly* uploads the new bundles under temporary names and replaces the published ones only when all are there (`scripts/publish-nightly.sh`); a failed upload leaves the previous nightly, its tag and its notes as they were.
