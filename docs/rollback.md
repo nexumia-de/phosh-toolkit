@@ -58,7 +58,10 @@ In the browser:
    must be the previous version: phosh-apps publishes whatever GitHub
    calls latest, which can be any other full release. For an app of a
    repository with several (Domus), it is instead the newest full
-   release with the app's tag prefix.
+   release with the app's tag prefix. Without any other full release
+   this way does not work: phosh-apps then keeps the app
+   [as it is published](app-repository.md#an-app-without-a-usable-release),
+   the bad version, and the run ends red.
 3. nexumia-de/phosh-apps → *Actions* → *Publish* → *Run workflow*.
 
 **Nuntius** has a full release `rolling` whose tag points at the same

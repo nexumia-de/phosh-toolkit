@@ -11,12 +11,13 @@ TESTS = Path(__file__).resolve().parent
 
 @pytest.fixture
 def run(tmp_path):
-    def call(text):
+    def call(text, actions="false"):
         (tmp_path / "test_x.py").write_text("import pytest\n" + text)
         return subprocess.run(
             [sys.executable, "-m", "pytest", "-p", "skip_guard", str(tmp_path)],
             cwd=tmp_path, capture_output=True, text=True,
-            env={**os.environ, "PYTHONPATH": str(TESTS)})
+            env={**os.environ, "PYTHONPATH": str(TESTS),
+                 "GITHUB_ACTIONS": actions})
     return call
 
 
@@ -43,6 +44,13 @@ def test_passed_expected_skips_and_xfail_pass(run, text):
     result = run(text)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "unexpected skips" not in result.stdout
+
+
+def test_no_skip_is_expected_in_github_actions(run):
+    result = run("def test_a(): pytest.skip('no user namespaces here')\n",
+                 actions="true")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "test_a: no user namespaces here" in result.stdout
 
 
 def test_both_jobs_use_the_guard():

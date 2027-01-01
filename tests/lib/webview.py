@@ -1,6 +1,6 @@
 """needs_webkit: the mark of tests that start a web view. The reason names
-what is missing; only the last one may skip in scripts/check.sh
-(tests/skip_guard.py)."""
+what is missing; only the last one may skip in scripts/check.sh,
+and not in CI (tests/skip_guard.py)."""
 import os
 import shutil
 
