@@ -50,7 +50,8 @@ def test_creates_the_file_once(fake):
     first = memory.read_text()
     assert import_line(toolkit) in first.splitlines()
     assert [line for line in first.splitlines() if line.startswith("@")] == [import_line(toolkit)]
-    assert "own\nAGENTS.md wins" in first
+    assert "in any other project ignore them" in first
+    assert "wins" not in first
     assert f"read `{toolkit}/agents/gtk-app.md` first" in first
     assert run("claude-memory.sh").returncode == 0
     assert memory.read_text() == first
@@ -100,19 +101,25 @@ def test_empty_home_is_refused(fake):
     assert "HOME is empty" in result.stderr
 
 
-def test_rules_check_wants_the_gtk_rules_of_a_gtk_app(fake, tmp_path):
+@pytest.mark.parametrize("git", [True, False])
+@pytest.mark.parametrize("folder", ["", "linux", "apps/culina/packages/linux"])
+def test_rules_check_wants_the_gtk_rules_of_a_gtk_app(fake, tmp_path, folder, git):
+    if not git and folder.count("/"):
+        pytest.skip("without Git only one folder level is searched")
     toolkit, memory, run = fake
     app = tmp_path / "app"
-    (app / "linux").mkdir(parents=True)
-    (app / "linux/AGENTS.md").write_text("@../../phosh-toolkit/agents/gtk-app.md\n")
+    (app / folder).mkdir(parents=True, exist_ok=True)
+    (app / folder / "AGENTS.md").write_text("@../phosh-toolkit/agents/gtk-app.md\n")
+    if git:
+        subprocess.run(["git", "init", "-q"], cwd=app, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=app, check=True)
     run("claude-memory.sh")
     result = run("rules-check.sh", cwd=app)
-    assert result.returncode == 1
-    assert f"read {toolkit}/agents/gtk-app.md" in result.stdout
-    memory.write_text(memory.read_text() + import_line(toolkit).replace("core.md", "gtk-app.md") + "\n")
-    assert run("rules-check.sh", cwd=app).returncode == 0
+    assert result.returncode == 0
+    assert f"read this file now: {toolkit}/agents/gtk-app.md" in result.stdout
     (toolkit / "agents/gtk-app.md").unlink()
-    assert "MISSING" in run("rules-check.sh", cwd=app).stdout
+    result = run("rules-check.sh", cwd=app)
+    assert result.returncode == 1 and "MISSING" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -165,12 +172,16 @@ def test_unpaired_marker_leaves_the_file_alone(fake):
 def test_rules_check(fake):
     toolkit, memory, run = fake
     before = run("rules-check.sh")
-    assert before.returncode == 1
-    assert "read " in before.stdout
+    assert before.returncode == 0
+    assert f"read this file now: {toolkit}/agents/core.md" in before.stdout
     assert "gtk-app" not in before.stdout
     run("claude-memory.sh")
-    assert run("rules-check.sh").returncode == 0
+    loaded = run("rules-check.sh")
+    assert loaded.returncode == 0
+    assert "read this file now" not in loaded.stdout
     memory.write_text("@/gone/agents/core.md\n")
-    assert run("rules-check.sh").returncode == 1
+    stale = run("rules-check.sh")
+    assert "imports the missing" in stale.stdout and "read this file now" in stale.stdout
     (toolkit / "agents/core.md").unlink()
-    assert "MISSING" in run("rules-check.sh").stdout
+    gone = run("rules-check.sh")
+    assert gone.returncode == 1 and "MISSING" in gone.stdout

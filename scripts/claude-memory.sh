@@ -49,8 +49,9 @@ awk -v b="$begin" -v e="$end" '
 gtk=${core%/core.md}/gtk-app.md
 {
   echo "$begin"
-  echo "The rules imported below are for nexumia-de repositories; a repository's own"
-  echo "AGENTS.md wins where it says otherwise. Where a repository's AGENTS.md imports"
+  echo "The rules imported below apply in nexumia-de repositories and in any repository"
+  echo "whose AGENTS.md imports them; in any other project ignore them."
+  echo "Where a repository's AGENTS.md imports"
   echo "agents/gtk-app.md and no heading \"Agent rules for Phosh GTK apps\" is in"
   echo "context, read \`$gtk\` first."
   echo "@${core// /\\ }"

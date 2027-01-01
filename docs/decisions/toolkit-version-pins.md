@@ -50,7 +50,9 @@ release that was already running, and it contradicted
    fails the *Precheck* and *Changelog* jobs when `job.workflow_ref`
    names a branch, or `toolkit-ref` differs from `job.workflow_sha`,
    because two callers had kept both (one on `@main`, one with an old
-   `toolkit-ref`).
+   `toolkit-ref`). It warns and passes when a context value is empty or
+   the ref has a form it does not know, rather than stopping every
+   app's CI over a change on GitHub's side.
 
 # Alternatives
 

@@ -37,8 +37,9 @@ instructions into a cloud session.[^cloud] No repository has to change.
 
 The block is the script's; everything else in the file is kept. Where
 `CLAUDE_CONFIG_DIR` is set, the file is in that directory. The block
-also says that the rules are for nexumia-de repositories and that a
-repository's own `AGENTS.md` wins.
+also says where the rules apply: in nexumia-de repositories and in any
+repository whose `AGENTS.md` imports them; in any other project they are
+to be ignored. It says nothing about which of two rules wins.
 
 # GTK apps
 
@@ -80,13 +81,20 @@ At session start, from a repository:
 bash ../phosh-toolkit/scripts/rules-check.sh
 ```
 
-It exits 0 when the user memory imports every file the repository needs,
-otherwise 1 and names what to read: `core.md`, and `gtk-app.md` where an
-`AGENTS.md` of the repository imports it (in a GTK app with the block as
-written here, always). It cannot see the agent's context: without the
-headings "Core agent rules" and, in a GTK app, "Agent rules for Phosh GTK
-apps" there, the agent reads the files anyway. `/context` in Claude Code
-lists the memory files that were loaded. If the script itself is missing, phosh-toolkit is not there: clone it to
+It names every file the repository needs: `core.md`, and `gtk-app.md`
+where a tracked `AGENTS.md` of the repository, at any depth, imports it.
+For a file the user memory does not import (with the block as written
+here, `gtk-app.md` in every GTK app) it prints "read this file now" and
+the absolute path. Exit status:
+
+- `0`: every needed file is there and readable; read the ones it says to.
+- `1`: a needed file is missing or not readable.
+
+It cannot see the agent's context: without the headings "Core agent
+rules" and, in a GTK app, "Agent rules for Phosh GTK apps" there, the
+agent reads the files anyway. `/context` in Claude Code lists the memory
+files that were loaded.
+If the script itself is missing, phosh-toolkit is not there: clone it to
 `../phosh-toolkit` and read `agents/core.md`.
 
 # Not verified
@@ -96,8 +104,8 @@ in a fresh cloud environment: that the clone works there without
 attaching phosh-toolkit, that the checkout survives into a session
 started from the cache, and that the session shows the rules. Check the
 first session after setting it up with `/memory` or the self-check.
-Whether Claude Code reads the file twice when the project's import is
-approved as well was not checked.
+With the project's import approved as well, Claude Code 2.1.358 loads
+`core.md` once.
 
 [^memory]: Claude Code documentation, memory, "Import additional files"
 [^cloud]: Claude Code documentation, cloud environments

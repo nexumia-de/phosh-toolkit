@@ -59,7 +59,8 @@ which the owner imports the file again.
 this repository's: the same rules, no review required, strict checks
 from GitHub Actions, `… / Flatpak OK` and `… / Changelog` for every job
 that calls those workflows on every pull request (not where a path filter
-limits the workflow or an `if:` the job), and none of the old job names. `examples/check.sh`
+limits the workflow, or the job's `if:` depends on another job through
+`needs.`), and none of the old job names. `examples/check.sh`
 runs it; an app gets it with `scripts/check.sh` once it copies those
 lines and pins a toolkit tag that has the script. A repository that does
 not require up-to-date branches on purpose passes `--not-strict` in its
@@ -83,8 +84,15 @@ gh api repos/nexumia-de/<repository>/rulesets/<id> > ruleset-live.json
 ../phosh-toolkit/scripts/check-ruleset.py --live ruleset-live.json
 ```
 
-`--live` also reports a required check that no job produces and every
-difference to the file. Where the first command prints `[]`, there is no
+`--live` checks in GitHub's ruleset: target, enforcement `active`, the
+default branch included and not excluded, the template's rules, no
+required review, strict checks (unless `--not-strict`), checks bound to
+GitHub Actions, and required checks that no job produces. Against the
+file it compares the included and excluded branches, the rule types
+(missing and extra) and the required check names. Not compared: the
+ruleset's name, the other parameters of the pull request rule (such as
+the merge methods), bypass actors, and any further ruleset of the
+repository. Where the first command prints `[]`, there is no
 ruleset; save that output and the script says so. Bypass actors are only
 returned to admins.
 

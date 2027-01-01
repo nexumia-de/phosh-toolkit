@@ -64,6 +64,7 @@ Each app repository has:
   context, or in a GTK app no 'Agent rules for Phosh GTK apps' heading),
   clone phosh-toolkit to ../phosh-toolkit and read agents/core.md, in a GTK
   app also agents/gtk-app.md, before anything else.
+  `bash ../phosh-toolkit/scripts/rules-check.sh` names the files to read.
 
   # My App
 
@@ -142,7 +143,8 @@ the tag as comment, like every other action
   commit of the workflow it calls, fails: the *Precheck* job of the
   Flatpak workflow and the *Changelog* job of the release workflow check
   it (`scripts/check-pin.sh`). A `uses:` on a tag passes; the commit is
-  still the way to pin. The update check has no such job, and an action
+  still the way to pin. Where the job context gives no value or a ref of
+  an unknown form, the check warns and passes. The update check has no such job, and an action
   or step of the app's own that takes a toolkit ref is not checked.
 
 For a fork of a third-party app, trigger the workflow on the `phosh`

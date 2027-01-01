@@ -48,6 +48,7 @@ If the lines above loaded nothing (no 'Core agent rules' heading in
 context, or in a GTK app no 'Agent rules for Phosh GTK apps' heading),
 clone phosh-toolkit to ../phosh-toolkit and read agents/core.md, in a GTK
 app also agents/gtk-app.md, before anything else.
+`bash ../phosh-toolkit/scripts/rules-check.sh` names the files to read.
 
 # My App
 

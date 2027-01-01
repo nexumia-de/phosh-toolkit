@@ -32,8 +32,10 @@ or require duplicated, drifting copies.
   project-level import alone left sessions without the rules
   ([loading the agent rules](../agent-rules-loading.md)). The user memory
   holds for **every** Claude Code project of this user, also one that is
-  not of nexumia-de; the block therefore says whom the rules are for and
-  that a repository's own `AGENTS.md` wins. `SKIP_CLAUDE_MEMORY=1` keeps
+  not of nexumia-de; the block therefore says where the rules apply
+  (nexumia-de repositories and those whose `AGENTS.md` imports them) and
+  to ignore them elsewhere. It sets no precedence between rules
+  ([open question](owner-chat-sessions.md#open-question)). `SKIP_CLAUDE_MEMORY=1` keeps
   `setup.sh` from writing it (a block already there stays; delete it by
   hand). Considered instead: a line in every repository (the same external
   import, or a copy of the rules that drifts); a SessionStart hook per

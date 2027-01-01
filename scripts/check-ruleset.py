@@ -85,8 +85,11 @@ def expected_checks(repository):
             continue
         for job, body in jobs:
             call = CALL.search(body)
-            # A skipped call reports no check of the jobs inside it.
-            if call and call[1] in REQUIRED and not re.search(r"(?m)^    if:", body):
+            # A call skipped because of another job (the self-test's "app")
+            # reports no check of the jobs inside it. Other conditions are
+            # no reason to leave the check out.
+            condition = re.search(r"(?m)^    if:(.*(?:\n {5,}.*)*)", body)
+            if call and call[1] in REQUIRED and not (condition and "needs." in condition[1]):
                 found.append(f"{job_name(job, body)} / {REQUIRED[call[1]]}")
     return found
 
@@ -116,8 +119,11 @@ def protection(ruleset, template, strict):
     for key in ("target", "enforcement"):
         if ruleset.get(key) != template[key]:
             errors.append(f'"{key}" must be "{template[key]}"')
-    if "~DEFAULT_BRANCH" not in ruleset.get("conditions", {}).get("ref_name", {}).get("include", []):
+    branches = ruleset.get("conditions", {}).get("ref_name", {})
+    if "~DEFAULT_BRANCH" not in branches.get("include", []):
         errors.append('the ruleset does not include "~DEFAULT_BRANCH"')
+    if {"~DEFAULT_BRANCH", "~ALL"} & set(branches.get("exclude", [])):
+        errors.append("the ruleset excludes the default branch")
     have, want = rules(ruleset), rules(template)
     errors += [f'rule "{kind}" is missing' for kind in want if kind not in have]
     reviews = have.get("pull_request", {}).get("required_approving_review_count", 0)
@@ -168,6 +174,15 @@ def live_problems(repository, path, ruleset, template, strict):
         if not reported(c, repository)
     ]
     if ruleset is not None:
+        for key in ("include", "exclude"):
+            ours, theirs = (
+                sorted(r.get("conditions", {}).get("ref_name", {}).get(key, []))
+                for r in (ruleset, live)
+            )
+            if ours != theirs:
+                errors.append(f"branch {key} is {theirs}, in the file {ours}")
+        errors += [f'rule "{k}" of the file is missing' for k in rules(ruleset) if k not in rules(live)]
+        errors += [f'rule "{k}" is not in the file' for k in rules(live) if k not in rules(ruleset)]
         wanted = [c["context"] for c in required(ruleset)]
         errors += [f'check "{c}" of the file is not required' for c in wanted if c not in contexts]
         errors += [f'check "{c}" is required but not in the file' for c in contexts if c not in wanted]

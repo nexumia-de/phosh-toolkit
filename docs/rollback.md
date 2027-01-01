@@ -14,7 +14,11 @@ sources:
 The nexumia repository keeps no history: every publish builds it anew
 (`ostree init`) from each app's newest release,[^build-site] so there is
 no older commit for `flatpak update` to go back to. The previous version
-is what the app's previous GitHub release holds.
+is what the app's previous GitHub release holds. phosh-apps is about to
+keep one previous version of each stable app; once phosh-apps documents
+`docs/rollback.md`
+(`github.com/nexumia-de/phosh-apps/blob/main/docs/rollback.md`), follow
+that page instead.
 
 There are two ways. **A** takes the bad release out of the repository and
 installs from it again: simpler, everyone is protected, and updates keep

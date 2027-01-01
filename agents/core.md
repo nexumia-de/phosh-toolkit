@@ -43,9 +43,7 @@ on every turn. Spend tokens on the task, not on context.
 
 These rules are for sessions the owner writes in directly
 ([decision](../docs/decisions/owner-chat-sessions.md)). A task from the
-firm does none of this: its text says how it ends. These rules are for
-nexumia-de repositories, and a repository's own `AGENTS.md` wins where it
-says otherwise.
+firm does none of this: its text says how it ends.
 
 - A small change (at most three files; nothing of stored data, sync,
   credentials, workflows or releases) the main agent makes itself:

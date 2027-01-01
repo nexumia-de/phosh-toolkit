@@ -70,3 +70,15 @@ def test_the_check_runs_before_the_chosen_scripts(workflow):
     own = text.index("ref: ${{ job.workflow_sha }}")
     run = text.index("run: .phosh-toolkit/scripts/check-pin.sh")
     assert own < run < text.index("ref: ${{ inputs.toolkit-ref || job.workflow_sha }}")
+
+
+@pytest.mark.parametrize("workflow", ["flatpak.yml", "release.yml"])
+def test_the_workflow_passes_the_job_context(workflow):
+    text = (ROOT / ".github/workflows" / workflow).read_text()
+    step = text[text.index("- name: Check the toolkit pin") : text.index("run: .phosh-toolkit/scripts/check-pin.sh")]
+    assert [line.strip() for line in step.splitlines()[2:] if line.strip()] == [
+        "WORKFLOW_REF: ${{ job.workflow_ref }}",
+        "WORKFLOW_SHA: ${{ job.workflow_sha }}",
+        "WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}",
+        "TOOLKIT_REF: ${{ inputs.toolkit-ref }}",
+    ]

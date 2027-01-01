@@ -160,13 +160,26 @@ Worked out by the agent that wrote this record, not asked of the owner:
   art_standalone, bionic_translation;
   [log entries](log-entries-as-files.md)) do not get the rule from their
   own files. Since 2027-01-01 a user memory that
-  [loads the rules](../agent-rules-loading.md) brings it to them too; their
-  own `AGENTS.md` wins where it says otherwise (art_standalone: never
-  squash).
+  [loads the rules](../agent-rules-loading.md) brings it to the
+  nexumia-de ones too ([open question](#open-question)).
 - "Only the firm … tags releases" in the `AGENTS.md` of quest-arc and
   tabularium (section "Releases", read 2026-12-28) contradicts this
   record. Each file needs the change in its own pull request; the session
   that wrote this record could not write to those repositories, so an
   issue is needed in each.
+
+# Open question
+
+For the owner, not decided. This record says an owner chat session
+squash merges, and since 2027-01-01 it also reaches repositories whose
+own `AGENTS.md` says "merge commit, never squash":
+android_translation_layer for its own pull requests, art_standalone and
+bionic_translation for the pull request that brings in upstream (which
+"A repository's own rules stay" above already covers). Options:
+
+- A repository's own merge method wins over "squash merge" here; who
+  merges and releases stays as above.
+- "Squash merge" holds in owner chat sessions there too, and those
+  `AGENTS.md` files say so or get an exception.
 
 [^github-merge]: GitHub Docs, REST API, merge a pull request

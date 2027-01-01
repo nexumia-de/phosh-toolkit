@@ -116,10 +116,35 @@ def test_a_path_filter_on_push_still_demands_the_check(check, tmp_path):
     assert '"flatpak / Flatpak OK" is not required' in check("release / Changelog").stdout
 
 
-def test_a_conditional_call_is_not_demanded(check, tmp_path):
+def conditional(tmp_path, condition):
     path = tmp_path / ".github/workflows/flatpak.yml"
-    path.write_text(path.read_text().replace("    uses:", "    if: false\n    uses:"))
+    path.write_text(path.read_text().replace("    uses:", f"    if: {condition}\n    uses:"))
+
+
+@pytest.mark.parametrize(
+    "condition",
+    ["needs.changes.outputs.workflow == 'true'", ">-\n      github.actor != 'x' &&\n      needs.a.result == 'success'"],
+)
+def test_a_call_that_depends_on_another_job_is_not_demanded(check, tmp_path, condition):
+    conditional(tmp_path, condition)
     assert check("release / Changelog").returncode == 0
+
+
+def test_another_condition_does_not_hide_a_required_check(check, tmp_path):
+    """domus: one call per app, each with an "if:" on the chosen app."""
+    (tmp_path / ".github/workflows/flatpak.yml").unlink()
+    call = """  {0}:
+    if: github.event_name != 'workflow_dispatch' || inputs.app == '{0}'
+    uses: nexumia-de/phosh-toolkit/.github/workflows/release.yml@{1}
+"""
+    apps = ["emptio", "mixtura", "culina"]
+    (tmp_path / ".github/workflows/release.yml").write_text(
+        "on:\n  pull_request:\njobs:\n" + "".join(call.format(a, "a" * 40) for a in apps)
+    )
+    assert check(*[f"{a} / Changelog" for a in apps]).returncode == 0
+    result = check("CI OK")
+    assert result.returncode == 1
+    assert result.stdout.count("/ Changelog\" is not required") == 3
 
 
 @pytest.fixture
@@ -161,6 +186,26 @@ def test_live_check_no_job_reports(live, context):
     result = live(github(*GOOD, context))
     assert result.returncode == 1
     assert f'"{context}" is required, but no job' in result.stdout
+
+
+@pytest.mark.parametrize(
+    "edit, message",
+    [
+        (lambda r: r["conditions"]["ref_name"].update(exclude=["~DEFAULT_BRANCH"]), "excludes the default"),
+        (lambda r: r["conditions"]["ref_name"].update(exclude=["refs/heads/main"]), "branch exclude is"),
+        (lambda r: r["conditions"]["ref_name"].update(include=["~DEFAULT_BRANCH", "refs/heads/x"]), "branch include is"),
+        (lambda r: r.update(enforcement="evaluate"), '"enforcement" must be "active"'),
+        (lambda r: r.update(enforcement="disabled"), '"enforcement" must be "active"'),
+        (lambda r: r["rules"].pop(0), 'rule "deletion" of the file is missing'),
+        (lambda r: r["rules"].append({"type": "update"}), 'rule "update" is not in the file'),
+    ],
+)
+def test_live_ruleset_differences(live, edit, message):
+    ruleset = github(*GOOD)
+    edit(ruleset)
+    result = live(ruleset)
+    assert result.returncode == 1
+    assert message in result.stdout
 
 
 def test_no_live_ruleset_and_a_list_are_reported(live):
