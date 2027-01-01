@@ -94,3 +94,24 @@ def test_a_widget_is_freed_on_the_main_loop(slow_post, call):
     resume.set()
     run_until(lambda: freed)
     assert freed == [threading.main_thread()]
+
+
+def test_answers_follow_one_another():
+    """`after` waits for the other call, then() for the end of its own."""
+    go_on, order = threading.Event(), []
+
+    def first():
+        assert go_on.wait(10)
+        order.append("first")
+
+    one = tasks.Answer(first, lambda *_: order.append("first done"))
+    two = tasks.Answer(order.append, lambda *_: order.append("second done"),
+                       "second", after=one)
+    two.then(lambda: order.append("waited"))
+    assert not one.arrived and not two.arrived
+    go_on.set()
+    run_until(lambda: "waited" in order)
+    assert one.arrived and two.arrived
+    assert order == ["first", "first done", "second", "second done", "waited"]
+    two.then(lambda: order.append("at once"))
+    assert order[-1] == "at once"

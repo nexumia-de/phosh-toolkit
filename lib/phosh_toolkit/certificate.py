@@ -43,11 +43,18 @@ class CertificateFile:
     def describe(self):
         """One line for the certificate row: whose it is and until when, or
         why it can't be used."""
+        return self.examine()[1]
+
+    def examine(self):
+        """(what load() returns or raises, the line of describe()), with
+        the keyring asked only once. Blocks like load() on the keyring's
+        prompt (worker thread)."""
         try:
             cert = self.load()
         except (OSError, tls.CertificateError) as e:
-            return f"Can't be used: {e}"
+            # Without the traceback, whose frames would stay with it.
+            return e.with_traceback(None), f"Can't be used: {e}"
         subject, expires = tls.describe(cert)
         if expires is not None:
-            return f"{subject}, valid until {expires.format('%x')}"
-        return subject
+            subject = f"{subject}, valid until {expires.format('%x')}"
+        return cert, subject

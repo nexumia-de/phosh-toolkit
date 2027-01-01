@@ -88,7 +88,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `downloads`, `transfer_queue`, `download_attempt`, `download_fetch`, `download_publish`, `download_queue`, `download_storage`, `download_network`, `download_budget` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit shared by its workers and a network condition; a root outside the app with `state_dir`, hidden parts, `safe_name()` ([downloads](downloads.md)) |
 | `uploads`, `webdav`, `upload_queue`, `upload_channel`, `upload_form` | form only | `Uploader(state_dir, send, notify)`: local files to a WebDAV folder beside the server, queued, one at a time, never replacing a file, with the download network condition; `UploadForm` for the connection page ([uploads](uploads.md)) |
 | `redact` | no | `redact(text, secret)`: text for a log line without the media proxy's secret and queries |
-| `tasks` | no | `run(fn, done)`: worker thread, result on the main loop at `GLib.PRIORITY_DEFAULT` (an idle source waits behind every redraw and never runs while slow frames keep a spinner or video redrawing; apps hand their own worker results over the same way); `fn`, `done`, the arguments and the result or error are let go on the main loop, never on the worker, so a call may hold the last reference to a closed page (#165) |
+| `tasks` | no | `run(fn, done)`: worker thread, result on the main loop at `GLib.PRIORITY_DEFAULT` (an idle source waits behind every redraw and never runs while slow frames keep a spinner or video redrawing; apps hand their own worker results over the same way); `fn`, `done`, the arguments and the result or error are let go on the main loop, never on the worker, so a call may hold the last reference to a closed page (#165). `Answer(fn, done, *args, after=)` is a call whose end others can wait for: `then(callback)`, `arrived`; with `after` it starts once another one has arrived |
 | `collector` | no | `install()`: Python's cycle collector runs on the main loop only, looked at every 5 s (all objects at the latest after 5 minutes, unless the app is idle), never on a worker, where it freed closed pages while the main thread drew and crashed GTK (nexumia-de/nauta#153). `tasks` installs it on import, `closing.Closer` when it is made; an app with other threads and neither of them calls it itself. It starts with the main loop; a process without one keeps Python's automatic runs. `free(object)` collects a closed window at once and again while a worker holds it; `closing` calls it (#253) |
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed), except a temporary file changed in the last 10 minutes, which a fetch may be writing; files are written to a temporary name and renamed, and a cached file that does not decode is deleted and fetched once more, so a write cut short never hides an image for good |
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
@@ -97,7 +97,7 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; passes on `weakly`; `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
 | `closing` | yes | `Closer(package)`: `follow(window, nav)` empties the app's closed pages and dialogs so that they are freed, `replace(nav, pages)`, `free_window(window)` for an app that runs on without a window, collected on the main thread; `closed(page)` for late answers, `keep(page)` for a page shown again ([closed pages](closed-pages.md)) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
-| `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account)`; `add_to(group)`. For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
+| `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account, done)`; `add_to(group)`. The saved certificate is read in a worker ([below](#the-keyring-and-the-main-thread)). For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
 | `connection_form` | yes | `ConnectionForm`: server address, client certificate (through `certificate_rows`), home Wi-Fi groups |
 | `home_networks`, `connection_check` | yes | parts of `ConnectionForm`: `HomeNetworks` is the home Wi-Fi list (saved networks, Add Current Wi-Fi, Add Wi-Fi by Name); `connection_check` is `check()` with the proxy's login page and `describe_error()`. Apps keep importing `ConnectionForm` and `describe_error` from `connection_form` |
 | `form_message` | yes | `FormMessage(group)`: the wrapping error or note line under a preferences group ([form messages](#form-messages)) |
@@ -641,7 +641,7 @@ login is tested everywhere.
 certificate password) and the "Home Network" group (local address, home
 Wi-Fi list with "Add Current Wi-Fi"). Apps use it on their first-run
 page and in the preferences. `check(done)` validates the addresses,
-loads the certificate and probes both addresses; `apply(account)`
+loads the certificate and probes both addresses; `apply(account, done)`
 writes the addresses and keeps or deletes the certificate.
 The form owns its parts: `certificate_rows`, `home_networks`
 (`form.home_networks`; `form.networks`, `add_current`, `add_named` and
@@ -658,6 +658,36 @@ refused (`route.normalize`): it would be saved in the account file and
 shown in the form. `apply()` forgets the proxy's Basic credentials and
 session cookies of every origin that is no longer the remote or local
 address, also when the remote address is only cleared.
+
+## The keyring and the main thread
+
+A locked keyring answers only after its unlock prompt, and a call on the
+main thread freezes the window until then (#279). The form therefore
+reads and writes the keyring in a worker:
+
+- It shows at once and fills itself when the keyring has answered: the
+  certificate's subtitle ("Saved" until then), the proxy login and the
+  cookies. What the person typed or removed meanwhile stays. The reads
+  follow one another, since each may open a prompt. `form.reading.arrived`
+  says whether all came; `form.reading.then(callback)` waits for it.
+- `check(done)` waits for that answer and then returns `True`, also when
+  the error of the saved certificate is only shown later; `done(None,
+  None)` follows. Wrong addresses and a wrong chosen file still return
+  `False` at once. A saved certificate that could not be read (prompt
+  dismissed) is read again by the next check.
+- `apply(account, done)` writes in a worker and calls `done(error)` on the
+  main loop. `account.certificate` is set by then, so the app saves the
+  account and loads the certificate and the proxy's login in `done`, not
+  after `apply()`.
+- `apply(account)` without `done` **still blocks**: callers from before
+  read the keyring right after it. New code passes `done`.
+- A form that is gone when the answer comes is not filled and not kept;
+  a waiting `check()` or `apply()` keeps it.
+
+Tests `tests/lib/test_keyring_worker.py`, with a keyring that refuses the
+main thread and can be held back like a prompt; no real prompt was
+tested. `UploadForm` and `proxy_login.sign_in()` still ask on the main
+thread (#286).
 
 ## Form messages
 
