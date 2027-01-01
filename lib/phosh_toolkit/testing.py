@@ -35,8 +35,8 @@ def webkit_sandbox_works():
     """WebKitGTK outside Flatpak runs its web processes in a bubblewrap
     sandbox with a user namespace and aborts the whole process when that
     fails (Ubuntu 24.04 restricts unprivileged user namespaces through
-    AppArmor, e.g. on GitHub's runners). Tests that start a web view skip
-    unless this works."""
+    AppArmor; a CI job can allow them with sysctl). Tests that start a web
+    view skip unless this works."""
     bwrap = shutil.which("bwrap")
     if bwrap is None:
         return False
