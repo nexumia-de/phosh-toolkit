@@ -73,9 +73,10 @@ What the two sides agree on. The app side is the Flatpak workflow
 (`.github/workflows/flatpak.yml`, jobs *Release bundles*, *Publish
 nightly* and *Notify the publish repository*), the other side is
 `scripts/build-site.sh` in phosh-apps. A change to one line here is a
-change in both repositories. No test pins the side that reads;
-phosh-apps' pull request check builds the site from the apps' real
-releases.
+change in both repositories. The side that reads is pinned by
+phosh-apps' tests (`tests/test-fetch.sh`, `tests/test-site.sh`) against
+recorded releases and made-up bundles; its pull request check downloads
+real releases only for new or changed lines of `apps.txt`.
 
 | What | Apps write | phosh-apps reads |
 |---|---|---|
