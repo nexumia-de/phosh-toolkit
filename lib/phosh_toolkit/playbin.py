@@ -26,6 +26,21 @@ def make(uri):
     return pipeline
 
 
+def ready_video_sink(pipeline):
+    """Take the video sink to READY before the pipeline starts. Call it on
+    the main thread. gtk4paintablesink asks the main thread for the
+    display on its way from NULL to READY and waits for the answer.
+    playsink makes that step on a streaming thread while it holds its
+    lock, unless the sink is READY already. A shut_down() in that moment
+    waited on the main thread for the same lock: the app was frozen
+    (GStreamer 1.28.6, nexumia-de/phosh-toolkit#314). A failure is left to
+    playsink, which tries again and reports it. shut_down() takes the sink
+    back to NULL with the pipeline."""
+    sink = pipeline.props.video_sink
+    if sink is not None:
+        sink.set_state(Gst.State.READY)
+
+
 def start_decoder(pipeline):
     """Take decodebin3 to PAUSED before the pipeline starts its source.
     uridecodebin3 (GStreamer 1.24.2, the same code in 1.28.7) starts

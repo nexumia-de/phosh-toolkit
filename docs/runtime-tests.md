@@ -106,7 +106,7 @@ GitHub's runners were not tried there.
 | Pensum | `e749b48` | 960 passed, 4 failed, 11 errors, 34 skipped | `git`; 1 was a closed page, that file passes since |
 | Reperio | `470d4c3` | 965 passed, 5 failed, 2 errors, 4 skipped | 2 need `git`, at least 2 of the others the stable app id |
 | Nauta | `2244cdc` | 791 passed, 5 failed, 1 skipped | closed page, swipe, reorder, selection; without `test_uploads_ui.py`, which needs the WebDAV server |
-| Ephyra | `ad17400` | not complete | one player test hangs in `playbin.shut_down()`, one seek bar test fails; the closed pages (39) pass, the uploads (38) with `PHOSH_TOOLKIT_TESTS` |
+| Ephyra | `ad17400` | not complete | one player test hung in `playbin.shut_down()`, one seek bar test fails; with the fix for #314 the 41 tests of seven player files pass (`c60c28e`); the closed pages (39) pass, the uploads (38) with `PHOSH_TOOLKIT_TESTS` |
 
 Semita, Nuntius (Rust) and Ludus were not tried. FP6 Settings is not a
 Flatpak.
