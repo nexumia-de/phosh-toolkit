@@ -41,7 +41,7 @@ release with them is tagged.
 | `uploads` | `Uploader`: one worker over the queue, retry with backoff; allowed/blocked, add, cancel, pause and resume come from `transfer_queue.Control`, which `Downloader` uses too ([downloads](downloads.md#modules)) |
 | `webdav` | `upload()`: one file (PROPFIND, MKCOL, PUT to a hidden part, length check, MOVE without overwriting); `stat()`, `make_folders()`, `delete()`, `part_path()`, `check_target()` |
 | `upload_queue` | `UploadJob`, the entry of the saved queue (`download_queue.Queue` with `job_type=UploadJob`) |
-| `upload_channel` | `Folder`: the request function (address, Basic auth, the app's `http.Client`); `Credentials` in the keyring; `normalize()` |
+| `upload_channel` | `Folder`: the request function (address, Basic auth, the app's `http.Client`); `Credentials` in the keyring, with the address they are for; `set_address()`; `normalize()` |
 | `upload_form` | `UploadForm`: the "Uploads" groups of the connection page (GTK) |
 
 `http.Client.request()` gained `length=`, `progress=` and
@@ -54,8 +54,11 @@ never held in memory, and never sent again to a redirect.
 from phosh_toolkit import download_network, download_storage, upload_channel
 from phosh_toolkit.uploads import Uploader, UploadJob
 
-user, password = upload_channel.Credentials(keyring).get()
-folder = upload_channel.Folder(connection.client, account.upload_url,
+login = upload_channel.Credentials.of(keyring, account)
+# In a worker: the keyring may prompt.
+user, password = login.get()
+# login.address, not account.upload_url: that may be another one by now.
+folder = upload_channel.Folder(connection.client, login.address,
                                user, password)
 uploader = Uploader(data_dir, folder,
                     notify=lambda job: GLib.idle_add(
@@ -180,7 +183,42 @@ prompt would freeze the window
   on. `apply(account)` without `done` **still blocks**.
 - A login that could not be read (prompt dismissed) is not forgotten by
   saving with empty login fields; typing one replaces it, and turning
-  uploads off removes it.
+  uploads off removes it. The same holds for a login of another address.
+
+# The login and its address
+
+The address is in the account file, the login in the keyring, and either
+can refuse a save: after a dismissed unlock prompt the keyring still has
+the login from before. It must not go to the new address (#321,
+nexumia-de/ephyra#189, nexumia-de/nauta#254). So the keyring entry names
+its address:
+
+```json
+{"user": "anna", "password": "…", "address": "https://media.example.org/dav"}
+```
+
+- `Credentials.of(keyring, account)` gives only the login stored for
+  `account.upload_url`. For another one `read()` raises `OtherAddress`, a
+  `KeyringUnavailable`: unknown, not none, so nothing removes a login that
+  may just be being saved. `get()` gives `("", "")`.
+- An entry **without an address** (Ephyra up to 0.8.0, Nauta up to 0.7.2)
+  is read only while the account says that its address has not changed
+  since: it has `upload_login_addressed` (Ephyra) or `upload_login_named`
+  (Nauta), and that is false. Both names are in users' account files and
+  stay. An account with neither field reads no such entry; a new app needs
+  no field.
+- `set_address(account, url)` sets the address and notes the first change
+  in that field. `UploadForm.apply()` uses it on the account it is given;
+  an app that gives it a copy takes over both fields once the login is
+  kept, not before: until then the old address keeps its old login.
+- `Credentials(keyring)` without an address checks nothing. It is for
+  removing the login (`set("", "")`), never for sending it.
+
+Tests `tests/lib/test_upload_address.py`, with a stand-in keyring. Checked
+once by hand with a real gnome-keyring (2027-01-01): entries stored by
+toolkit v0.33.2 and by both apps' wrappers are read, and after a save
+refused by the locked keyring the old login is not given for the new
+address at the next start. Not tested through the Secret portal.
 
 # Server setup (for the owner)
 

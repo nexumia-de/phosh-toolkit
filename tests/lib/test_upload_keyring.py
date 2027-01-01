@@ -27,11 +27,16 @@ from webdav_server import WebDavServer  # noqa: E402
 URL = "https://media.example.org/dav"
 
 
+def have_login(keyring, url):
+    """`keyring` has the login anna / secret for `url`."""
+    keyring.strict = False
+    upload_channel.Credentials(keyring, url).set("anna", "secret")
+    keyring.strict = True
+
+
 @pytest.fixture
 def keyring(prompting_keyring):
-    """One that has the login anna / secret."""
-    upload_channel.Credentials(prompting_keyring).set("anna", "secret")
-    prompting_keyring.strict = True
+    have_login(prompting_keyring, URL)
     return prompting_keyring
 
 
@@ -53,9 +58,11 @@ def login(form):
     return form.user.get_text(), form.password.get_text()
 
 
-def stored(keyring):
-    value = saved(keyring, upload_channel.KIND)
-    return value and tuple(json.loads(value).values())
+def stored(keyring, url=URL):
+    """(user, password) in the keyring, which has them for `url`."""
+    value = json.loads(saved(keyring, upload_channel.KIND) or "null")
+    assert value is None or value["address"] == url
+    return value and (value["user"], value["password"])
 
 
 def test_form_fills_itself_once_the_keyring_answers(keyring):
@@ -102,6 +109,7 @@ def test_late_answer_keeps_what_was_typed(keyring, typed, filled):
 
 
 def test_check_waits_for_the_keyring(keyring, dav):
+    have_login(keyring, dav.url)
     keyring.answered.clear()
     form, _ = make(keyring, dav.url)
     results = []
@@ -125,6 +133,7 @@ def test_check_refuses_a_bad_address_at_once(keyring):
 
 
 def test_an_edit_while_check_waits_drops_it(keyring, dav):
+    have_login(keyring, dav.url)
     keyring.answered.clear()
     form, _ = make(keyring, dav.url)
     results = []
@@ -162,7 +171,8 @@ def test_apply_before_the_answer_loses_nothing(keyring):
     assert account.upload_url == "https://media.example.org/new"
     keyring.answered.set()
     run_until(lambda: done)
-    assert stored(keyring) == ("anna", "secret") and not form.unsaved
+    assert stored(keyring, account.upload_url) == ("anna", "secret")
+    assert not form.unsaved
 
 
 def test_apply_raises_for_a_bad_address(keyring):
@@ -212,10 +222,11 @@ def test_apply_without_done_has_written_when_it_returns(keyring):
     form, account = make(keyring)
     form.address.set_text(URL + "/new")
     form.apply(account)
-    assert stored(keyring) == ("anna", "secret") and not form.unsaved
+    assert stored(keyring, URL + "/new") == ("anna", "secret")
+    assert not form.unsaved
     form.password.set_text("new")
     form.apply(account)
-    assert stored(keyring) == ("anna", "new")
+    assert stored(keyring, URL + "/new") == ("anna", "new")
     settle()        # the late first answer changes nothing
     assert login(form) == ("anna", "new")
 
@@ -240,7 +251,7 @@ def test_a_login_that_could_not_be_read_is_not_forgotten(
     form.user.set_text("bob")
     form.apply(account, done.append)
     run_until(lambda: len(done) == 2)
-    assert stored(keyring) == ("bob", "")
+    assert stored(keyring, URL + "/new") == ("bob", "")
 
 
 def test_a_closed_form_drops_the_late_answer(keyring):
