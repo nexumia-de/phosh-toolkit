@@ -38,7 +38,7 @@ release with them is tagged.
 
 | Module | Job |
 |---|---|
-| `uploads` | `Uploader`: one worker over the queue; allowed/blocked, cancel, pause, resume, retry with backoff |
+| `uploads` | `Uploader`: one worker over the queue, retry with backoff; allowed/blocked, add, cancel, pause and resume come from `transfer_queue.Control`, which `Downloader` uses too ([downloads](downloads.md#modules)) |
 | `webdav` | `upload()`: one file (PROPFIND, MKCOL, PUT to a hidden part, length check, MOVE without overwriting); `stat()`, `make_folders()`, `delete()`, `part_path()`, `check_target()` |
 | `upload_queue` | `UploadJob`, the entry of the saved queue (`download_queue.Queue` with `job_type=UploadJob`) |
 | `upload_channel` | `Folder`: the request function (address, Basic auth, the app's `http.Client`); `Credentials` in the keyring; `normalize()` |

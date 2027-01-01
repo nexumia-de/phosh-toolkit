@@ -4,7 +4,7 @@ row per saved network with a remove button, "Add Current Wi-Fi" and
 connection_form.ConnectionForm."""
 from gi.repository import Adw, GLib, Gtk
 
-from phosh_toolkit.widgets import weakly
+from phosh_toolkit.weak import weakly
 
 
 class HomeNetworks:

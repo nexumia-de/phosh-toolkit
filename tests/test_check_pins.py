@@ -1,0 +1,165 @@
+"""scripts/check_pins.py: the places an app pins the toolkit in."""
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import check_pins  # noqa: E402
+
+ONE = "1" * 40
+TWO = "2" * 40
+
+MANIFEST = """\
+id: de.nexumia.Test
+modules:
+  - name: other
+    sources:
+      - type: git
+        commit: {other}
+  - name: phosh-toolkit
+    buildsystem: simple
+    sources:
+      - type: git
+        url: https://github.com/nexumia-de/phosh-toolkit.git
+        tag: v0.26.2
+        commit: {commit}
+  - name: app
+    sources:
+      - type: dir
+        path: .
+"""
+WORKFLOW = """\
+jobs:
+  flatpak:
+    uses: nexumia-de/phosh-toolkit/.github/workflows/flatpak.yml@{commit} # v0.26.2
+  other:
+    steps:
+      - uses: actions/checkout@{other} # v7
+"""
+PRE_COMMIT = """\
+repos:
+  - repo: https://github.com/nexumia-de/phosh-toolkit
+    # The commit of the toolkit tag the app's workflows pin.
+    rev: {commit}  # frozen: v0.26.2
+    hooks:
+      - id: phosh-metadata
+  - repo: https://github.com/fsfe/reuse-tool
+    rev: {other}
+"""
+OTHER = "f" * 40
+
+
+def app(root, workflow=ONE, manifest=ONE, pre_commit=None):
+    (root / ".github" / "workflows").mkdir(parents=True)
+    (root / ".github" / "workflows" / "flatpak.yml").write_text(
+        WORKFLOW.format(commit=workflow, other=OTHER))
+    (root / "de.nexumia.Test.yml").write_text(
+        MANIFEST.format(commit=manifest, other=OTHER))
+    if pre_commit:
+        (root / ".pre-commit-config.yaml").write_text(
+            PRE_COMMIT.format(commit=pre_commit, other=OTHER))
+
+
+def test_finds_each_place_and_no_other_pin(tmp_path):
+    app(tmp_path, pre_commit=ONE)
+    found = check_pins.pins(tmp_path, [tmp_path / "de.nexumia.Test.yml"])
+    assert found == {
+        ".github/workflows/flatpak.yml:3": ONE,
+        "de.nexumia.Test.yml (module phosh-toolkit)": ONE,
+        ".pre-commit-config.yaml": ONE,
+    }
+
+
+def test_same_commit_everywhere_says_so(tmp_path, capsys):
+    app(tmp_path)
+    assert check_pins.main(["--root", str(tmp_path)]) == 0
+    assert "all at the same ref" in capsys.readouterr().out
+
+
+def test_a_difference_only_warns(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    app(tmp_path, manifest=TWO)
+    assert check_pins.main(["--root", str(tmp_path)]) == 0
+    error = capsys.readouterr().err
+    assert error.startswith("warning:") and ONE[:12] in error and TWO[:12] in error
+
+
+def test_a_difference_is_an_annotation_in_actions(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    app(tmp_path, pre_commit=TWO)
+    assert check_pins.main(["--root", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.startswith("::warning::")
+
+
+def test_strict_fails_on_a_difference(tmp_path, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    app(tmp_path, manifest=TWO)
+    assert check_pins.main(["--root", str(tmp_path), "--strict"]) == 1
+
+
+def test_an_app_without_the_toolkit_passes(tmp_path, capsys):
+    assert check_pins.main(["--root", str(tmp_path), "missing.yml"]) == 0
+    assert "0 pin(s)" in capsys.readouterr().out
+
+
+def test_the_submodule_is_read_from_the_commit(tmp_path):
+    app(tmp_path)
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t",
+                        "-c", "user.email=t@invalid", *args], check=True,
+                       capture_output=True)
+    git("init", "-q")
+    (tmp_path / ".gitmodules").write_text(
+        '[submodule "toolkit"]\n\tpath = toolkit\n'
+        "\turl = https://github.com/nexumia-de/phosh-toolkit.git\n"
+        '[submodule "other"]\n\tpath = other\n'
+        "\turl = https://github.com/flathub/shared-modules.git\n")
+    git("update-index", "--add", "--cacheinfo", f"160000,{TWO},toolkit")
+    git("update-index", "--add", "--cacheinfo", f"160000,{OTHER},other")
+    git("add", ".gitmodules")
+    git("commit", "-q", "-m", "submodules")
+    assert check_pins.submodules(tmp_path) == {"submodule toolkit": TWO}
+
+
+def test_two_refs_in_one_workflow_file_are_both_compared(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    app(tmp_path)
+    path = tmp_path / ".github" / "workflows" / "flatpak.yml"
+    path.write_text(path.read_text() + (
+        "  release:\n"
+        f"    uses: nexumia-de/phosh-toolkit/.github/workflows/release.yml@{TWO} # v0.27.0\n"))
+    found = check_pins.workflows(tmp_path)
+    assert found == {".github/workflows/flatpak.yml:3": ONE,
+                     ".github/workflows/flatpak.yml:8": TWO}
+    assert check_pins.main(["--root", str(tmp_path), "--strict"]) == 1
+    assert check_pins.main(["--root", str(tmp_path)]) == 0
+    assert "different commits" in capsys.readouterr().err
+
+
+def test_a_branch_instead_of_a_commit_is_a_difference(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    app(tmp_path)
+    path = tmp_path / ".github" / "workflows" / "flatpak.yml"
+    path.write_text(path.read_text().replace(f"@{ONE} # v0.26.2", "@main"))
+    assert check_pins.workflows(tmp_path) == {
+        ".github/workflows/flatpak.yml:3": "main"}
+    assert check_pins.main(["--root", str(tmp_path), "--strict"]) == 1
+    error = capsys.readouterr().err
+    assert "main" in error and ONE[:12] in error
+
+
+def test_a_branch_everywhere_is_no_difference_in_the_workflows(tmp_path):
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "a.yml").write_text(
+        "jobs:\n  a:\n    uses: nexumia-de/phosh-toolkit/.github/workflows/flatpak.yml@main\n"
+        "  b:\n    steps:\n"
+        "      - uses: 'nexumia-de/phosh-toolkit/.github/actions/apt-install@main'\n")
+    assert list(check_pins.workflows(tmp_path).values()) == ["main", "main"]
+
+
+def test_a_manifest_module_without_commit_gives_its_tag(tmp_path):
+    path = tmp_path / "app.yml"
+    path.write_text(MANIFEST.format(commit=ONE, other=OTHER).replace(
+        f"        commit: {ONE}\n", ""))
+    assert check_pins.manifest(path) == "v0.26.2"

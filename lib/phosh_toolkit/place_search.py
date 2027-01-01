@@ -13,7 +13,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, GLib, GObject, Gtk  # noqa: E402
 
 from phosh_toolkit import geocode, services, tasks, widgets  # noqa: E402
-from phosh_toolkit.widgets import weakly  # noqa: E402
+from phosh_toolkit.weak import weakly  # noqa: E402
 
 SEARCH_ICON = "system-search-symbolic"
 COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"

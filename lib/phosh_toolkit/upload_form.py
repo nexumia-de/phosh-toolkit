@@ -8,7 +8,8 @@ from phosh_toolkit.connection_check import describe_error
 from phosh_toolkit.form_message import FormMessage
 from phosh_toolkit.http import AUTH
 from phosh_toolkit.webdav import UploadError
-from phosh_toolkit.widgets import button_row, weakly
+from phosh_toolkit.weak import weakly
+from phosh_toolkit.widgets import button_row
 
 
 class UploadForm:

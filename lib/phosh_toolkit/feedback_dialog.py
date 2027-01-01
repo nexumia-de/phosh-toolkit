@@ -9,7 +9,7 @@ from phosh_toolkit import tasks
 from phosh_toolkit import feedback_github as github
 from phosh_toolkit import feedback_report as rp
 from phosh_toolkit.i18n import N_, _
-from phosh_toolkit.widgets import weakly
+from phosh_toolkit.weak import weakly
 
 log = logging.getLogger("phosh_toolkit.feedback")
 

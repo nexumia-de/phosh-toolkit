@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
 
@@ -137,7 +137,7 @@ jobs:
           token: ${{ secrets.RELEASE_TOKEN }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
       - name: Move the toolkit out of the workspace
@@ -208,7 +208,7 @@ jobs:
           fetch-depth: 2
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
 

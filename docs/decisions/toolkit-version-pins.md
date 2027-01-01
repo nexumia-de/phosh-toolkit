@@ -67,6 +67,11 @@ release that was already running, and it contradicted
 - Until an app's own pull request switches it, it stays on `@main`.
 - `job.workflow_sha` is not available on GitHub Enterprise Server; the
   repositories are on github.com.
+- Since 2027-01-01 the checkouts also take the repository from the job
+  context, `job.workflow_repository || 'nexumia-de/phosh-toolkit'`[^contexts]:
+  the commit and the repository it is in come from the same place, so
+  a fork or a renamed owner checks out its own scripts. The name after
+  `||` is what was there before and is used when the property is empty.
 
 [^issue-19]: Issue 19, the owner's decision of 2026-11-12
 [^contexts]: GitHub Docs source, Contexts reference

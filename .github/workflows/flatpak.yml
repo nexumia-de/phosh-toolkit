@@ -157,7 +157,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
 
@@ -171,6 +171,16 @@ jobs:
           # shellcheck disable=SC2206
           files=($METADATA)
           .phosh-toolkit/scripts/precheck.sh "${files[@]}"
+
+      # Workflows, manifest module, submodule and pre-commit hook should
+      # name the same toolkit commit (docs/toolkit-usage.md, "Pinning
+      # the toolkit"). Only a warning: it never fails the job.
+      - name: Compare the pins of phosh-toolkit
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          python3 .phosh-toolkit/scripts/check_pins.py "$MANIFEST" ||
+            echo "::warning::check_pins.py failed; the pins of phosh-toolkit were not compared."
 
   reuse:
     name: REUSE compliance
@@ -199,7 +209,7 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
 
@@ -270,7 +280,7 @@ jobs:
       # Outside the workspace, which a manifest's "type: dir" source copies.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
       - name: Move the toolkit out of the workspace
@@ -575,7 +585,7 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
 

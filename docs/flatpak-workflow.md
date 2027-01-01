@@ -131,7 +131,12 @@ after many minutes costs seconds:
   `*.metainfo.xml`, `desktop-file-validate` and the
   `X-Purism-FormFactor=…mobile;` check ([Phosh](phosh.md)) on every
   `*.desktop`. Templates (`*.in`) are skipped; a repository without such
-  files (Nuntius, a fork with `.in.in` templates) passes with a notice.
+  files (Nuntius, a fork with `.in.in` templates) passes with a notice;
+- `scripts/check_pins.py` on the manifest: a warning, never a failure,
+  when the app names the toolkit at different commits
+  ([pinning the toolkit](toolkit-usage.md#pinning-the-toolkit)). Added
+  on 2027-01-01 and tested with `tests/test_check_pins.py`; the step
+  itself was not run in GitHub Actions before its pull request.
 
 `release.py check` is not part of it: the release workflow's *Changelog*
 job already runs it in seconds.
@@ -154,6 +159,9 @@ toolkit's self-test, on the toolkit's own workflows
 `job.workflow_sha` as unknown (actionlint 1.7.12 does not know that
 property yet); `.github/actionlint.yaml` of this repository ignores
 that one message. Apps do not use the property and need no such file.
+The same goes for `job.workflow_repository` (2027-01-01, the second
+message in that file); it was not run in GitHub Actions before its
+pull request, whose self-test was its first run.
 
 # Flathub linter
 
