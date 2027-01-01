@@ -52,6 +52,11 @@ fails (wrong token, offline): the banner offers it and the text stays.
   include `public_repo` or `repo`; otherwise the banner says why and
   nothing is stored. A fine-grained token has no scope header, so its
   issue rights show only when a report is sent.
+- The keyring is asked in a worker, since its unlock prompt blocks
+  (#279): the dialog opens at once with the token row and changes to
+  **Token Saved** when the keyring has answered. A token saved
+  meanwhile wins over that answer, and "Thank You" does not wait for a
+  typed token to be stored.
 - A text too long for an address (GitHub serves about 8 KiB) is
   shortened in the form with a note; the full text is put on the
   clipboard to paste.

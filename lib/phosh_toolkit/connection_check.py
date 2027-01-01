@@ -29,22 +29,50 @@ def describe_error(error):
 
 def check(form, done):
     """ConnectionForm.check(): see there."""
+    waits = form.unread
+    inputs = _inputs(form, saved=not waits)
+    if inputs is None:
+        return False
+    if not waits:
+        _ask(form, done, *inputs)
+        return True
+
+    def read():
+        inputs = _inputs(form)
+        if inputs is None:
+            done(None, None)
+        else:
+            _ask(form, done, *inputs)
+    form.read().then(read)
+    return True
+
+
+def _inputs(form, saved=True):
+    """(remote, local, certificate) from the form, or None after an error
+    shown in it. Without `saved` the saved certificate is left out: it
+    could not be read yet."""
     form.clear_messages()
     try:
         remote, local = form.addresses()
-        certificate = form.certificate()
+        certificate = form.certificate() \
+            if saved or form.certificate_data is not None else None
     except route.AddressError as e:
         # addresses() checks the remote row first and marks the one
         # that failed; the local row may still carry a mark from apply().
         form.address_message(str(e), not form.remote.has_css_class("error"))
-        return False
+        return None
     except tls.PasswordNeeded as e:
         form.password.set_visible(True)
         form.server_message.show(str(e), form.password)
-        return False
+        return None
     except (tls.CertificateError, OSError) as e:
         form.server_message.show(str(e), form.cert_row)
-        return False
+        return None
+    return remote, local, certificate
+
+
+def _ask(form, done, remote, local, certificate):
+    """Ask the server(s)."""
     form.password.remove_css_class("error")
     http = form.new_client()
     http.certificate = certificate
@@ -88,7 +116,6 @@ def check(form, done):
         done(answers, http)
 
     probe_addresses(form.probe(http), remote, local, probed)
-    return True
 
 
 def show_proxy_login(form, error, http, remote, local, done):
