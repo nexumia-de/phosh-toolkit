@@ -163,7 +163,7 @@ modules:
   - name: phosh-toolkit
     buildsystem: simple
     build-commands:
-      - install -Dm644 -t "$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib", vars={"base":"/app"}))')/phosh_toolkit" lib/phosh_toolkit/*.py
+      - scripts/install-lib.sh /app
       - install -Dm644 -t /app/share/licenses/$FLATPAK_ID/phosh-toolkit LICENSE
     sources:
       - type: git
@@ -176,6 +176,23 @@ modules:
   - name: my-app
     ...
 ```
+
+`scripts/install-lib.sh [PREFIX]` (in the toolkit from the tag after
+v0.26.2 on) installs every module of the package, so the toolkit says
+which files belong to it. Manifests written before it install the files
+themselves:
+
+```yaml
+      - install -Dm644 -t "$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib", vars={"base":"/app"}))')/phosh_toolkit" lib/phosh_toolkit/*.py
+```
+
+That line keeps working while the package is a flat folder of modules,
+and `tests/test_install_lib.py` fails if a folder module is added: the
+package can only get folder modules
+([code structure](code-structure.md)) once every app in
+[used by](shared-connection.md#used-by) has moved to the script. An app
+moves in the pull request that takes the toolkit tag with the script:
+replace the line, nothing else changes.
 
 The files land in the runtime Python's `site-packages` under `/app`,
 which is also where meson installs the app's own package, so the app's

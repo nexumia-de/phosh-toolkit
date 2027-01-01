@@ -33,7 +33,8 @@ with it is tagged[^nauta-54][^ephyra-42].
 
 All without GTK, flat files in `lib/phosh_toolkit/` (the apps'
 manifests install `lib/phosh_toolkit/*.py`, so a sub-package would not
-be installed).
+be installed, until every app installs with `scripts/install-lib.sh`:
+[toolkit usage](toolkit-usage.md#3c-shared-python-package)).
 
 | Module | Job |
 |---|---|
