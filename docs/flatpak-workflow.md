@@ -257,10 +257,12 @@ those of the app. It cannot stop a commit that changes the workflow files
 as well, nor somebody who edits a GitHub Release by hand. The run then
 builds the stable variant and checks that the newest `<release>` in the
 installed metainfo has that version (`v0.2.0` needs `<release version="0.2.0">`). The job *Release
-bundles* then attaches both bundles to the GitHub Release of the tag,
-creating it with generated notes if it does not exist. A tag with a
-suffix (`v1.0.0-rc.1`) becomes a pre-release, which phosh-apps does not
-publish. To release: bump the version, add the metainfo `<release>`,
+bundles* (`scripts/publish-release.sh`) then attaches the bundles, the
+screenshots and the Flathub manifest to the GitHub Release of the tag. If
+there is none, it creates it with the notes of the metainfo `<release>`
+(GitHub's generated notes for an app without `release.toml`). A tag with
+a suffix (`v1.0.0-rc.1`) becomes a pre-release with generated notes, which
+phosh-apps does not publish. To release: bump the version, add the metainfo `<release>`,
 merge, then `git tag v0.2.0 && git push origin v0.2.0` on that commit.
 
 **Nightly.** A push to the default branch builds a second variant,
@@ -321,8 +323,9 @@ Limits of the example's `sed` rewrite (POSIX `sh`, no bash needed):
 - An app that needs more (several components, other elements) rewrites
   the files with a small script instead.
 
-No pull request runs *Publish nightly*: `tests/test_publish_nightly.py`
-runs its script against a stand-in for `gh`. The nightly build itself
+No pull request runs *Release bundles* or *Publish nightly*:
+`tests/test_publish_release.py` and `tests/test_publish_nightly.py` run
+their scripts against a stand-in for `gh`. The nightly build itself
 cannot run on a pull request either, so the example's
 build commands were checked by running them locally with and without
 `PROFILE`; the first real nightly run is a push to the default branch of
