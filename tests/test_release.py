@@ -47,6 +47,10 @@ def run(app, *args):
     return release.main(["--root", str(app), *args])
 
 
+def files(app):
+    return {p: p.read_bytes() for p in app.rglob("*") if p.is_file()}
+
+
 def test_fix_bumps_patch_and_feature_bumps_minor(app, capsys):
     fragment(app, "crash.fix.md", "Fixed a crash.\n")
     assert run(app, "next-version") == 0
@@ -85,14 +89,48 @@ def test_prepare_without_fragments_does_nothing(app):
     assert (app / "app.metainfo.xml").read_text() == METAINFO
 
 
-def test_prepare_rejects_older_version(app):
+def test_prepare_rejects_older_version(app, capsys):
     fragment(app, "x.fix.md", "X.\n")
     assert run(app, "prepare", "--version", "0.1.0") == 1
+    assert "version 0.1.0 is not newer than 0.1.0" in capsys.readouterr().err
 
 
-def test_invalid_fragment_names_fail(app):
+def test_prepare_with_a_mismatching_version_file_changes_nothing(app, capsys):
+    fragment(app, "x.fix.md", "X.\n")
+    # The second of the two version files: the first one is fine.
+    (app / "app.py").write_text('VERSION = "0.0.9"\n')
+    before = files(app)
+    assert run(app, "prepare") == 1
+    assert "app.py: expected exactly one quoted '0.1.0'" in capsys.readouterr().err
+    assert files(app) == before
+    # With the file put right, the same command goes through.
+    (app / "app.py").write_text('VERSION = "0.1.0"\n')
+    assert run(app, "prepare") == 0
+    assert capsys.readouterr().out == "0.1.1\n"
+
+
+def test_prepare_with_screenshots_but_no_repo_changes_nothing(app, capsys):
+    with (app / "release.toml").open("a") as f:
+        f.write('[[screenshots.shot]]\nname = "main"\ncaption = "Main"\n')
+    fragment(app, "x.fix.md", "X.\n")
+    before = files(app)
+    assert run(app, "prepare") == 1
+    assert "--repo is needed for the screenshot URLs" in capsys.readouterr().err
+    assert files(app) == before
+
+
+def test_prepare_with_text_xml_cannot_hold_changes_nothing(app, capsys):
+    fragment(app, "x.fix.md", "A control character: \x01.\n")
+    before = files(app)
+    assert run(app, "prepare") == 1
+    assert "the metainfo would not be valid XML: " in capsys.readouterr().err
+    assert files(app) == before
+
+
+def test_invalid_fragment_names_fail(app, capsys):
     fragment(app, "x.bugfix.md", "X.\n")
     assert run(app, "check") == 1
+    assert "x.bugfix.md: name it <slug>." in capsys.readouterr().err
 
 
 def test_check_requires_fragment_for_code_changes(app, tmp_path):
