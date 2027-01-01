@@ -27,7 +27,10 @@ or require duplicated, drifting copies.
   `@../phosh-toolkit/agents/gtk-app.md` (see [toolkit usage](../toolkit-usage.md),
   [lean agent rules](lean-agent-rules.md)).
 - `setup.sh` and the scripts make no assumptions about a particular
-  agent or cloud environment.
+  agent or cloud environment, with one exception since 2027-01-01:
+  `setup.sh` also writes Claude Code's user memory file, because the
+  project-level import alone left sessions without the rules
+  ([loading the agent rules](../agent-rules-loading.md)).
 
 # Consequences
 

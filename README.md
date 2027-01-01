@@ -24,11 +24,16 @@ workspace/
 ```
 
 **1. Environment setup script** (runs in the directory above the
-repositories; the same lines work on a laptop or VM):
+repositories; the same lines work on a laptop or VM). It also makes Claude
+Code load the core rules in every session
+([loading the agent rules](docs/agent-rules-loading.md)):
 
 ```sh
-[ -d phosh-toolkit ] || git clone https://github.com/nexumia-de/phosh-toolkit.git
-bash phosh-toolkit/setup.sh
+#!/bin/bash
+[ -d phosh-toolkit ] || git clone -q https://github.com/nexumia-de/phosh-toolkit.git || true
+if [ -f phosh-toolkit/setup.sh ]; then
+  bash phosh-toolkit/setup.sh || true
+fi
 ```
 
 **2. Agent rules.** In the app repository, `CLAUDE.md` contains only
@@ -38,6 +43,10 @@ bash phosh-toolkit/setup.sh
 ```markdown
 @../phosh-toolkit/agents/core.md
 @../phosh-toolkit/agents/gtk-app.md
+
+If the line above loaded nothing (no 'Core agent rules' text in context),
+clone phosh-toolkit to ../phosh-toolkit and read agents/core.md before
+anything else.
 
 # My App
 
