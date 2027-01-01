@@ -153,6 +153,9 @@ the only check of this workflow that a branch ruleset requires
 ([branch protection](branch-protection.md)), so jobs can be added or
 renamed here without changing the ruleset of every repository.
 
+With `runtime-tests: require` a failing test of the app inside the built
+Flatpak fails it, too ([tests in the shipped runtime](runtime-tests.md)).
+
 Neither job needs a permission beyond `contents: read`; callers grant
 what they granted before.
 

@@ -86,7 +86,7 @@ module.
 | `router` | no | `Router`: base class of an app's connection (state, `base_url`, `resolve()`, `call()`); `probe_addresses()` for setup |
 | `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned; one that could not be read stays ([state files](#state-files-state_file)) |
 | `state_file` | no | `StateFile(path)`: the JSON file below `JsonStore` and the transfer queues ([below](#state-files-state_file)) |
-| `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode); `read(kind)` is `lookup` that raises `KeyringUnavailable` when the keyring could not be asked (no libsecret or Secret portal, unlock prompt dismissed) instead of answering `None` as for "no entry"; outside a Flatpak that includes a keyring never unlocked since login, which `read` and `lookup` ask to unlock when it has the app's entry; each failed `read` or `lookup` of a locked keyring prompts again, so never repeat it on a timer; `clear(kind)` is `True` when the entry is gone or never was there and `False` when it may still be there (keyring locked or not reachable, no libsecret): after a sign-out the app then says so or tries again later. Outside a Flatpak `clear` never prompts, in a Flatpak the Secret portal may, so call it in a worker thread there |
+| `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode); `read(kind)` is `lookup` that raises `KeyringUnavailable` when the keyring could not be asked (no libsecret or Secret portal, unlock prompt dismissed) instead of answering `None` as for "no entry"; outside a Flatpak that includes a keyring never unlocked since login, which `read` and `lookup` ask to unlock when it has the app's entry; each failed `read` or `lookup` of a locked keyring prompts again, so never repeat it on a timer; `clear(kind)` is `True` when the entry is gone or never was there and `False` when it may still be there (keyring locked or not reachable, no libsecret): after a sign-out the app then says so or tries again later. Outside a Flatpak `clear` never prompts, in a Flatpak the Secret portal may, so call it in a worker thread there. `read_object(kind)` and `update_object(kind, changes)` are for a secret that is a JSON object with several entries: changing one never drops others that could not be read ([below](#what-the-keyring-did-not-tell)) |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
 | `media`, `playbin` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
@@ -705,6 +705,31 @@ reads and writes the keyring in a worker:
   read the keyring right after it. New code passes `done`.
 - A form that is gone when the answer comes is not filled and not kept;
   a waiting `check()` or `apply()` keeps it.
+
+## What the keyring did not tell
+
+After a dismissed unlock prompt the form's Proxy Login is empty and its
+cookies are missing, although the keyring may have both. Saving that as
+"forget" deleted them when the keyring answered again (#297). So:
+
+- `apply()` leaves cookies and login that could not be read as they are.
+  A typed user name still replaces the login of the remote address (a
+  password alone is no login), and a sign-in on the proxy's page is added
+  to the cookies. The form asks `CookieJar.read()` and
+  `ProxyCredentials.read(url)`, which tell "none" from "unknown".
+- This also holds when the address changed: the login of the old one
+  then stays in the keyring, sent nowhere else, since the person never
+  saw it. Once the login was read or typed, saving removes it as usual.
+- `ProxyCredentials.set()` and `CookieJar.add()` change one origin of a
+  secret that holds all. When the others can't be read, the change is
+  kept in memory (`Keyring.update_object()`): it counts for this session,
+  `session_only(kind)` is true, and the next change the keyring answers
+  stores it too. Nothing in the keyring is overwritten.
+
+Tests `tests/lib/test_keyring_object.py` and the "unread" cases of
+`tests/lib/test_keyring_worker.py`, with a stand-in keyring.
+
+## Other users of the keyring
 
 `UploadForm` does the same with its login
 ([form part](uploads.md#form-part-upload_form)), and

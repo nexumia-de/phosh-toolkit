@@ -2,8 +2,10 @@
 portal). Without libsecret or a keyring daemon they are kept in memory
 for the session. No GTK."""
 import hashlib
+import json
 import logging
 import os
+import threading
 
 log = logging.getLogger("phosh_toolkit.keyring")
 
@@ -35,6 +37,10 @@ class Keyring:
         self.labels = dict(labels)
         self.memory_env = memory_env
         self._memory = {}
+        # update_object(): what could not be put into the stored object,
+        # {kind: {key: value, None for a removed one}}.
+        self._changes = {}
+        self._updating = threading.Lock()
         self._schema = None
         self._any_schema = None
 
@@ -80,6 +86,7 @@ class Keyring:
         return entries, never_unlocked
 
     def store(self, kind, value):
+        self._changes.pop(kind, None)   # `value` replaces the whole object
         Secret = self._secret()
         if Secret is None:
             self._memory[kind] = value
@@ -139,6 +146,35 @@ class Keyring:
             log.warning("keyring: %s", e)
             return None
 
+    def read_object(self, kind):
+        """(values, complete): the JSON object stored as `kind`, {} for none
+        or anything else. Not complete when the keyring could not be asked:
+        `values` is then only what update_object() keeps in memory. Blocks
+        like read()."""
+        try:
+            values, complete = _parse(self.read(kind)), True
+        except KeyringUnavailable as e:
+            log.warning("keyring: %s", e)
+            values, complete = {}, False
+        return _changed(values, self._changes.get(kind, {})), complete
+
+    def update_object(self, kind, changes):
+        """Set the keys of `changes` in the JSON object stored as `kind`;
+        None removes a key, all others stay. When the keyring could not be
+        asked, storing would drop those others: the changes are then kept
+        in memory and go with the next update it answers."""
+        with self._updating:
+            values, complete = self.read_object(kind)
+            if not complete:
+                log.warning("keyring: keeping changes of %s in memory", kind)
+                self._changes[kind] = {**self._changes.get(kind, {}), **changes}
+                return
+            values = _changed(values, changes)
+            if values:
+                self.store(kind, json.dumps(values))
+            else:
+                self.clear(kind)
+
     def clear(self, kind):
         """Remove the secret. True when the keyring no longer has it or
         never had it; False when the keyring could not be asked or left
@@ -154,6 +190,7 @@ class Keyring:
         Secret portal may open the password prompt, which blocks as in
         read() (worker thread)."""
         self._memory.pop(kind, None)
+        self._changes.pop(kind, None)
         Secret = self._secret()
         if Secret is None:
             return self._test_mode()
@@ -170,13 +207,31 @@ class Keyring:
         return not entries
 
     def session_only(self, kind):
-        """True when the secret of `kind` is only kept in memory because
+        """True when the secret of `kind`, or a change of it
+        (update_object()), is only kept in memory because
         libsecret or the keyring did not take it: it is gone when the app
         quits, and the app should say so. After a restart, lookup() gives
         what the keyring had before (an older value or None). False in the
         test mode of `memory_env`, which stands for a working keyring."""
-        return kind in self._memory and not self._test_mode()
+        return (kind in self._memory or kind in self._changes) \
+            and not self._test_mode()
 
     def forget_memory(self):
         """Drop the secrets kept in memory (between tests)."""
         self._memory.clear()
+        self._changes.clear()
+
+
+def _parse(text):
+    """The JSON object in `text`; {} for none or anything else."""
+    try:
+        data = json.loads(text or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _changed(values, changes):
+    """`values` with `changes`, without the keys that are None there."""
+    return {k: v for k, v in {**values, **changes}.items()
+            if k not in changes or v is not None}

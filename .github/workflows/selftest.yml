@@ -108,7 +108,7 @@ jobs:
 
   app:
     # Pulsus: a small real app (the phosh-toolkit module and the app)
-    # with release screenshots.
+    # with release screenshots and its tests in the runtime.
     needs: changes
     if: needs.changes.outputs.workflow == 'true'
     permissions:
@@ -117,6 +117,7 @@ jobs:
     with:
       app-repository: nexumia-de/pulsus
       manifest: de.nexumia.Pulsus.yml
+      runtime-tests: require
 
   # The apps that use the toolkit, tested with this commit instead of the
   # toolkit they pin (docs/consumer-check.md). For information: no

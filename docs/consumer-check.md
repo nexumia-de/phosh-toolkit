@@ -122,7 +122,7 @@ with status 130 or 143, without a line for the app it was at.
 # Limits
 
 - The host's libraries, not the GNOME runtime's
-  ([tests in the runtime](runtime-tests.md)).
+  ([tests in the shipped runtime](runtime-tests.md)).
 - An app's tests that need a host the environment blocks fail in both
   runs and end as skipped.
 - A test that fails now and then can turn a pass into "failed": run the

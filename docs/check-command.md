@@ -74,10 +74,9 @@ directly still only reports skips.
 - Here also the external data checker's image (needs Docker) and the
   demo screenshots (need a Chromium of Playwright).
 - The host stays what it is: other package versions than on the runner
-  can still make a difference, and the host's GTK and libadwaita are
-  not those of the Flatpak: `scripts/test-in-runtime.sh` runs an app's
-  tests inside its installed Flatpak
-  ([tests in the runtime](runtime-tests.md)).
+  can still make a difference.
+- Ubuntu's GTK, libadwaita and Python, not those the app ships with:
+  [tests in the shipped runtime](runtime-tests.md).
 - Here also the apps: a change to the toolkit is tested against them
   with `scripts/check-consumers.sh`, before the pull request
   ([consumer check](consumer-check.md)).

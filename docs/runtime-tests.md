@@ -1,149 +1,118 @@
 ---
 type: Playbook
-title: Tests in the GNOME runtime
-description: scripts/test-in-runtime.sh runs an app's pytest inside its installed Flatpak, with the runtime's GTK, libadwaita and Python instead of the host's; what was measured, what it needs and what is not wired into CI yet.
-tags: [testing, flatpak, runtime, gtk, ci]
+title: Tests in the shipped runtime
+description: scripts/test-in-runtime.sh and the input runtime-tests of the Flatpak workflow run an app's pytest suite inside its built Flatpak, on the GTK, libadwaita and Python users get; how an app adopts it and what each app's suite gave.
 resource: ../scripts/test-in-runtime.sh
-generated: { by: claude-code/2.1.358, at: 2027-01-01T00:00:00Z }
+tags: [testing, flatpak, ci, runtime, gtk]
+generated: { by: claude-code/2.1.358, at: 2027-01-01T14:30:00Z }
 sources:
-  - id: run
-    resource: ../scripts/test-in-runtime.sh
-    title: scripts/test-in-runtime.sh with Cirro 0.9.1 from flatpak.nexumia.de and org.gnome.Platform 51 in a cloud session, 2027-01-01
+  - id: issue306
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/306
+    title: Run app tests inside the shipped GNOME runtime in CI
+  - id: cirro220
+    resource: https://github.com/nexumia-de/cirro/issues/220
+    title: "Three tests fail in the GNOME 51 runtime: toast cut off at Large Text, DMI refresh, icon lookup"
 ---
 
 # Why
 
-`scripts/check.sh` runs the tests with the host's libraries: on Ubuntu
-24.04 that is GTK 4.14, libadwaita 1.5, libshumate 1.2 and Python 3.12.
-The Flatpak ships the GNOME 51 runtime: GTK 4.24.2, libadwaita 1.10,
-Python 3.14 and the app's own modules. A layout test that passes on the
-host says nothing certain about the app on the phone. Before
-2027-01-01 no test ran inside the runtime: the Flatpak workflow only
-builds, lints and takes the release screenshots there
-([screenshot testing](screenshot-testing.md)).
+An app's test job ([check command](check-command.md)) runs on Ubuntu
+24.04: GTK 4.14, libadwaita 1.5, Python 3.12. The Flatpak ships with the
+GNOME 51 runtime: GTK 4.24, libadwaita 1.10, Python 3.14. A difference
+between the two reaches users unseen [^issue306], e.g. a toast that is cut off at
+Large Text only with the newer libadwaita [^cirro220].
 
 # Use
 
-In the app's checkout, with the app installed:
-
 ```sh
-../phosh-toolkit/scripts/test-in-runtime.sh de.nexumia.Cirro
+../phosh-toolkit/scripts/test-in-runtime.sh de.nexumia.MyApp
 ```
 
-More arguments go to pytest. The last line of the output says which
-`phosh_toolkit` the tests imported. `--toolkit ../phosh-toolkit` before
-the app id makes it that checkout's `lib/`: the package is imported
-before pytest reads the app's `pythonpath` setting, which otherwise
-puts the app's own toolkit folder first (`toolkit/lib` in Cirro,
-`.phosh-toolkit/lib` in Taberna), and the run fails if another one was
-used after all.
+Run it in the app's checkout. The app must be installed, built from the
+same commit (`flatpak-builder --user --install …`) or from a bundle;
+further arguments go to pytest. Use the stable app, not `.Devel`: a test
+that compares the app id fails in the nightly one.
 
-What comes from where:
+- The app's code and tests come from the checkout, `phosh_toolkit`, the
+  bundled modules and the runtime from the installed app, in the app's
+  own sandbox with its permissions, plus the network and the checkout.
+- pytest comes from `scripts/runtime-test/requirements.txt`, because the
+  runtime has none.
+- The session bus, the system bus, the display (Xvfb) and the home
+  directory are its own: the user's app data is neither read nor
+  changed, and no service of the host is reached.
+- GTK's own input method replaces IBus, which the runtime picks on X11.
+  With IBus every `Gtk.Text` and `Gtk.TextView` stayed in memory after
+  its page closed (tried with a minimal window, GTK 4.24.2), and every
+  test for [closed pages](closed-pages.md) with a text field failed.
+  Phosh is Wayland and does not use that module.
 
-| From the checkout | From the Flatpak |
+# In CI
+
+The reusable [Flatpak workflow](flatpak-workflow.md) has the input
+`runtime-tests`:
+
+| Value | Meaning |
 |---|---|
-| the tests, the app's Python package (pytest's `pythonpath`) | GTK, libadwaita, Python, fonts of the runtime |
-| the toolkit, if `--toolkit` or else the app's `pyproject.toml` names one | the app's modules (libshumate, h5py, …) and otherwise its `phosh_toolkit` |
+| `off` (default) | no job |
+| `report` | the suite runs; a failure is a warning on the run, *Flatpak OK* stays green |
+| `require` | a failure fails *Flatpak OK*, which the ruleset requires |
 
-The app comes from the shared repository or from a local build
-([Flatpak build and install](flatpak-workflow.md)):
+The jobs *Tests in the runtime (x86_64)* and *(aarch64)* install the
+bundle the build job just made, so nothing is built twice. aarch64 is the
+phone's architecture, and nothing else in CI runs the app on it. A tag's
+release does not wait for them: its commit was merged with them.
 
-```sh
-flatpak install --user https://flatpak.nexumia.de/de.nexumia.Cirro.flatpakref
-```
+Why a job of this workflow and not a workflow of its own: the built app
+is already there, and an app changes one line. Why off by default: the
+workflow is every app's required check, and not every suite passes yet
+(below); an app turns it on when its suite does.
 
-# What it needs
+The toolkit's self-test requires it for Pulsus whenever the workflow or a
+script changes.
 
-- `flatpak` with user namespaces. In the cloud sessions of 2027-01-01
-  `bwrap` works.
-- A system bus: `flatpak run` fails with `Could not connect: No such
-  file or directory` without one. Runners and desktops have it; in a
-  bare container the script stops and names the command
-  (`mkdir -p /run/dbus && rm -f /run/dbus/pid && dbus-daemon --system --fork`).
-  It asks the bus, because a stopped one leaves its socket and its pid
-  file behind.
-- The hosts `dl.flathub.org` (runtime) and `flatpak.nexumia.de` (app)
-  for the install, and the Python package index once: the runtime has
-  neither pytest nor pip, so the script downloads the pure-Python
-  versions pinned in `scripts/runtime-test/requirements.txt` with the
-  host's pip into `~/.cache/phosh-toolkit/` and puts them on the
-  sandbox's `PYTHONPATH`. `TEST_IN_RUNTIME_PYTEST` names a folder that
-  has them already.
-- About 2.5 GB on disk for the runtime, its extensions and one app.
+# An app adopts it
 
-# What the sandbox gets
+1. Update the toolkit pin to a tag that has the input.
+2. Run the script and sort each failure: a fault users see is fixed in
+   the app; a test that needs something only the host has is skipped
+   there with the reason.
+3. Set `runtime-tests: require`. `report` is for the time in between:
+   nobody has to look at its warning.
 
-- The checkout, pytest, the runner and the folder of `--toolkit`
-  read-only (pytest's cache and bytecode files are off), and the X
-  server of `test-session.sh` (`--socket=x11`). Nothing else beyond the
-  app's own permissions: the session bus stays filtered as for the app.
-  Cirro's results are the same with a writable checkout and the whole
-  session bus.
-- A home folder of its own. Flatpak mounts `~/.var/app/<id>/` writable
-  into every run of an app, and a user's real data is there (a location
-  history in Vestigia); pointing the XDG variables elsewhere would only
-  keep well-behaved code away from it. So the script runs flatpak with
-  `HOME` set to a new temporary folder, removed after the run, and with
-  `FLATPAK_USER_DIR` naming the real installation so that the app is
-  still found. The sandbox's `~/.var/app/<id>` and `/var/data` are then
-  in that folder. Checked with Cirro and a test that writes to
-  `~/.var/app/de.nexumia.Cirro`, `/var/data`, `$XDG_DATA_HOME` and
-  `$XDG_CACHE_HOME`: all four land in the temporary home, the real
-  folder has the same files as before and none is newer
-  (`find -newer`), and the temporary home is gone afterwards.
-  What the app's own permissions open outside the home folder (a
-  `--filesystem` path, a portal, the network) stays open to the tests.
-- `PHOSH_TOOLKIT_TEST_KEYRING=memory`.
+What tests trip over in the runtime:
 
-Ctrl-C or SIGTERM to the script stops the tests with their X server,
-bus and sandbox (they run in a session of their own), then what left
-that session: services the run's bus started and the sandboxes they
-made for the app, such as GTK's image loaders, found by the run's home
-folder in their environment. Checked with Cirro's suite stopped after
-40 s: status 143, no process and no temporary home left.
+- No `git`, `gjs` or other development tools.
+- Files the app's `scripts/check.sh` downloads first are missing.
+- The toolkit's `tests/lib` (`webdav_server.py`) is not part of the
+  installed package. The script names it in `PHOSH_TOOLKIT_TESTS`:
+  `os.environ.get("PHOSH_TOOLKIT_TESTS") or <the path beside the package>`.
+- An icon is found in `/app` before the checkout's.
+- Fixed waits: the suites take longer than on the host.
 
-# Measured
+# Results
 
-Cirro at `1cec5ec` (its default branch on 2027-01-01), in the installed
-Cirro 0.9.1 [^run]:
+On 2027-01-01 in a cloud session, x86_64, each app's `main` in its
+nightly bundle of that day, GTK 4.24.2, libadwaita 1.10.0. aarch64 and
+GitHub's runners were not tried there.
 
-| Where | Result |
-|---|---|
-| host (`scripts/check.sh test`; GTK 4.14, libadwaita 1.5, Python 3.12) | all pass |
-| runtime (GTK 4.24.2, libadwaita 1.10, Python 3.14), 89 to 95 s | 692 passed, 3 failed, 2 skipped |
+| App | Commit | Result | Failures |
+|---|---|---|---|
+| Pulsus | `afdc1d3` | 160 passed | |
+| Mirage | `ca25a2f` | 294 passed, 3 skipped | |
+| Cirro | `be208e4` | 772 passed, 2 failed, 2 skipped | the toast cut off at Large Text, and the icon found in `/app`. The DMI refresh test that failed before [^cirro220] passed |
+| Vestigia | `8730dc1` | 179 passed, 6 failed, 1 skipped | 3 need the GPX schema, 1 `git`; 2 compare a subtitle with an apostrophe with its markup |
+| Taberna | `68a781a` | 791 passed, 5 failed | the 5 were IBus (above); that file passes since |
+| Pensum | `e749b48` | 960 passed, 4 failed, 11 errors, 34 skipped | `git`; 1 was a closed page, that file passes since |
+| Reperio | `470d4c3` | 965 passed, 5 failed, 2 errors, 4 skipped | 2 need `git`, at least 2 of the others the stable app id |
+| Nauta | `2244cdc` | 791 passed, 5 failed, 1 skipped | closed page, swipe, reorder, selection; without `test_uploads_ui.py`, which needs the WebDAV server |
+| Ephyra | `ad17400` | not complete | one player test hangs in `playbin.shut_down()`, one seek bar test fails; the closed pages (39) pass, the uploads (38) with `PHOSH_TOOLKIT_TESTS` |
 
-In every run, also with a writable checkout and the whole session bus:
+Semita, Nuntius (Rust) and Ludus were not tried. FP6 Settings is not a
+Flatpak.
 
-- `tests/test_locate.py::test_the_toast_fits_the_phone[StartLocation failed-1.25]`:
-  the toast is ellipsized at text scale 1.25 with the runtime's
-  libadwaita and fonts. A real difference of the kind the host cannot
-  show.
-- `tests/test_icons.py::test_layers_icon_is_recoloured`: the icon theme
-  finds the icon the bundle installed in `/app/share/icons` before the
-  checkout's `data/`. That is the setup, not the app: a test that
-  compares a path with the checkout's must expect the installed file
-  too.
-- One test of `tests/test_dmi_source.py`, not always the same
-  (`test_refreshes_while_the_window_stays_open` in three runs,
-  `test_age_is_checked_without_the_network` in one): it fails in the
-  whole suite and the file passes alone; not looked into.
+The runs of Cirro, Vestigia, Taberna, Pensum and Reperio above were made
+before the script replaced IBus; only the named files were run again.
 
-An earlier commit of Cirro (507 tests, not noted which) had the first
-two.
-
-So the first run in the runtime is not green, and each app has to look
-at its own failures once.
-
-# Open
-
-- Calling the script from CI, and aarch64: nexumia-de/phosh-toolkit#306.
-- The three failures of Cirro above: nexumia-de/cirro#220.
-
-# Tests
-
-`tests/test_test_in_runtime.py` runs the script with stand-ins for
-flatpak, pip, the bus and the X server and compares what it asks flatpak
-to run, and `runtime-test/run_pytest.py` with the host's pytest and two
-stand-in toolkits.
-
-[^run]: scripts/test-in-runtime.sh with Cirro 0.9.1 and org.gnome.Platform 51, 2027-01-01
+[^issue306]: Run app tests inside the shipped GNOME runtime in CI
+[^cirro220]: Three tests fail in the GNOME 51 runtime: toast cut off at Large Text, DMI refresh, icon lookup

@@ -3,6 +3,7 @@ main thread, where its unlock prompt would freeze the window (#279).
 Needs a display. What this does not show: a real keyring's prompt; the
 stand-in only waits like one."""
 import gc
+import json
 import threading
 import weakref
 from types import SimpleNamespace
@@ -17,7 +18,8 @@ from phosh_toolkit import feedback_github as github  # noqa: E402
 from phosh_toolkit.certificate import CertificateFile  # noqa: E402
 from phosh_toolkit.certificate_rows import NONE_SUBTITLE  # noqa: E402
 from phosh_toolkit.http import Client, origin  # noqa: E402
-from phosh_toolkit.keyring import CERTIFICATE_PASSWORD  # noqa: E402
+from phosh_toolkit.keyring import (CERTIFICATE_PASSWORD,  # noqa: E402
+                                   KeyringUnavailable)
 from phosh_toolkit.proxy_login import CookieJar, ProxyCredentials  # noqa: E402
 from phosh_toolkit.testing import P12_PASSWORD, run_until  # noqa: E402
 from prompting_keyring import saved, settle  # noqa: E402
@@ -282,6 +284,110 @@ def test_apply_before_the_answer_loses_nothing(full, make_form):
     assert CookieJar(full).load() == {origin(REMOTE): "s=1"}
     assert ProxyCredentials(full).get(REMOTE) == ("phone", "s3cret")
     assert make_form.account.certificate and make_form.files.path.exists()
+
+
+@pytest.fixture
+def dismissed(full, monkeypatch):
+    """The keyring of `full` behind a dismissed prompt until .clear()."""
+    flag, read = threading.Event(), full.read
+    flag.set()
+
+    def refuse(kind):
+        if flag.is_set():
+            raise KeyringUnavailable("dismissed")
+        return read(kind)
+
+    monkeypatch.setattr(full, "read", refuse)
+    return flag
+
+
+def save(form, account, wait=True):
+    """apply() in the way of new and of older callers."""
+    if not wait:
+        form.certificates.keyring.strict = False
+        form.apply(account)
+        return
+    done = []
+    run_until(lambda: form.reading.arrived)
+    form.apply(account, done.append)
+    run_until(lambda: done)
+    assert done == [None]
+
+
+def kept(keyring):
+    """(cookies, logins) in the keyring."""
+    keyring.strict = False
+    return CookieJar(keyring).load(), {
+        key: value["user"]
+        for key, value in ProxyCredentials(keyring).load().items()}
+
+
+BOTH = ({origin(REMOTE): "s=1", origin(OLD): "s=2"},
+        {origin(REMOTE): "phone", origin(OLD): "old"})
+
+
+@pytest.mark.parametrize("wait", [True, False])
+@pytest.mark.parametrize("address", [REMOTE, "https://new.example.org"])
+def test_apply_leaves_what_could_not_be_read(
+        full, make_form, dismissed, wait, address):
+    """The prompt was dismissed while the form read, and the keyring works
+    again when the person saves (#297)."""
+    form = make_form()
+    if wait:
+        run_until(lambda: form.reading.arrived)
+        assert form.proxy_credentials() == ("", "")
+        dismissed.clear()
+    form.remote.set_text(address)
+    save(form, make_form.account, wait)
+    dismissed.clear()
+    assert kept(full) == BOTH
+
+
+def test_apply_replaces_an_unread_login_with_a_typed_one(
+        full, make_form, dismissed):
+    form = make_form()
+    run_until(lambda: form.reading.arrived)
+    form.proxy_password.set_text("a password alone is no login")
+    dismissed.clear()
+    save(form, make_form.account)
+    assert kept(full) == BOTH
+    full.strict = True
+    form.proxy_user.set_text("anna")
+    save(form, make_form.account)
+    assert kept(full)[1] == {origin(REMOTE): "anna", origin(OLD): "old"}
+    # Now the form knows the login: empty fields forget it again.
+    full.strict = True
+    form.proxy_user.set_text("")
+    form.proxy_password.set_text("")
+    save(form, make_form.account)
+    assert kept(full) == (BOTH[0], {origin(OLD): "old"})
+
+
+def test_apply_adds_a_new_sign_in_to_unread_cookies(
+        full, make_form, dismissed):
+    """connection_check.show_proxy_login() puts it into proxy_cookies."""
+    form = make_form()
+    run_until(lambda: form.reading.arrived)
+    form.proxy_cookies[origin(REMOTE)] = "s=new"
+    dismissed.clear()
+    save(form, make_form.account)
+    assert kept(full) == (
+        {origin(REMOTE): "s=new", origin(OLD): "s=2"}, BOTH[1])
+
+
+def test_apply_with_a_keyring_that_stays_locked_loses_nothing(
+        full, make_form, dismissed):
+    """What the person typed is used for the session."""
+    form = make_form()
+    run_until(lambda: form.reading.arrived)
+    form.proxy_user.set_text("anna")
+    save(form, make_form.account)
+    full.strict = False
+    assert ProxyCredentials(full).get(REMOTE) == ("anna", "")
+    assert json.loads(saved(full, "proxy-credentials")).keys() \
+        == BOTH[1].keys()
+    dismissed.clear()
+    assert kept(full) == (BOTH[0], {**BOTH[1], origin(REMOTE): "anna"})
 
 
 def test_apply_without_done_has_written_when_it_returns(full, make_form):

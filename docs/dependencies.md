@@ -62,8 +62,8 @@ Not shipped with any app.
 | raven-actions/actionlint (action) | 2.2.0, commit `3d39aea` | MIT (its `LICENSE`) | Precheck job of the Flatpak workflow |
 | actionlint | 1.7.12 | MIT | downloaded by that action |
 | flatpak-external-data-checker (container image) | digest `6f8c8ec…` of `latest`, 2026-12-22 | GPL-2.0-or-later[^fedc] | `.github/actions/external-data-checker/Dockerfile`, the `check` job of `update-check.yml`, the validate job |
+| pytest with iniconfig, packaging, pluggy and Pygments | `scripts/runtime-test/requirements.txt` | MIT; packaging Apache-2.0 or BSD-2-Clause; Pygments BSD-2-Clause | `scripts/test-in-runtime.sh` |
 | PyYAML | Ubuntu 24.04 package `python3-yaml` | MIT[^pyyaml] | `scripts/check_update.py` in the `publish` job of `update-check.yml` |
-| pytest 8.4.2 with pluggy 1.7.0, iniconfig 2.3.1, packaging 26.4, Pygments 2.21.1 | `scripts/runtime-test/requirements.txt` | MIT (pytest, pluggy, iniconfig), Apache-2.0 OR BSD-2-Clause (packaging), BSD-2-Clause (Pygments); from the `License` fields and licence files of the wheels, read 2027-01-01 | `scripts/test-in-runtime.sh` ([tests in the runtime](runtime-tests.md)); Dependabot (`pip`) |
 
 [^libshumate]: libshumate 1.7.1, COPYING, meson.build and NEWS
 [^protobuf-c]: protobuf-c 1.5.2, LICENSE

@@ -30,41 +30,41 @@ COOKIES = "proxy-cookies"
 CREDENTIALS = "proxy-credentials"
 
 
-def _saved(keyring, kind):
-    """The JSON object stored as `kind`; {} for none or anything else."""
-    try:
-        data = json.loads(keyring.lookup(kind) or "{}")
-    except ValueError:
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 class CookieJar:
     """The proxy cookies of every origin, in the app's keyring."""
 
     def __init__(self, keyring):
         self.keyring = keyring
-        # Two add() at once would each lose the other's cookies.
+        # A save() during an add() would be lost.
         self._lock = threading.Lock()
 
     def load(self):
-        return {k: v for k, v in _saved(self.keyring, COOKIES).items()
-                if isinstance(v, str)}
+        return self.read()[0]
+
+    def read(self):
+        """(cookies, complete): load(), and False when the keyring could
+        not be asked, so that there may be others."""
+        cookies, complete = self.keyring.read_object(COOKIES)
+        return ({k: v for k, v in cookies.items() if isinstance(v, str)},
+                complete)
 
     def save(self, cookies):
+        """Keep exactly `cookies`, {origin: cookies}."""
         with self._lock:
-            self._save(cookies)
+            if cookies:
+                self.keyring.store(COOKIES, json.dumps(cookies))
+            else:
+                self.keyring.clear(COOKIES)
 
     def add(self, key, cookies):
-        """Keep `cookies` for the origin `key` beside those of the others."""
-        with self._lock:
-            self._save({**self.load(), key: cookies})
+        """Keep `cookies` for the origin `key` beside those of the others,
+        in memory when those can't be read (Keyring.update_object())."""
+        self.update({key: cookies})
 
-    def _save(self, cookies):
-        if cookies:
-            self.keyring.store(COOKIES, json.dumps(cookies))
-        else:
-            self.keyring.clear(COOKIES)
+    def update(self, cookies):
+        """add() for several origins, {origin: cookies}."""
+        with self._lock:
+            self.keyring.update_object(COOKIES, cookies)
 
 
 class ProxyCredentials:
@@ -75,28 +75,37 @@ class ProxyCredentials:
         self.keyring = keyring
 
     def load(self):
-        return {k: v for k, v in _saved(self.keyring, CREDENTIALS).items()
-                if isinstance(v, dict) and v.get("user")
-                and isinstance(v["user"], str)
-                and isinstance(v.get("password", ""), str)}
+        return self._read()[0]
+
+    def _read(self):
+        logins, complete = self.keyring.read_object(CREDENTIALS)
+        return ({k: v for k, v in logins.items()
+                 if isinstance(v, dict) and v.get("user")
+                 and isinstance(v["user"], str)
+                 and isinstance(v.get("password", ""), str)}, complete)
 
     def get(self, url):
         """(user, password) for the origin of `url`, or ("", "")."""
-        entry = self.load().get(origin(url)) if url else None
-        return (entry["user"], entry.get("password", "")) if entry else ("", "")
+        return self.read(url) or ("", "")
+
+    def read(self, url):
+        """get(), but None when the keyring could not be asked: whether it
+        has a login for `url` is unknown."""
+        if not url:
+            return "", ""
+        logins, complete = self._read()
+        entry = logins.get(origin(url))
+        if entry:
+            return entry["user"], entry.get("password", "")
+        return ("", "") if complete else None
 
     def set(self, url, user, password):
         """Keep (or with an empty user forget) the credentials of `url`'s
-        origin."""
-        data = self.load()
-        if user:
-            data[origin(url)] = {"user": user, "password": password}
-        else:
-            data.pop(origin(url), None)
-        if data:
-            self.keyring.store(CREDENTIALS, json.dumps(data))
-        else:
-            self.keyring.clear(CREDENTIALS)
+        origin beside those of the others, in memory when those can't be
+        read (Keyring.update_object())."""
+        self.keyring.update_object(CREDENTIALS, {
+            origin(url): {"user": user, "password": password} if user
+            else None})
 
     def headers(self):
         """{origin: "Basic …"} for http.Client.proxy_auth."""
