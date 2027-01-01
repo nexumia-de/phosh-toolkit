@@ -1,0 +1,1 @@
+* **Update**: [Branch protection](../branch-protection.md): `scripts/check-ruleset.py` checks a repository's ruleset file against the toolkit's and the repository's workflow calls, and `examples/check.sh` runs it; re-import steps; the admin bypass is described with a recommendation the owner decides. No ruleset changed.

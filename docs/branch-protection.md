@@ -38,7 +38,8 @@ contains:
   `flatpak / Flatpak OK`: it fails when any other job of the workflow
   failed or was cancelled and passes when they passed or were skipped
   ([Flatpak workflow](flatpak-workflow.md#precheck-and-flatpak-ok)).
-* **Bypass**: repository admins (`RepositoryRole` 5), for emergencies.
+* **Bypass**: repository admins (`RepositoryRole` 5), for emergencies
+  (see [Bypass](#bypass)).
 
 | Repository | Required checks |
 |---|---|
@@ -52,6 +53,31 @@ Those jobs keep their names, so such a ruleset goes on working; each
 app switches to `flatpak / Flatpak OK` in its own pull request, after
 which the owner imports the file again.
 
+# Checking the file
+
+`scripts/check-ruleset.py` compares a repository's ruleset file with
+this repository's: the same rules, no review required, strict checks
+from GitHub Actions, `… / Flatpak OK` and `… / Changelog` for every job
+that calls those workflows on pull requests, and none of the old job
+names. `examples/check.sh` runs it; an app gets it with
+`scripts/check.sh` once it copies that line and pins a toolkit tag that
+has the script. It reads the file only: what GitHub's settings hold
+cannot be seen from there.
+
+# Bypass
+
+State on 2027-01-01: the toolkit's ruleset, and so the files copied from
+it, lets repository admins bypass every rule, always. The owner's
+account is admin, and agents that act under it (the firm included) have
+the same right; `agents/core.md` forbids using it, but nothing enforces
+that.
+
+Recommendation, **for the owner to decide**: no bypass on the default
+branch. In an emergency the owner can still switch the ruleset to
+*Disabled* for a moment. Before removing it, make sure nothing pushes to
+the default branch directly. Until the owner decides, the files stay as
+they are, and the check only reports the bypass.
+
 # Applying it
 
 Agents in the cloud environment have no GitHub API access to repository
@@ -62,6 +88,19 @@ settings, so the owner imports the file once per repository:
    first).
 2. Delete any older hand-made ruleset for `main`; rules of several
    rulesets add up, so an old one does no harm but is confusing.
+
+To **re-import** after the file changed (the steps were not tried from
+here, and GitHub's labels may differ):
+
+1. Merge the change, then download `.github/rulesets/main.json` from the
+   default branch (open the file → *Download raw file*).
+2. Repository → *Settings* → *Rules* → *Rulesets* → open *protect main*
+   → *…* → *Delete ruleset*. An import does not update a ruleset, and
+   old required checks would stay next to the new ones.
+3. *New ruleset* → *Import a ruleset* → choose the file → *Create*. Do
+   this right after step 2: in between, `main` is not protected.
+4. Open an open pull request and see that the checks marked *Required*
+   are those of the file and all report.
 
 Adding checks by hand in the ruleset editor is error-prone: "Add checks"
 only suggests checks that ran recently, and a name typed without the

@@ -55,6 +55,10 @@ python=/usr/bin/$(sed -n 's/^default-version = //p' /usr/share/python3/debian_de
 
 # Checks
 "$toolkit/scripts/precheck.sh"
+# An older pin of the toolkit does not have the script yet.
+if [[ -x $toolkit/scripts/check-ruleset.py ]]; then
+  "$toolkit/scripts/check-ruleset.py"
+fi
 PYTHONPATH=$toolkit/lib PHOSH_TOOLKIT_TEST_KEYRING=memory \
   "$toolkit/scripts/test-session.sh" "$python" -m pytest -v "$@"
 echo "check: passed."
