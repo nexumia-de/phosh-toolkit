@@ -34,7 +34,11 @@ def module_level(body):
 def names_of(path):
     """The names a module defines at import, or None when it may define any."""
     names = set()
-    for node in module_level(ast.parse(path.read_text(), str(path)).body):
+    try:
+        tree = ast.parse(path.read_text(), str(path))
+    except SyntaxError:
+        return None  # broken, or for a newer Python: the app's check tells
+    for node in module_level(tree.body):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             names.add(node.name)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):

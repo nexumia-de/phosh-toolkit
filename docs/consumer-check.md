@@ -67,9 +67,9 @@ script makes in the temporary folder, or in `--work DIR`; it never
 writes or removes anything else in `DIR`. The clones are removed after
 each app and when the script ends or is stopped, the logs stay;
 `--keep` keeps the clones, `--list` prints the apps. Ctrl-C or SIGTERM
-stops the running check with what it started (except a process that
-made a session of its own), cleans up and ends with status 130 or 143,
-without a line for the app it was at.
+stops the running check with what it started (except a process in a
+process group of its own, as `setsid` and `timeout` make one), cleans up
+and ends with status 130 or 143, without a line for the app it was at.
 
 # What it does
 

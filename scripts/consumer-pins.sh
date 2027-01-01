@@ -30,14 +30,14 @@ snapshot_of() {
 # repin APP OLD NEW: writes NEW wherever the app's files name the commit
 # OLD it pinned (workflows, docs): apps test that all their pins are one.
 repin() {
-  local app=$1 old=$2 new=$3 files file status=0
+  local app=$1 old=$2 new=$3 status=0
   [[ $old =~ ^[0-9a-f]{40}$ ]] || return 0
   # Status 1 is "no file names it"; anything above is Git's own error.
-  files=$(git -C "$app" grep -lF "$old") || status=$?
+  git -C "$app" grep -qF "$old" || status=$?
   [[ $status -le 1 ]] || return "$status"
-  while IFS= read -r file; do
-    [[ -z $file ]] || sed -i "s/$old/$new/g" "$app/$file"
-  done <<<"$files"
+  [[ $status -eq 0 ]] || return 0
+  # -z: without it Git quotes a name that is not plain ASCII.
+  git -C "$app" grep -lzF "$old" | (cd "$app" && xargs -0 sed -i "s/$old/$new/g")
 }
 
 # toolkit_submodules APP: the "submodule.<name>.url" keys of the

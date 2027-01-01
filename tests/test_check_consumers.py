@@ -598,13 +598,14 @@ def test_without_a_tool_it_needs_there_is_no_verdict(world, missing):
 
 def test_a_process_the_check_leaves_behind_does_not_hold_the_caller(world):
     """It must not inherit the descriptor the script keeps for its errors."""
-    world.pinned(check=MANIFEST_CHECK + "setsid sleep 30 &\n")
+    pid_file = world.work.parent / "pid"
+    world.pinned(check=MANIFEST_CHECK + f'setsid sleep 30 &\necho $! > "{pid_file}"\n')
     write(world.checkout / "marker", "good")
     started = time.monotonic()
     result = world.run("pinned")  # reads stdout and stderr to their end
     assert time.monotonic() - started < 15
     assert result.stdout == "consumer example/pinned: passed\n"
-    subprocess.run(["pkill", "-f", "sleep 30"], check=False)
+    os.kill(int(pid_file.read_text()), signal.SIGKILL)
 
 
 def test_a_name_check_that_crashes_is_no_empty_list(world):
@@ -620,7 +621,7 @@ def test_a_name_check_that_crashes_is_no_empty_list(world):
 def test_an_error_of_git_is_not_no_match(world):
     world.pinned()
     write(world.checkout / "marker", "good")
-    result = world.run("pinned", PATH=failing(world, "git", "grep -lF", status=2))
+    result = world.run("pinned", PATH=failing(world, "git", "grep -qF", status=2))
     assert result.returncode == 3 and result.stdout == ""
     assert "consumer-pins.sh:" in result.stderr
 

@@ -199,7 +199,8 @@ names() {
   printf '== %s: names in %s\n%s\n' "$3" "$4" "$output" >>"$2"
   # Its last line, or it did not get to the end: no list then, no verdict.
   grep -q '^names: [0-9]* missing in ' <<<"$output"
-  { grep -v '^names: [0-9]* missing in ' <<<"$output" || true; } | sort -u >"$5"
+  # Only its findings: a warning of Python among them is no name.
+  { grep '^names: ' <<<"$output" | grep -v '^names: [0-9]* missing in ' || true; } | sort -u >"$5"
 }
 
 failed=0
