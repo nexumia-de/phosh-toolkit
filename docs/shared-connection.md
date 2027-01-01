@@ -860,6 +860,25 @@ phone, 2026-11-04). `video=False` plays sound only.
   `Media` can choose: see the first deadlock below.
 - `position_now()` reads the position from the pipeline, between the
   250 ms `timestamp` updates.
+- **Jumps**: `seek()` goes to the key frame before the target, which is
+  quick. With key frames further apart than the jump, that frame lies
+  before the place the jump started from, and "Forward 10 Seconds" went
+  back (x264's default is a key frame at least every 250 frames, 10.4 s
+  at 24 fps; #322). With `video=True`, `Media` therefore looks where a
+  jump landed (`_check_jump()`, at the latest at the next 250 ms update)
+  and repeats one that was to go forward and ended before its start with
+  the `ACCURATE` flag, which decodes from the key frame to the target.
+  How long that takes on the phone with a large film is not measured;
+  other jumps cost what they did. Two alternatives were left out:
+  `SNAP_AFTER` is quick but jumps far past the target (from 1 to 5 s
+  landed at 13.0), and `ACCURATE` for every jump would make all of them
+  decode. `timestamp` stays on the target until the jump landed. A jump
+  made while another is on its way counts as started from that one's
+  target. Sound only (`video=False`) is never repeated: an exact jump in
+  a song without an index can read the file from its beginning.
+  Checked by hand with GStreamer 1.24.2 and a 40 s H.264 clip with a key
+  frame every 12.8 s, as MP4 and as HLS: from 1 to 11 s landed at 11.0,
+  from 5 to 15 s at 12.8 (2027-01-01).
 - **Starting**: before the first play or pause `Media` takes the pipeline
   to READY and playbin3's `decodebin3` to PAUSED. `uridecodebin3` starts
   the source before `decodebin3` (GStreamer 1.24.2; the code is the same
@@ -931,9 +950,12 @@ phone, 2026-11-04). `video=False` plays sound only.
   After `stop()` the object does nothing more.
 - Tested (`tests/lib/test_media.py`): the German of two audio tracks
   plays, no subtitle, switching to English without a restart; stop()
-  then a release on another thread. `tests/lib/test_playbin.py`: the
-  three deadlocks, each in a process of its own; the third with a
-  stand-in for gtk4paintablesink, which Ubuntu 24.04 does not have.
+  then a release on another thread. `tests/lib/test_media_jumps.py`:
+  where jumps land in a file with a key frame every 12.8 s, with fake
+  sinks, so neither the real video sink nor the decoding time.
+  `tests/lib/test_playbin.py`: the three deadlocks, each in a process of
+  its own; the third with a stand-in for gtk4paintablesink, which Ubuntu
+  24.04 does not have.
 
 # Own location (`location`)
 
