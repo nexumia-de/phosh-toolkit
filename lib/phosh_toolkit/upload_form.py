@@ -17,9 +17,10 @@ class UploadForm:
     """Groups for the upload folder, filled from and saved to `account`.
 
     - `account.upload_url` is the folder's address ("": uploads off).
-    - `keyring` (keyring.Keyring) keeps user name and password
-      (upload_channel.Credentials; add upload_channel.KIND to its
-      labels).
+    - `keyring` (keyring.Keyring) keeps user name and password with the
+      address they are for (upload_channel.Credentials; add
+      upload_channel.KIND to its labels). A login of another address is
+      not shown, and not removed either.
     - `client()` returns the app's http.Client as it is set up for the
       server: client certificate, certificate hosts, proxy cookies and
       proxy login, since the folder sits behind the same proxy.
@@ -37,7 +38,7 @@ class UploadForm:
 
     def __init__(self, account, keyring, client, *, description):
         self.client = client
-        self.credentials = upload_channel.Credentials(keyring)
+        self.credentials = upload_channel.Credentials.of(keyring, account)
         self.group = Adw.PreferencesGroup(title="Uploads",
                                           description=description)
         url = getattr(account, "upload_url", "")
@@ -57,7 +58,8 @@ class UploadForm:
         # (address, user, password) as they are kept.
         self._saved = (url, "", "")
         self._filled = self._filling = False
-        # The keyring could not be asked: whether it has a login is unknown.
+        # The keyring could not be asked, or has the login of another
+        # address: whether there is one for this folder is unknown.
         self._unread = False
         self._writing = None
         self.reading = tasks.Answer(_read, weakly(self._fill),
@@ -128,15 +130,15 @@ class UploadForm:
         return (url, *self._login())
 
     def apply(self, account, done=None):
-        """Write the address into `account` and keep the login. Raises
-        route.AddressError.
+        """Write the address into `account` (upload_channel.set_address())
+        and keep the login with it. Raises route.AddressError.
 
         With `done` the keyring is written in a worker, then done(error) is
         called on the main loop, error None when the login is kept: read it
         there, not before. Without `done` it is kept on return, after
         blocking on the keyring, for callers that read it right away."""
         url = self.values()[0]
-        account.upload_url = url
+        upload_channel.set_address(account, url)
         if done is not None:
             self.reading.then(lambda: self._keep(url, done))
             return
@@ -164,10 +166,10 @@ class UploadForm:
         # Uploads off: no login left behind.
         user, password = self._login() if url else ("", "")
         if url and self._unread and not (user or password):
-            # Empty because the keyring did not answer, not to forget it.
+            # Empty because the login is not known, not to forget it.
             return lambda: None, (url, "", "")
         self._unread = False
-        return (lambda: self.credentials.set(user, password),
+        return (lambda: self.credentials.at(url).set(user, password),
                 (url, user, password))
 
     def check(self, done=None):
@@ -218,7 +220,7 @@ class UploadForm:
 
 def _read(credentials):
     """In a worker: the saved (user, password), or None when the keyring
-    could not be asked."""
+    could not be asked or has that of another address."""
     try:
         return credentials.read()
     except KeyringUnavailable:
