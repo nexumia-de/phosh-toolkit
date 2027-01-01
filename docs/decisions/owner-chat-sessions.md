@@ -14,6 +14,14 @@ sources:
 
 Accepted (2026-12-28, at the owner's request).
 
+Changed 2027-01-01, at the owner's request: a small change (at most
+three files; nothing of stored data, sync, credentials, workflows or
+releases) is made by the main agent itself instead of a builder; the
+fresh reviewer before the push stays. Points 1 and 2 below hold for
+every other change. Reason: two Opus runs at max effort for a one-line
+fix cost more of the weekly limit than the main agent's short context
+saves.
+
 # Context
 
 The owner sometimes writes with an agent directly instead of leaving an
