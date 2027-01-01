@@ -1,0 +1,1 @@
+* **Update**: [One check command](../check-command.md#skipped-tests): the self-test allows user namespaces on the runner, so the web view tests and the mount test of `test-session.sh` run in CI; in GitHub Actions `tests/skip_guard.py` accepts no skip any more (#295).

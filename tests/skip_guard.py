@@ -1,11 +1,15 @@
 """pytest plugin of scripts/check.sh: a skipped test fails the run unless
 its reason is expected. A package missing from the apt list would
 otherwise turn tests off unnoticed (docs/check-command.md)."""
+import os
+
 import pytest
 
-# Reasons that lie in the host, not in a missing package. Ubuntu 24.04
-# forbids unprivileged user namespaces, GitHub's runners included.
-EXPECTED = ("no user namespaces here",)
+# Reasons that lie in the host, not in a missing package: Ubuntu 24.04
+# forbids unprivileged user namespaces. In GitHub Actions none is expected,
+# because selftest.yml allows them there.
+EXPECTED = () if os.environ.get("GITHUB_ACTIONS") == "true" \
+    else ("no user namespaces here",)
 
 _unexpected = []
 
