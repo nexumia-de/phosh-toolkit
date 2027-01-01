@@ -157,7 +157,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
 
@@ -199,7 +199,7 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
 
@@ -270,7 +270,7 @@ jobs:
       # Outside the workspace, which a manifest's "type: dir" source copies.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
       - name: Move the toolkit out of the workspace
@@ -575,7 +575,7 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nexumia-de/phosh-toolkit
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
           ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
           path: .phosh-toolkit
 
