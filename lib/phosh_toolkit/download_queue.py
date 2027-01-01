@@ -1,12 +1,12 @@
 """The list of files still to download, kept in a JSON file so it
 survives a restart (phosh-toolkit docs/downloads.md). Pure bookkeeping:
 no network, no threads, the clock is passed in. No GTK."""
-import json
 import logging
-import os
+import math
 import time
-from dataclasses import asdict, dataclass, replace
-from pathlib import Path
+from dataclasses import MISSING, asdict, dataclass, fields, replace
+
+from phosh_toolkit.state_file import StateFile
 
 log = logging.getLogger("phosh_toolkit.downloads")
 
@@ -53,6 +53,46 @@ _SAVED = ("id", "target", "size", "estimate", "resumable", "state",
           "attempts", "retry_at", "error", "message", "missing", "published")
 
 
+def _entries(data):
+    """The saved entries; ValueError for JSON that is no queue file."""
+    if not isinstance(data, dict):
+        raise ValueError("not a queue file")
+    if data.get("version") != VERSION:
+        return []
+    if "jobs" not in data:
+        raise ValueError("a queue file without jobs")
+    return data["jobs"] if isinstance(data["jobs"], list) else []
+
+
+def _repair(job):
+    """Give a field of a loaded entry that cannot be what save() wrote
+    its default: a worker that compares or counts with it would end."""
+    for field in fields(job):
+        if field.default is not MISSING and \
+                not _fits(getattr(job, field.name), field.type):
+            log.warning("queue entry: bad %s dropped", field.name)
+            setattr(job, field.name, field.default)
+    if job.state not in (QUEUED, PAUSED, FAILED):
+        job.state = QUEUED      # it ran when the app was closed
+
+
+def _fits(value, kind):
+    """Whether save() can have written `value` for a field annotated
+    with `kind`."""
+    if isinstance(value, bool):     # for isinstance() an int too
+        return kind is bool
+    if isinstance(value, (int, float)):
+        # Sizes, counts and times: finite and never negative. JSON also
+        # has integers too large for a float, and so for any clock.
+        try:
+            if not math.isfinite(float(value)) or value < 0:
+                return False
+        except OverflowError:
+            return False
+        return kind is float or isinstance(value, kind)
+    return isinstance(value, kind)
+
+
 class Queue:
     """Not thread-safe: the caller (downloads.Downloader) holds a lock.
 
@@ -60,10 +100,13 @@ class Queue:
     the same bookkeeping fields (state, attempts, retry_at, error,
     message, missing), an `id` and a `target`, and a tuple `SAVED` of
     the fields written to the file (upload_queue.UploadJob). It may
-    raise TypeError in `__post_init__` for an entry that does not fit."""
+    raise TypeError in `__post_init__` for an entry that does not fit.
+    Its fields with a default are annotated with plain types (`int`,
+    `int | None`): a saved value of another type is not taken over."""
 
     def __init__(self, path, clock=time.time, backoff=backoff, job_type=None):
-        self.path = Path(path)
+        self._file = StateFile(path)
+        self.path = self._file.path
         self.clock = clock
         self.backoff = backoff
         self.job_type = job_type or Job
@@ -72,20 +115,9 @@ class Queue:
         self._load()
 
     def _load(self):
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            entries = data["jobs"] if data.get("version") == VERSION else []
-        except FileNotFoundError:
-            return
-        except (OSError, ValueError, KeyError, AttributeError):
-            # Keep the broken file for a bug report and start over; the
-            # app queues again what its own index misses.
-            try:
-                self.path.replace(self.path.with_suffix(".bad"))
-            except OSError:
-                pass
-            return
-        for entry in entries if isinstance(entries, list) else []:
+        # A broken or unreadable file is kept (state_file) and the queue
+        # starts empty; the app queues again what its own index misses.
+        for entry in self._file.load(_entries) or []:
             try:
                 job = self.job_type(**{k: entry[k] for k in self._saved
                                        if k in entry})
@@ -94,8 +126,7 @@ class Queue:
                     continue
             except (TypeError, KeyError):
                 continue
-            if job.state == RUNNING:    # the app was closed meanwhile
-                job.state = QUEUED
+            _repair(job)
             self._jobs[job.id] = job
 
     def save(self):
@@ -104,15 +135,8 @@ class Queue:
         a failed save must not end a worker."""
         jobs = [{k: v for k, v in asdict(job).items() if k in self._saved}
                 for job in self._jobs.values()]
-        tmp = self.path.with_suffix(".tmp")
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"version": VERSION, "jobs": jobs}, f, indent=1)
-                f.flush()
-                os.fsync(f.fileno())
-            tmp.replace(self.path)
+            self._file.save({"version": VERSION, "jobs": jobs})
         except OSError as e:
             log.warning("queue %s not saved: %s", self.path.name, e.strerror)
             return False

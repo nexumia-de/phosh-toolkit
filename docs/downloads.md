@@ -164,15 +164,25 @@ downloader.add(Job(song_id, "songs/" + download_storage.file_name(
 
 # Queue (`download_queue`)
 
-`queue.json` in the downloads directory (mode 600, written to a
-temporary file and renamed). States: `queued`, `running`, `paused` (by
+`queue.json` in the downloads directory (a
+[state file](shared-connection.md#state-files-state_file): mode 600,
+synced, renamed). States: `queued`, `running`, `paused` (by
 the user), `failed` (until Retry). A job that was running when the app
 closed is queued again on load; progress is not saved, the part file
-is the truth. A broken file is kept as `queue.bad` and the queue starts
+is the truth. A broken file is kept as `queue.bad`, one that could not be
+read as `queue.unread` from the next save on, and the queue starts
 empty: the app queues again what its index misses, and a file that is
 already complete needs no request. A save that fails (a full disk) is
 logged and the queue goes on in memory; it is written with its next
 change.
+
+An entry without a usable `id` or `target` (for uploads also `source`) is
+skipped. Any other field with a value of the wrong type (`retry_at` that
+is no number, a negative size, an unknown state) gets its default, so the
+job runs again instead of ending the worker thread that compares it. A
+worker looks at the queue at least once an hour (`LONGEST_WAIT`), and when
+the end of an attempt cannot be recorded, that job fails with kind
+`error` and the worker goes on.
 
 A failure that may pass (network, `5xx`, `408`, `429`, a broken or
 mismatching body) waits `backoff()`: 30 s, doubled each time, at most
