@@ -302,8 +302,6 @@ def test_chosen_audio_track_and_no_subtitle():
     media.pipeline.get_bus().connect("message", on_message)
     try:
         media.play()
-        # playbin3 first announces its own choice (English and the
-        # embedded subtitle), then the chosen one.
         run_until(lambda: chosen() == (["de"], 0) or media.get_error(), 15)
         assert not media.get_error()
         # Switching needs no restart.

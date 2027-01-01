@@ -115,6 +115,25 @@ crashes of the apps. With the plugin, look for the cause in the C stack.
 The plugin goes when a runtime ships a fixed GTK
 ([#333](https://github.com/nexumia-de/phosh-toolkit/issues/333)).
 
+## The toolkit's own tests
+
+The script needs an installed app. The tests in `tests/lib` that need no
+app run in the bare runtime (`flatpak install flathub
+org.gnome.Platform//51`), with the pytest the script downloaded; in a
+container also set `DBUS_SYSTEM_BUS_ADDRESS`, as the script does:
+
+```sh
+pytest=$(ls -d ~/.cache/phosh-toolkit/runtime-test/*/ | head -1)
+dbus-run-session flatpak run --command=python3 --cwd="$PWD" \
+  --filesystem="$PWD:ro" --filesystem="$pytest:ro" \
+  --env=PYTHONPATH="lib:tests:$pytest" --env=PYTHONDONTWRITEBYTECODE=1 \
+  org.gnome.Platform//51 -m pytest -p no:cacheprovider tests/lib/test_tracks.py
+```
+
+Do this after a change to `tracks.py`, `media.py` or `playbin.py`: two
+tests in `test_tracks.py` are skipped on Ubuntu 24.04, whose GStreamer
+crashes on the clip they play ([skipped tests](check-command.md#skipped-tests)).
+
 # In CI
 
 The reusable [Flatpak workflow](flatpak-workflow.md) has the input

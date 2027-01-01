@@ -23,6 +23,9 @@ sources:
   - id: issue295
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/295
     title: "CI skips the web view and mount tests: runners forbid user namespaces"
+  - id: issue332
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/332
+    title: "Media's select-streams can abort the app in GStreamer 1.28 (short clip with sound and video)"
 ---
 
 # Why
@@ -53,12 +56,18 @@ In this repository a skipped test fails the run: most skips mean that a
 package is missing, and one dropped from the `apt` list would turn whole
 files off unnoticed [^issue283]. The pytest plugin
 [`tests/skip_guard.py`](../tests/skip_guard.py), which only the check
-command loads, lists the reasons that may skip. There is one: the host
-forbids unprivileged user namespaces, as Ubuntu 24.04 does through
-AppArmor. The web view tests (`needs_webkit`) and the mount test of
-`test-session.sh` need them.
+command loads, lists the reasons that may skip. There are two:
 
-In GitHub Actions no reason is accepted (`GITHUB_ACTIONS=true`): the jobs
+- The host forbids unprivileged user namespaces, as Ubuntu 24.04 does
+  through AppArmor. The web view tests (`needs_webkit`) and the mount test
+  of `test-session.sh` need them.
+- The host's GStreamer is older than 1.28. Ubuntu 24.04's 1.24.2 crashes on
+  clips of half a second, which two tests in `tests/lib/test_tracks.py`
+  play [^issue332]. So CI does not run these two; run them in the GNOME
+  runtime after a change to `tracks.py`, `media.py` or `playbin.py`
+  ([how](runtime-tests.md#the-toolkits-own-tests)).
+
+In GitHub Actions (`GITHUB_ACTIONS=true`) the first is not accepted: the jobs
 `validate` and `lib` first run
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, so these
 tests run there too, and the check fails if that step is lost or stops
@@ -172,4 +181,5 @@ skips. Pulsus is the first app
 [^issue178]: examples/check.sh: dbus-run-session with the real XDG_RUNTIME_DIR can unmount the document portal
 [^issue177]: Apps' tests/conftest.py puts the sibling toolkit before the pinned commit
 [^issue283]: Tests: Wi-Fi name lookup and folder picker are never executed; silent skips are not guarded
+[^issue332]: Media's select-streams can abort the app in GStreamer 1.28 (short clip with sound and video)
 [^issue295]: CI skips the web view and mount tests: runners forbid user namespaces

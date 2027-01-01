@@ -89,7 +89,7 @@ module.
 | `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode); `read(kind)` is `lookup` that raises `KeyringUnavailable` when the keyring could not be asked (no libsecret or Secret portal, unlock prompt dismissed) instead of answering `None` as for "no entry"; outside a Flatpak that includes a keyring never unlocked since login, which `read` and `lookup` ask to unlock when it has the app's entry; each failed `read` or `lookup` of a locked keyring prompts again, so never repeat it on a timer; `clear(kind)` is `True` when the entry is gone or never was there and `False` when it may still be there (keyring locked or not reachable, no libsecret): after a sign-out the app then says so or tries again later. Outside a Flatpak `clear` never prompts, in a Flatpak the Secret portal may, so call it in a worker thread there. `read_object(kind)` and `update_object(kind, changes)` are for a secret that is a JSON object with several entries: changing one never drops others that could not be read ([below](#what-the-keyring-did-not-tell)) |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
-| `media`, `playbin` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
+| `media`, `playbin`, `tracks` | no | `Media(uri, video=True, audio_position=None, proxy=None)`: `playbin3` with a `GtkMediaStream`-like API, audio track choice, no subtitles |
 | `folders`, `folder_picker`, `folder_group`, `folder_row` | picker, group and row | A list of media folders and a single folder the user chooses through the file chooser portal; `FolderGroup`, `FolderRow` ([folders](folders.md)) |
 | `downloads`, `transfer_queue`, `download_attempt`, `download_fetch`, `download_publish`, `download_queue`, `download_storage`, `download_network`, `download_budget` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit shared by its workers and a network condition; a root outside the app with `state_dir`, hidden parts, `safe_name()` ([downloads](downloads.md)) |
 | `uploads`, `webdav`, `upload_queue`, `upload_channel`, `upload_form` | form only | `Uploader(state_dir, send, notify)`: local files to a WebDAV folder beside the server, queued, one at a time, never replacing a file, with the download network condition; `UploadForm` for the connection page ([uploads](uploads.md)) |
@@ -847,17 +847,33 @@ used in GTK 4.20 (GNOME 51): its GStreamer backend reads the URI through
 GIO, and the Flatpak has no gvfs for `http://` (found with Ephyra on the
 phone, 2026-11-04). `video=False` plays sound only.
 
-- **Tracks**: `Media` answers playbin3's stream collection with a
-  `select-streams` event: the first video and the `audio_position`-th
-  audio track in file order (None: the first). `select_audio(n)` switches
-  while playing, without a restart. No text stream is ever selected:
+- **Tracks** (`tracks.py`): the first video and the `audio_position`-th
+  audio track in file order (None: the first) play. `select_audio(n)`
+  switches while playing, without a restart. `Media` makes the first
+  choice by answering `uridecodebin3`'s `select-stream` signal, and sends
+  a `select-streams` event only to change it. Until #332 it sent the event
+  for every stream collection, and GStreamer 1.28 could end the app with
+  it: `handle_stream_switch()` in `decodebin3` asserts that every stream
+  named still exists. A stream that ended before the input of another one
+  was set up loses its own input (`gst_decodebin_input_unblock_streams()`,
+  "Removing EOS'd stream") and is removed once it is played; an event
+  handled after that aborts. So it takes a file with a stream short enough
+  to be read completely during the start, and a main loop that is late.
+  A long film whose streams all last was not seen to do it, also not with
+  a track change after everything was read.
+  A later event therefore waits (`update()`, every 250 ms) until every
+  stream it names has an input in `decodebin3`. With HLS the demuxer
+  chooses, not `decodebin3`: it gets the event for every collection, as
+  before, and never reaches the assertion. Tried with GStreamer 1.28.6
+  (GNOME 51 runtime, x86_64), 2027-01-01; not on a phone.
+  No text stream is ever selected:
   playbin3 by itself shows the first embedded subtitle, and a subtitle
   file through its `suburi` made later selections hang ("Still have
   streams to activate", GStreamer 1.28.7; the audio switched in 2 of 8
   runs). Apps that show subtitles draw them (Ephyra).
   playbin3's `flags` have no `text` (`playbin.make()`), so `playsink`
-  builds no overlay for the embedded subtitle playbin3 selects before
-  `Media` can choose: see the first deadlock below.
+  builds no overlay should playbin3 ever select an embedded subtitle: see
+  the first deadlock below.
 - `position_now()` reads the position from the pipeline, between the
   250 ms `timestamp` updates.
 - **Jumps**: `seek()` goes to the key frame before the target, which is
@@ -953,6 +969,8 @@ phone, 2026-11-04). `video=False` plays sound only.
   then a release on another thread. `tests/lib/test_media_jumps.py`:
   where jumps land in a file with a key frame every 12.8 s, with fake
   sinks, so neither the real video sink nor the decoding time.
+  `tests/lib/test_tracks.py`: which streams play, and the abort of #332
+  (only with GStreamer 1.28, [how](runtime-tests.md#the-toolkits-own-tests)).
   `tests/lib/test_playbin.py`: the three deadlocks, each in a process of
   its own; the third with a stand-in for gtk4paintablesink, which Ubuntu
   24.04 does not have.
