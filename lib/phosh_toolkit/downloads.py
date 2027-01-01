@@ -34,7 +34,8 @@ from phosh_toolkit.http import (
 
 log = logging.getLogger("phosh_toolkit.downloads")
 
-__all__ = ["Downloader", "Job"]
+# With the kinds of Job.error that apps compare with, besides http's.
+__all__ = ["Downloader", "Job", "ERROR", "FILE", "FOLDER", "TARGET"]
 
 # Failures no retry helps with until the user did something (signed in,
 # chose a certificate): they stop the whole queue, see Downloader.blocked.

@@ -23,7 +23,8 @@ from phosh_toolkit.webdav import (CANCELLED, EXISTS, SIZE,  # noqa: F401
 
 log = logging.getLogger("phosh_toolkit.uploads")
 
-__all__ = ["Uploader", "UploadJob"]
+__all__ = ["Uploader", "UploadJob", "UploadError", "CANCELLED", "EXISTS",
+           "SIZE", "SOURCE", "TARGET", "ERROR"]
 
 # Failures no retry helps with until the user did something: they stop
 # the whole queue, see Uploader.blocked.

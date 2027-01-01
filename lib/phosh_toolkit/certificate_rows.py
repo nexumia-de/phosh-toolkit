@@ -5,7 +5,7 @@ certificate, not the rest of the connection form."""
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from phosh_toolkit import tls
-from phosh_toolkit.widgets import weakly
+from phosh_toolkit.weak import weakly
 
 NONE_SUBTITLE = "None, only needed if the server asks for one"
 

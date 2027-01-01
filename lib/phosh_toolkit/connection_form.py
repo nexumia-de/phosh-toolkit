@@ -10,7 +10,7 @@ from phosh_toolkit.connection_check import describe_error  # noqa: F401
 from phosh_toolkit.form_message import FormMessage
 from phosh_toolkit.home_networks import HomeNetworks
 from phosh_toolkit.http import Client, HttpError, origin
-from phosh_toolkit.widgets import weakly
+from phosh_toolkit.weak import weakly
 
 
 class ConnectionForm:
@@ -132,7 +132,7 @@ class ConnectionForm:
         self.server_message.clear()
         self.home_message.clear()
 
-    def _address_message(self, text, local):
+    def address_message(self, text, local):
         """An error about the remote address under Server, or about the
         local one under Home Network."""
         if local:
@@ -290,18 +290,27 @@ class ConnectionForm:
         when nothing was sent."""
         return connection_check.check(self, done)
 
-    def _client(self):
+    def new_client(self):
+        """The http.Client of one check."""
         # Looked up here: apps' tests replace connection_form.Client.
         return Client(self.user_agent)
 
-    def _proxy_login(self, error, http, remote, local, done):
+    def show_proxy_login(self, error, http, remote, local, done):
         """Show the proxy's login page; afterwards check() again. False if
         it can't be shown."""
         return connection_check.show_proxy_login(self, error, http, remote,
                                                  local, done)
 
-    def _page_stack(self):
+    def page_stack(self):
+        """(push, pop) for a page shown where the form is, or None:
+        connection_check.page_stack()."""
         return connection_check.page_stack(self)
+
+    # The names these four had before connection_check used them.
+    _address_message = address_message
+    _client = new_client
+    _proxy_login = show_proxy_login
+    _page_stack = page_stack
 
     def reachable_url(self, answers):
         """The address that answered, local preferred, after check()."""

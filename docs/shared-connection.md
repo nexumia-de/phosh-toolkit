@@ -92,7 +92,8 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed), except a temporary file changed in the last 10 minutes, which a fetch may be writing; files are written to a temporary name and renamed, and a cached file that does not decode is deleted and fetched once more, so a write cut short never hides an image for good |
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
 | `i18n`, `i18n_de` | no | `use(locale)`: the toolkit's own texts in the app's language, English by default ([translations](translations.md)) |
-| `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; `weakly(method)`, the handler for a widget inside the object whose method it calls ([closed pages](#closed-pages-weakly)); `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
+| `weak` | no | `weakly(method)`, the handler for a widget inside the object whose method it calls ([closed pages](#closed-pages-weakly)); apps import it as `widgets.weakly` |
+| `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; passes on `weakly`; `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
 | `closing` | yes | `Closer(package)`: `follow(window, nav)` empties the app's closed pages and dialogs so that they are freed, `replace(nav, pages)`, `free_window(window)` for an app that runs on without a window, collected on the main thread; `closed(page)` for late answers, `keep(page)` for a page shown again ([closed pages](closed-pages.md)) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
 | `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account)`; `add_to(group)`. For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
@@ -110,6 +111,20 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 Nothing in the package names an app, a server product or a URL, except
 where a module is for one service: GitHub in `feedback_github`, Nominatim
 and OpenStreetMap in `geocode` and `place_search`.
+
+## Names apps import
+
+A module's interface is what its row above and its section name. A few
+names live in one module and are imported by apps from another, which
+only passes them on: `http.origin`, `proxy.redact`,
+`connection_form.describe_error`, `widgets.weakly`, the error kinds
+`downloads.ERROR`/`FILE`/`FOLDER`/`TARGET` and
+`uploads.CANCELLED`/`EXISTS`/`SIZE`/`SOURCE`/`TARGET`/`UploadError`.
+Nothing in the passing module uses them, so a clean-up of unused imports
+would remove them and break the apps at their next toolkit tag.
+`tests/lib/test_public_names.py` lists them and fails when one goes or
+when a new `noqa: F401` import is not listed; where a module has
+`__all__`, the names are in it.
 
 # Closed pages (`weakly`)
 
@@ -602,7 +617,10 @@ writes the addresses and keeps or deletes the certificate.
 The form owns its parts: `certificate_rows`, `home_networks`
 (`form.home_networks`; `form.networks`, `add_current`, `add_named` and
 `network_rows` stay as properties) and `connection_check` (the check and
-the proxy's login page). The account
+the proxy's login page). `connection_check` reaches the form only
+through its rows and the public methods `address_message()`,
+`new_client()`, `show_proxy_login()` and `page_stack()`; their former
+names with a leading underscore still work. The account
 object needs `remote_url`, `local_url`, `home_networks` and
 `certificate`.
 

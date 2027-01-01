@@ -4,7 +4,7 @@ remove with an Undo toast, a missing folder shown as missing."""
 from gi.repository import Adw, GObject, Gtk
 
 from phosh_toolkit import folder_picker
-from phosh_toolkit.widgets import weakly
+from phosh_toolkit.weak import weakly
 
 MISSING = "Not available"
 
