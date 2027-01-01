@@ -36,7 +36,7 @@ links between concepts. Change history: one file per entry in
 * [Dependency updates](dependency-updates.md) - Pinned versions kept current by the update-check workflow (Flatpak modules, GNOME runtime) and Dependabot (GitHub Actions).
 * [One check command](check-command.md) - `scripts/check.sh` in every repository runs the test and lint steps CI runs, for apps with the pinned toolkit commit; how an app adopts it.
 * [Consumer check](consumer-check.md) - `scripts/check-consumers.sh` runs the checks of the apps that use the toolkit against a toolkit checkout before the change is tagged; the informational CI job and how to make it required.
-* [Tests in the shipped runtime](runtime-tests.md) - `scripts/test-in-runtime.sh` and the workflow input `runtime-tests` run an app's pytest suite inside its built Flatpak, on the library versions users get; results per app.
+* [Tests in the shipped runtime](runtime-tests.md) - `scripts/test-in-runtime.sh` and the workflow input `runtime-tests` run an app's pytest suite inside its built Flatpak, on the library versions users get, with `--toolkit` against a toolkit checkout; results per app.
 * [Installing apt packages in CI](ci-apt-install.md) - One script and composite action for apt installs with lock timeout and retries, used by all workflows.
 * [Licensing](licensing.md) - REUSE for own files, licence inventory, licence texts and source bundles for bundled code, data attribution.
 * [Branch protection](branch-protection.md) - Ruleset files that keep main behind pull requests with green CI and release tags fixed, and how to import them.
