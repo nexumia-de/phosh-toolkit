@@ -62,6 +62,7 @@ Not shipped with any app.
 | raven-actions/actionlint (action) | 2.2.0, commit `3d39aea` | MIT (its `LICENSE`) | Precheck job of the Flatpak workflow |
 | actionlint | 1.7.12 | MIT | downloaded by that action |
 | flatpak-external-data-checker (container image) | digest `6f8c8ec…` of `latest`, 2026-12-22 | GPL-2.0-or-later[^fedc] | `.github/actions/external-data-checker/Dockerfile`, the `check` job of `update-check.yml`, the validate job |
+| pytest with iniconfig, packaging, pluggy and Pygments | `scripts/runtime-test/requirements.txt` | MIT; packaging Apache-2.0 or BSD-2-Clause; Pygments BSD-2-Clause | `scripts/test-in-runtime.sh` |
 | PyYAML | Ubuntu 24.04 package `python3-yaml` | MIT[^pyyaml] | `scripts/check_update.py` in the `publish` job of `update-check.yml` |
 
 [^libshumate]: libshumate 1.7.1, COPYING, meson.build and NEWS

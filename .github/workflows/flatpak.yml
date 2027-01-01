@@ -51,6 +51,10 @@
 # file before anything is built; "Flatpak OK" is the single check a
 # branch ruleset requires ("<calling job> / Flatpak OK").
 #
+# Tests (docs/runtime-tests.md): with "runtime-tests: require" (or
+# "report") the app's pytest suite also runs inside the built Flatpak, on
+# the library versions it ships with.
+#
 # The calling job must grant "contents: write" (a caller must grant what
 # the jobs below declare, even for jobs that are skipped).
 name: Flatpak
@@ -112,6 +116,11 @@ on:
         required: false
         type: string
         default: data/*
+      runtime-tests:
+        description: Run the app's pytest suite inside the built Flatpak, on both architectures - "off", "report" (a failure is a warning) or "require" (a failure fails "Flatpak OK").
+        required: false
+        type: string
+        default: 'off'
       toolkit-ref:
         description: Ref of phosh-toolkit whose scripts the jobs use. Leave it out - the default is the commit of this workflow file, so the ref in "uses:" is the only pin.
         required: false
@@ -295,6 +304,11 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ inputs.build-timeout-minutes }}
+    # Only the stable builds set them, both to the same values; an empty
+    # output of a matrix job does not replace a set one.
+    outputs:
+      app-id: ${{ steps.meta.outputs.stable-app-id }}
+      bundle: ${{ steps.meta.outputs.stable-bundle }}
     # A newer push to a pull request stops the builds of the older one;
     # runs for a branch or a tag are never cancelled (they publish). The
     # manifest keeps two calls of one workflow apart (the self-test).
@@ -405,6 +419,10 @@ jobs:
           {
             echo "app-id=$app_id"
             echo "bundle=$bundle"
+            if [[ $VARIANT != nightly ]]; then
+              echo "stable-app-id=$app_id"
+              echo "stable-bundle=$bundle"
+            fi
             echo "manifest-hash=$manifest_hash"
             echo 'modules<<EOF'
             python3 -c '
@@ -600,6 +618,66 @@ jobs:
           retention-days: ${{ inputs.retention-days }}
           if-no-files-found: error
 
+  # The app's own tests on the GTK, libadwaita and Python it ships with;
+  # the test job of an app runs on Ubuntu's (docs/runtime-tests.md).
+  runtime-tests:
+    name: Tests in the runtime (${{ matrix.arch }})
+    needs: build
+    if: inputs.runtime-tests != 'off'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Check the input
+        env:
+          MODE: ${{ inputs.runtime-tests }}
+        run: |
+          [[ $MODE == report || $MODE == require ]] ||
+            { echo "::error::runtime-tests is \"$MODE\"; use off, report or require."; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.app-repository || github.repository }}
+          submodules: recursive
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
+          ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
+          path: .phosh-toolkit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.bundle }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bundles
+
+      - name: Install the built app
+        env:
+          BUNDLE: ${{ needs.build.outputs.bundle }}-${{ matrix.arch }}.flatpak
+        run: |
+          # Out of the workspace, where pytest looks for tests.
+          mv .phosh-toolkit "$RUNNER_TEMP/phosh-toolkit"
+          "$RUNNER_TEMP/phosh-toolkit/scripts/apt-install.sh" flatpak
+          # bubblewrap needs the user namespaces Ubuntu 24.04 restricts.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive "$RUNNER_TEMP/bundles/$BUNDLE"
+
+      - name: Run the tests
+        id: tests
+        continue-on-error: ${{ inputs.runtime-tests == 'report' }}
+        timeout-minutes: 20
+        env:
+          APP_ID: ${{ needs.build.outputs.app-id }}
+        run: '"$RUNNER_TEMP/phosh-toolkit/scripts/test-in-runtime.sh" "$APP_ID" -v'
+      - name: Report a failure
+        if: steps.tests.outcome == 'failure'
+        run: echo "::warning::The app's tests fail in the runtime it ships with; see the step \"Run the tests\"."
+
   release:
     name: Release bundles
     needs: build
@@ -703,7 +781,7 @@ jobs:
   # touching the ruleset of every repository.
   ok:
     name: Flatpak OK
-    needs: [precheck, reuse, lint, build, release, nightly, notify]
+    needs: [precheck, reuse, lint, build, runtime-tests, release, nightly, notify]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
