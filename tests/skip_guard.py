@@ -5,11 +5,13 @@ import os
 
 import pytest
 
-# Reasons that lie in the host, not in a missing package: Ubuntu 24.04
-# forbids unprivileged user namespaces. In GitHub Actions none is expected,
-# because selftest.yml allows them there.
-EXPECTED = () if os.environ.get("GITHUB_ACTIONS") == "true" \
-    else ("no user namespaces here",)
+# Reasons that lie in the host, not in a missing package. Ubuntu 24.04 has
+# GStreamer 1.24, which crashes on what two tests of test_tracks.py play.
+# It also forbids unprivileged user namespaces; not in GitHub Actions,
+# where selftest.yml allows them.
+EXPECTED = ("GStreamer older than 1.28 crashes on a clip this short",)
+if os.environ.get("GITHUB_ACTIONS") != "true":
+    EXPECTED += ("no user namespaces here",)
 
 _unexpected = []
 

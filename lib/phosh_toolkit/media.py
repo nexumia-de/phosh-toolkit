@@ -26,6 +26,7 @@ from gi.repository import GLib, GObject, Gst  # noqa: E402
 from phosh_toolkit import playbin  # noqa: E402
 from phosh_toolkit import proxy as media_proxy  # noqa: E402
 from phosh_toolkit.redact import redact  # noqa: E402
+from phosh_toolkit.tracks import Tracks  # noqa: E402
 
 log = logging.getLogger("phosh_toolkit.media")
 
@@ -56,25 +57,6 @@ def video_sink():
             glsink.props.sink = sink
             return glsink, paintable
     return sink, paintable
-
-
-def select(streams, audio_position):
-    """Stream ids to play from a stream collection (GstStream objects in
-    collection order): the first video and the `audio_position`-th audio
-    track (None: the first), never a subtitle. playbin3 by itself also
-    shows the first embedded subtitle; a subtitle file through its
-    `suburi` made later selections hang ("Still have streams to
-    activate", GStreamer 1.28.7, 2026-11-04)."""
-    def of(kind):
-        return [s for s in streams if s.get_stream_type() & kind]
-    videos = of(Gst.StreamType.VIDEO)
-    audios = of(Gst.StreamType.AUDIO)
-    chosen = [s.get_stream_id() for s in videos[:1]]
-    if audios:
-        position = audio_position if audio_position is not None and \
-            0 <= audio_position < len(audios) else 0
-        chosen.append(audios[position].get_stream_id())
-    return chosen
 
 
 # Seconds libsoup gets to see the end of a stream the proxy closed before
@@ -121,11 +103,10 @@ class Media(GObject.Object):
             self._streams = path[:path.rfind("/") + 1]
         else:
             self._streams = path + "?" + parts.query if parts.query else path
-        self.audio_position = audio_position
+        self._tracks = Tracks(self.pipeline, audio_position)
         self._video = video
         # (start, target) in µs of a jump that has not landed yet.
         self._jump = None
-        self._collection = None
         self._prepared_start = False
         self._name = self.pipeline.get_name()
         self.paintable = None
@@ -223,8 +204,11 @@ class Media(GObject.Object):
     def select_audio(self, position):
         """Play the `position`-th audio track of the file, without
         restarting."""
-        self.audio_position = position
-        self._select_streams()
+        self._tracks.select_audio(position)
+
+    @property
+    def audio_position(self):
+        return self._tracks.audio_position
 
     def position_now(self):
         """The position in µs straight from the pipeline, between the
@@ -255,6 +239,7 @@ class Media(GObject.Object):
             bus.remove_signal_watch()
             self._bus_handler = 0
         playbin.shut_down(self.pipeline)
+        self._tracks.close()
         self.pipeline = None
         self.paintable = None
         if self.playing:
@@ -288,17 +273,7 @@ class Media(GObject.Object):
                       Gst.MessageType.STATE_CHANGED):
             self._update_state()
         elif kind == Gst.MessageType.STREAM_COLLECTION:
-            self._collection = message.parse_stream_collection()
-            self._select_streams()
-
-    def _select_streams(self):
-        if self._collection is None or self.pipeline is None:
-            return
-        streams = [self._collection.get_stream(i)
-                   for i in range(self._collection.get_size())]
-        chosen = select(streams, self.audio_position)
-        if chosen:
-            self.pipeline.send_event(Gst.Event.new_select_streams(chosen))
+            self._tracks.collected(message)
 
     def _query_duration(self):
         ok, value = self.pipeline.query_duration(Gst.Format.TIME)
@@ -330,6 +305,7 @@ class Media(GObject.Object):
 
     def _update_position(self):
         self._update_state()
+        self._tracks.update()
         ok, value = self.pipeline.query_position(Gst.Format.TIME)
         if ok and value >= 0:
             position = value // Gst.USECOND

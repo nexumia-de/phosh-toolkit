@@ -14,10 +14,11 @@ START_LIMIT = 200 * Gst.MSECOND
 def make(uri):
     """The pipeline for `uri`, without a place for subtitles. playbin3
     selects an embedded subtitle by itself and builds an overlay around
-    the video for it; when Media then selected the streams without it,
-    playsink removed the overlay again, holding its lock while it waited
-    for the video thread. With a paused video that thread waits for the
-    sink, and shut_down() waited for the lock for good, the app frozen
+    the video for it; when Media then selected the streams without it (as
+    it did before tracks.py answered first), playsink removed the overlay
+    again, holding its lock while it waited for the video thread. With a
+    paused video that thread waits for the sink, and shut_down() waited
+    for the lock for good, the app frozen
     (nexumia-de/phosh-toolkit#211)."""
     pipeline = Gst.ElementFactory.make("playbin3", None) or \
         Gst.ElementFactory.make("playbin", None)

@@ -46,7 +46,16 @@ def test_passed_expected_skips_and_xfail_pass(run, text):
     assert "unexpected skips" not in result.stdout
 
 
-def test_no_skip_is_expected_in_github_actions(run):
+def test_an_old_gstreamer_is_expected_everywhere(run):
+    """The reason is the one test_tracks.py gives."""
+    reason = "GStreamer older than 1.28 crashes on a clip this short"
+    assert reason in (TESTS / "lib" / "test_tracks.py").read_text()
+    for actions in ("true", "false"):
+        result = run(f"def test_a(): pytest.skip('{reason}')\n", actions)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_missing_namespaces_are_not_expected_in_github_actions(run):
     result = run("def test_a(): pytest.skip('no user namespaces here')\n",
                  actions="true")
     assert result.returncode == 1, result.stdout + result.stderr

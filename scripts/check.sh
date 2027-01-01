@@ -13,7 +13,7 @@
 #   scripts/check.sh lib -k keyring
 #
 # A skipped test fails the run, except for the reasons listed in
-# tests/skip_guard.py (none in CI).
+# tests/skip_guard.py.
 #
 # Installs missing apt packages. Only in CI: the external data checker's
 # image, the demo screenshots and the Flatpak build
