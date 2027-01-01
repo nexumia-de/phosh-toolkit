@@ -72,10 +72,10 @@ app repo (tag v*, push to main)            nexumia-de/phosh-apps
 What the two sides agree on. The app side is the Flatpak workflow
 (`.github/workflows/flatpak.yml`, jobs *Release bundles*, *Publish
 nightly* and *Notify the publish repository*), the other side is
-`scripts/fetch-bundles.sh` and `scripts/build-repo.sh` in phosh-apps. A
-change to one line here is a change in both repositories;
-`tests/test-fetch.sh` in phosh-apps pins the side that reads, against
-recorded release lists.
+`scripts/build-site.sh` in phosh-apps. A change to one line here is a
+change in both repositories. No test pins the side that reads;
+phosh-apps' pull request check builds the site from the apps' real
+releases.
 
 | What | Apps write | phosh-apps reads |
 |---|---|---|
