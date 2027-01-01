@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from gi.repository import Gio
@@ -129,7 +130,8 @@ class Uploader(Control):
                 result = self._upload(job, cancellable)
             except Exception as error:
                 result = error
-            for changed in self._record(job, result):
+            for changed in self._ended(
+                    job, partial(self._record, job, result)):
                 self._tell(changed)
 
     def _upload(self, job, cancellable):

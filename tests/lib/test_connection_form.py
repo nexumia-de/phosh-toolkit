@@ -1,6 +1,7 @@
 """The connection form with real widgets (needs a display; CI runs it under
 xvfb-run)."""
 import json
+from functools import partial
 from types import SimpleNamespace
 
 import gi
@@ -105,10 +106,13 @@ def test_wrong_certificate_password(form, mtls_server, pki):
     assert form.server_message.text
 
 
-@pytest.mark.skipif(
+needs_webkit = pytest.mark.skipif(
     not __import__("phosh_toolkit.proxy_login", fromlist=["x"]).available()
     or not __import__("phosh_toolkit.testing", fromlist=["x"]).webkit_sandbox_works(),
     reason="needs WebKitGTK 6 and a working bubblewrap sandbox")
+
+
+@needs_webkit
 def test_proxy_login_from_the_form(form, pki):
     from gi.repository import Gio
 
@@ -199,6 +203,38 @@ def test_swiping_back_from_the_proxy_login_says_why(form, monkeypatch):
         run_until(lambda: len(results) == 2)
     finally:
         window.destroy()
+
+
+@needs_webkit
+def test_back_during_the_proxy_login_check_reports_once(form, held_probe):
+    """Back while the server is asked with the new cookies: done() was
+    called then; the late answer does not check the form again (#278)."""
+    from conftest import FakeServer
+    server = FakeServer()
+    server.login = True
+    server.start()
+    ask, checks = form.probe, []
+    held = held_probe.wrap(lambda http, url, timeout: ask(http)(url, timeout))
+    form.probe = lambda http: partial(held, http)
+    nav = form.window.nav = Adw.NavigationView()
+    setup = Adw.NavigationPage(title="Setup", tag="setup")
+    nav.push(Adw.NavigationPage(title="Welcome"))
+    nav.push(setup)
+    form.remote.set_text(server.url)
+    results = []
+    try:
+        assert form.check(lambda *a: results.append(a))
+        run_until(held_probe.started.is_set, 30)
+        form.check = lambda done: checks.append(done) or True
+        nav.pop()
+        run_until(lambda: results)
+        held_probe.answer()
+        assert nav.get_visible_page() is setup
+        assert results == [(None, None)] and checks == []
+        assert form.proxy_cookies == {}
+        assert "own login" in form.server_message.text
+    finally:
+        server.stop()
 
 
 def test_proxy_login_opens_in_the_preferences_dialog(form, monkeypatch):
@@ -306,6 +342,7 @@ def test_proxy_basic_fields(tmp_path, monkeypatch, trust):
             window, account, CertificateFile(tmp_path / "cert", keyring), probe,
             "Test/1.0", server_description="Where", home_description="Home",
             proxy_basic=True)
+        run_until(lambda: again.reading.arrived)
         assert again.proxy_user.get_text() == "phone" and again.proxy.get_expanded()
         again.proxy_user.set_text("")
         again.apply(account)

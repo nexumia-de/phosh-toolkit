@@ -84,7 +84,8 @@ module.
 | `route` | no | `normalize(text)` (no scheme → `https://`; user info is refused), `candidates(remote, local, home_networks, ssids)`, probe `TIMEOUT` |
 | `network` | no | `current_ssids()` and `nm_metered()` from NetworkManager, `Watcher` ("changed", debounced 1.5 s, from GLib's network monitor and NetworkManager's signals) |
 | `router` | no | `Router`: base class of an app's connection (state, `base_url`, `resolve()`, `call()`); `probe_addresses()` for setup |
-| `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned |
+| `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned; one that could not be read stays ([state files](#state-files-state_file)) |
+| `state_file` | no | `StateFile(path)`: the JSON file below `JsonStore` and the transfer queues ([below](#state-files-state_file)) |
 | `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode); `read(kind)` is `lookup` that raises `KeyringUnavailable` when the keyring could not be asked (no libsecret or Secret portal, unlock prompt dismissed) instead of answering `None` as for "no entry"; outside a Flatpak that includes a keyring never unlocked since login, which `read` and `lookup` ask to unlock when it has the app's entry; each failed `read` or `lookup` of a locked keyring prompts again, so never repeat it on a timer; `clear(kind)` is `True` when the entry is gone or never was there and `False` when it may still be there (keyring locked or not reachable, no libsecret): after a sign-out the app then says so or tries again later. Outside a Flatpak `clear` never prompts, in a Flatpak the Secret portal may, so call it in a worker thread there |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
@@ -93,7 +94,7 @@ module.
 | `downloads`, `transfer_queue`, `download_attempt`, `download_fetch`, `download_publish`, `download_queue`, `download_storage`, `download_network`, `download_budget` | no | `Downloader(root, open_request, notify)`: files for offline use, queued, resumable, written atomically, within a space limit shared by its workers and a network condition; a root outside the app with `state_dir`, hidden parts, `safe_name()` ([downloads](downloads.md)) |
 | `uploads`, `webdav`, `upload_queue`, `upload_channel`, `upload_form` | form only | `Uploader(state_dir, send, notify)`: local files to a WebDAV folder beside the server, queued, one at a time, never replacing a file, with the download network condition; `UploadForm` for the connection page ([uploads](uploads.md)) |
 | `redact` | no | `redact(text, secret)`: text for a log line without the media proxy's secret and queries |
-| `tasks` | no | `run(fn, done)`: worker thread, result on the main loop at `GLib.PRIORITY_DEFAULT` (an idle source waits behind every redraw and never runs while slow frames keep a spinner or video redrawing; apps hand their own worker results over the same way); `fn`, `done`, the arguments and the result or error are let go on the main loop, never on the worker, so a call may hold the last reference to a closed page (#165) |
+| `tasks` | no | `run(fn, done)`: worker thread, result on the main loop at `GLib.PRIORITY_DEFAULT` (an idle source waits behind every redraw and never runs while slow frames keep a spinner or video redrawing; apps hand their own worker results over the same way); `fn`, `done`, the arguments and the result or error are let go on the main loop, never on the worker, so a call may hold the last reference to a closed page (#165). `Answer(fn, done, *args, after=)` is a call whose end others can wait for: `then(callback)`, `arrived`; with `after` it starts once another one has arrived |
 | `collector` | no | `install()`: Python's cycle collector runs on the main loop only, looked at every 5 s (all objects at the latest after 5 minutes, unless the app is idle), never on a worker, where it freed closed pages while the main thread drew and crashed GTK (nexumia-de/nauta#153). `tasks` installs it on import, `closing.Closer` when it is made; an app with other threads and neither of them calls it itself. It starts with the main loop; a process without one keeps Python's automatic runs. `free(object)` collects a closed window at once and again while a worker holds it; `closing` calls it (#253) |
 | `images` | GDK | `ImageCache(directory, call)`: disk and memory cache of textures; files are named after the SHA-256 of the key, so a key built from server data never chooses the path; on start a worker deletes every entry of `directory` whose name is not 64 lower-case hex characters (files of older versions named after the key, subdirectories; symbolic links are removed, not followed), except a temporary file changed in the last 10 minutes, which a fetch may be writing; files are written to a temporary name and renamed, and a cached file that does not decode is deleted and fetched once more, so a write cut short never hides an image for good |
 | `style` | yes | `apply(style)`, `style_row(current, changed)`: Follow System / Light / Dark ([accent decision](decisions/app-accent-colours.md)) |
@@ -102,7 +103,7 @@ module.
 | `widgets` | yes | `spinner()`, `loading_page()`, `error_page()`, `Ratio`; passes on `weakly`; `unparent_children_on_destroy(widget)` for a custom widget that calls `set_parent()` (PyGObject never calls a `do_dispose` override) |
 | `closing` | yes | `Closer(package)`: `follow(window, nav)` empties the app's closed pages and dialogs so that they are freed, `replace(nav, pages)`, `free_window(window)` for an app that runs on without a window, collected on the main thread; `closed(page)` for late answers, `keep(page)` for a page shown again ([closed pages](closed-pages.md)) |
 | `proxy_login` | yes (WebKitGTK 6) | `make_page()`/`sign_in()`: the proxy's own login in a web view, `CookieJar` for its session cookies, `ProxyCredentials` for its HTTP Basic auth |
-| `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account)`; `add_to(group)`. For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
+| `certificate_rows` | yes | `CertificateRows(window, certificates, has_certificate, on_edit=, on_refresh=, on_error=)`: the Client Certificate row (choose, remove) and the certificate password row, `choose_data()`, `certificate()`, `apply(account, done)`; `add_to(group)`. The saved certificate is read in a worker ([below](#the-keyring-and-the-main-thread)). For apps that need the certificate but not the connection form; `ConnectionForm` uses it too |
 | `connection_form` | yes | `ConnectionForm`: server address, client certificate (through `certificate_rows`), home Wi-Fi groups |
 | `home_networks`, `connection_check` | yes | parts of `ConnectionForm`: `HomeNetworks` is the home Wi-Fi list (saved networks, Add Current Wi-Fi, Add Wi-Fi by Name); `connection_check` is `check()` with the proxy's login page and `describe_error()`. Apps keep importing `ConnectionForm` and `describe_error` from `connection_form` |
 | `form_message` | yes | `FormMessage(group)`: the wrapping error or note line under a preferences group ([form messages](#form-messages)) |
@@ -162,6 +163,29 @@ watched the Python object, so with the GNOME 51 runtime's PyGObject
 `tests/lib/test_closed_widgets.py` shows each of them in a window, takes
 it out and checks that it is gone (GTK 4.14.5, libadwaita 1.5.0); a new
 widget with handlers on its own children gets a test there.
+
+# State files (`state_file`)
+
+`settings.JsonStore` and the transfer queues (`download_queue.Queue`)
+keep their JSON in a `StateFile`. Until #280 a read error was taken for a
+broken file: the good account file was renamed and the user signed out.
+
+- **Broken** (not JSON, or JSON of another shape): renamed to
+  `<name>.bad`, for a bug report; the caller starts over. When the rename
+  fails too, the app starts all the same.
+- **Not readable** (any `OSError` but a missing file: a bad block, no
+  permission): the file stays. `JsonStore.load()` returns a fresh object,
+  not an error, because the apps load the account while they start and
+  have no place to show one. The next start reads the file again. Apps
+  save that object sooner or later, so the first `save()` after such a
+  `load()` renames the unread file to `<name>.unread`, where it can be
+  recovered by hand; there is one, the latest. This holds for the whole
+  process and every store with that path, also when a `load()` in between
+  worked: another part of the app may still hold the fresh object (Day
+  Planner's window and its reminder watch load the same store).
+- **Saved** to `<name>.tmp`, synced, then renamed: after a power cut there
+  is the old file or the new one. The directory is not synced, so it may
+  be the old one. Not tested: a real power cut.
 
 # Route (`route`, `router`)
 
@@ -501,7 +525,12 @@ the proxy login switched off everything worked (nexumia-de/phosh-toolkit#28).
   identity provider is on another host behind the same mutual TLS
   fails: nexumia-de/ephyra#33, nexumia-de/nauta#45. After each page load the
   cookies for the server's origin are tried with the app's probe in a
-  separate client; once the server answers, the page reports them.
+  separate client; once the server answers, the page reports them. An
+  answer that comes after the user went back is dropped, also while the
+  page still slides out: it would pop the page below and sign in after
+  the caller reported that nobody did (#278, tests
+  `test_an_answer_after_going_back_is_dropped`,
+  `test_back_during_the_proxy_login_check_reports_once`).
 - **Session**: `CookieJar` keeps `{origin: "name=value; …"}` in the app's
   keyring (kind `proxy-cookies`); `http.Client.cookies` sends them only to
   that origin, also for the media proxy's upstream requests.
@@ -618,7 +647,7 @@ login is tested everywhere.
 certificate password) and the "Home Network" group (local address, home
 Wi-Fi list with "Add Current Wi-Fi"). Apps use it on their first-run
 page and in the preferences. `check(done)` validates the addresses,
-loads the certificate and probes both addresses; `apply(account)`
+loads the certificate and probes both addresses; `apply(account, done)`
 writes the addresses and keeps or deletes the certificate.
 The form owns its parts: `certificate_rows`, `home_networks`
 (`form.home_networks`; `form.networks`, `add_current`, `add_named` and
@@ -635,6 +664,36 @@ refused (`route.normalize`): it would be saved in the account file and
 shown in the form. `apply()` forgets the proxy's Basic credentials and
 session cookies of every origin that is no longer the remote or local
 address, also when the remote address is only cleared.
+
+## The keyring and the main thread
+
+A locked keyring answers only after its unlock prompt, and a call on the
+main thread freezes the window until then (#279). The form therefore
+reads and writes the keyring in a worker:
+
+- It shows at once and fills itself when the keyring has answered: the
+  certificate's subtitle ("Saved" until then), the proxy login and the
+  cookies. What the person typed or removed meanwhile stays. The reads
+  follow one another, since each may open a prompt. `form.reading.arrived`
+  says whether all came; `form.reading.then(callback)` waits for it.
+- `check(done)` waits for that answer and then returns `True`, also when
+  the error of the saved certificate is only shown later; `done(None,
+  None)` follows. Wrong addresses and a wrong chosen file still return
+  `False` at once. A saved certificate that could not be read (prompt
+  dismissed) is read again by the next check.
+- `apply(account, done)` writes in a worker and calls `done(error)` on the
+  main loop. `account.certificate` is set by then, so the app saves the
+  account and loads the certificate and the proxy's login in `done`, not
+  after `apply()`.
+- `apply(account)` without `done` **still blocks**: callers from before
+  read the keyring right after it. New code passes `done`.
+- A form that is gone when the answer comes is not filled and not kept;
+  a waiting `check()` or `apply()` keeps it.
+
+Tests `tests/lib/test_keyring_worker.py`, with a keyring that refuses the
+main thread and can be held back like a prompt; no real prompt was
+tested. `UploadForm` and `proxy_login.sign_in()` still ask on the main
+thread (#286).
 
 ## Form messages
 

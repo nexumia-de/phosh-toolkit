@@ -111,13 +111,13 @@ def replace_screenshots(text, shots, base_url):
     return text[:match.start()] + "\n".join(lines) + "\n" + text[match.start():]
 
 
-def bump_version_file(path, old, new):
+def bumped_version_file(path, old, new):
+    """The text of a version file with the new version; writes nothing."""
     text = path.read_text(encoding="utf-8")
     pattern = re.compile(r"(['\"])%s\1" % re.escape(old))
     if len(pattern.findall(text)) != 1:
         raise ReleaseError(f"{path.name}: expected exactly one quoted '{old}'")
-    path.write_text(pattern.sub(lambda m: m[1] + new + m[1], text),
-                    encoding="utf-8")
+    return pattern.sub(lambda m: m[1] + new + m[1], text)
 
 
 def notes(metainfo_text, version):
