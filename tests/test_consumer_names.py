@@ -94,6 +94,12 @@ def test_the_fetched_toolkit_and_environments_are_not_the_app(check, folder):
     assert check("from phosh_toolkit.nothing import x\n", f"{folder}/file.py") == []
 
 
+def test_two_names_of_a_missing_module_are_one_finding(check):
+    assert check("from phosh_toolkit.nothing import one, two\n") == [
+        "app/window.py:1: no module phosh_toolkit.nothing"
+    ]
+
+
 def test_a_file_that_does_not_parse_is_left_out(check):
     assert check("from phosh_toolkit.nothing import (\n") == []
 

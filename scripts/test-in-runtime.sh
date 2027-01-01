@@ -97,7 +97,34 @@ fi
 # ~/.var/app/<id> of their own and cannot reach the real one.
 installation=${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}
 home=$(mktemp -d -t test-in-runtime.XXXXXX)
-trap 'rm -rf "${home:?}"' EXIT
+
+# The tests run in a session of their own: a signal to this script stops
+# them, the X server, the bus and the sandbox, then the home goes.
+child=''
+# shellcheck disable=SC2317  # called by the trap
+cleanup() {
+  trap '' INT TERM
+  if [[ -n $child ]]; then
+    kill -TERM -- "-$child" 2>/dev/null || true
+    for _ in {1..50}; do
+      kill -0 -- "-$child" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -KILL -- "-$child" 2>/dev/null || true
+  fi
+  # What left that session: services the run's bus started and the
+  # sandboxes they made for the app (image loaders). They have the run's
+  # home in their environment.
+  local file
+  for file in $(grep -lsaF "HOME=$home" /proc/[0-9]*/environ || true); do
+    file=${file#/proc/}
+    kill -KILL "${file%/environ}" 2>/dev/null || true
+  done
+  rm -rf "${home:?}" || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # An own runtime directory, session bus and X server, as for the tests on
 # the host; the sandbox gets that display and, through the app's own
@@ -105,10 +132,13 @@ trap 'rm -rf "${home:?}"' EXIT
 status=0
 HOME=$home FLATPAK_USER_DIR=$installation \
   XDG_DATA_HOME='' XDG_CONFIG_HOME='' XDG_CACHE_HOME='' XDG_STATE_HOME='' \
-  "$here/test-session.sh" flatpak run \
+  setsid "$here/test-session.sh" flatpak run \
   --socket=x11 "${share[@]}" --cwd="$PWD" \
   --env=PYTHONPATH="$path" --env=PYTHONDONTWRITEBYTECODE=1 \
   --env=PHOSH_TOOLKIT_TEST_KEYRING=memory "${given[@]}" \
   --command=python3 "$app" \
-  "$here/runtime-test/run_pytest.py" -p no:cacheprovider "$@" || status=$?
+  "$here/runtime-test/run_pytest.py" -p no:cacheprovider "$@" </dev/null &
+child=$!
+wait "$child" || status=$?
+child=''
 exit "$status"

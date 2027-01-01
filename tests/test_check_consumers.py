@@ -422,8 +422,13 @@ def test_a_signal_stops_the_check_and_leaves_no_clone_and_no_verdict(world, sign
     pid_file = world.work.parent / "pid"
     world.pinned(check=MANIFEST_CHECK + f'sleep 300 &\necho $! > "{pid_file}"\nwait\n')
     write(world.checkout / "marker", "good")
+    # pytest may have been started with SIGINT ignored ("check.sh &").
     process = subprocess.Popen(
-        world.command("pinned"), stdout=subprocess.PIPE, text=True, env=world.env()
+        world.command("pinned"),
+        stdout=subprocess.PIPE,
+        text=True,
+        env=world.env(),
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
     for _ in range(200):
         if pid_file.exists() and pid_file.read_text().strip():
@@ -506,3 +511,85 @@ def test_a_clone_that_hangs_is_stopped_by_a_signal(world):
             break
         time.sleep(0.05)
     assert not alive(sleeper)
+
+
+def test_a_submodule_app_whose_pinned_check_fetched_its_toolkit_is_judged_at_the_base(world):
+    """The pinned check initialises the submodule from the real address;
+    the clone for the base must not be the one it ran in."""
+    world.sub()
+    write(world.checkout / "marker", "good")
+    commit(world.checkout)
+    write(world.checkout / "marker", "bad")
+    result = world.run("--base", "HEAD", "sub")
+    log = world.log("sub")
+    assert result.stdout.startswith("consumer example/sub: failed ("), log
+    assert result.returncode == 1
+    assert "not our ref" not in log and "== with the toolkit at HEAD: scripts/check.sh test" in log
+
+
+def test_two_names_of_a_module_the_base_lacks_too_are_no_failure(world):
+    """One finding, not two lines of which one is left over."""
+    world.pinned(uses="from phosh_toolkit.more import one, two\n")
+    write(world.released / "lib/phosh_toolkit/more.py", "one = two = 1\n")
+    newer = commit(world.released)
+    app = world.base / "example/pinned"
+    write(app / "de.nexumia.Test.yml", (app / "de.nexumia.Test.yml").read_text().replace(world.pin, newer))
+    commit(app)
+    write(world.checkout / "marker", "good")
+    commit(world.checkout)
+    result = world.run("--base", "HEAD", "pinned")
+    assert result.returncode == 0, world.log("pinned")
+    assert "skipped: the names it misses here" in result.stdout
+
+
+def test_names_are_not_compared_when_the_pinned_toolkit_was_not_fetched(world):
+    world.pinned(check="#!/bin/sh\nexit 1\n")
+    world.toolkit(world.checkout, names="def other(): pass\n")
+    result = world.run("pinned")
+    assert result.returncode == 0
+    assert result.stdout.startswith(
+        "consumer example/pinned: skipped: fails with the toolkit it pins too; "
+        "names not compared: the pinned toolkit was not fetched ("
+    )
+
+
+def failing(world, tool, *parts):
+    """A PATH on which TOOL fails when its arguments have all of PARTS."""
+    tools = world.work.parent / "tools"
+    tests = " && ".join(f'case "$*" in *"{part}"*) true ;; *) false ;; esac' for part in parts)
+    write(tools / tool, f'#!/bin/sh\nif {tests}; then exit 1; fi\nexec /usr/bin/{tool} "$@"\n', 0o755)
+    return f"{tools}:/usr/bin:/bin"
+
+
+@pytest.mark.parametrize(
+    "app, tool, parts",
+    [
+        ("pinned", "cp", ("/pinned.pinned",)),
+        ("pinned", "cp", ("/pinned.base",)),
+        ("pinned", "sed", ("-i", "/pinned/de.nexumia.Test.yml")),
+        ("pinned", "sed", ("-i", "/pinned.base/de.nexumia.Test.yml")),
+        ("sub", "git", ("/sub -c", "submodule --quiet update")),
+        ("sub", "git", ("/sub.base -c", "submodule --quiet update")),
+        ("sub", "git", ("/sub.base", "update-index")),
+    ],
+)
+def test_a_preparation_that_fails_ends_the_run_without_a_verdict(world, app, tool, parts):
+    getattr(world, app)()
+    write(world.checkout / "marker", "good")
+    commit(world.checkout)
+    write(world.checkout / "marker", "bad")
+    result = world.run("--base", "HEAD", app, PATH=failing(world, tool, *parts))
+    assert result.returncode == 3, result.stdout
+    assert result.stdout == ""
+    source = "check-consumers.sh:" if tool == "cp" else "consumer-pins.sh:"
+    assert "no verdict" in result.stderr and source in result.stderr
+
+
+def test_without_setsid_there_is_no_verdict(world):
+    tools = world.work.parent / "tools"
+    tools.mkdir()
+    for name in ("bash", "dirname", "git", "sed", "timeout"):
+        (tools / name).symlink_to(f"/usr/bin/{name}")
+    result = world.run("pinned", PATH=str(tools))
+    assert result.returncode == 3
+    assert "setsid is missing" in result.stderr

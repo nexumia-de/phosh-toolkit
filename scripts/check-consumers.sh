@@ -28,7 +28,8 @@
 #   consumer owner/repo: skipped: REASON
 #
 # Exit status: 1 when an app failed, 0 otherwise, 2 for a wrong call,
-# 3 when the script itself could not do its work (no verdict), 130 or
+# 3 when the script itself could not do its work: a tool is missing, or
+# a snapshot, a copy or pointing an app's pins failed (no verdict), 130 or
 # 143 when stopped by a signal (no line for the app it was at).
 #
 # Environment:
@@ -39,7 +40,9 @@
 set -Eeuo pipefail
 # Also inside $(...): a snapshot that fails must not go on as an empty one.
 shopt -s inherit_errexit
-trap 'echo "check-consumers: could not go on (line $LINENO); no verdict" >&2; exit 3' ERR
+# To the script's own stderr, also from a step whose output goes to a log.
+exec 3>&2
+trap 'echo "check-consumers: could not go on (${BASH_SOURCE[0]##*/}:$LINENO); no verdict" >&3; exit 3' ERR
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC1091  # the hook checks that file on its own
@@ -72,6 +75,13 @@ while [[ ${1:-} == --* ]]; do
     *) usage ;;
   esac
   shift
+done
+
+for tool in setsid timeout; do
+  if ! command -v "$tool" >/dev/null; then
+    echo "check-consumers: $tool is missing; no verdict" >&2
+    exit 3
+  fi
 done
 
 mapfile -t known < <(consumers)
@@ -129,7 +139,8 @@ cleanup() {
   fi
   if [[ $keep -eq 0 ]]; then
     # All but the logs; the folder too when it has none.
-    find "$work" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} +
+    # "|| true": the exit status stays the run's.
+    find "$work" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} + || true
     rmdir "$work" 2>/dev/null || true
   fi
 }
@@ -183,7 +194,8 @@ names() {
   {
     echo "== $3: names in $4"
     python3 "$root/scripts/consumer_names.py" "$1" "$4" || true
-  } 2>&1 | tee -a "$2" | { grep -v -e '^== ' -e '^names: [0-9]* missing in ' || true; } | sort >"$5"
+  } 2>&1 | tee -a "$2" | { grep -v -e '^== ' -e '^names: [0-9]* missing in ' || true; } |
+    sort -u >"$5"
 }
 
 failed=0
@@ -198,7 +210,7 @@ report() {
 # judge SLUG NAME: one app, one line.
 judge() {
   local slug=$1 log=$work/$2.log here=$work/$2 lists=$work/$2.names
-  local now=0 pin=0 pinned lost
+  local now=0 pin=0 old=0 pinned lost='' uncompared=''
   : >"$log"
   if ! guarded "$clone_limit" "$work" git clone -q --depth 1 "$base/$slug" "$here" >>"$log" 2>&1; then
     report "$slug" "skipped: clone of $base/$slug failed ($log)"
@@ -208,13 +220,21 @@ judge() {
     report "$slug" "skipped: no scripts/check.sh"
     return
   fi
-  # The app as it is, before its pins are changed.
-  cp -a "$here" "$here.pinned"
-  if ! use_toolkit "$here" "$snapshot" "$commit" >>"$log" 2>&1; then
+  if ! pins_toolkit "$here"; then
     report "$slug" "skipped: pins no phosh-toolkit (no submodule, no module in a manifest)"
     return
   fi
+  # Everything is prepared here, before any check runs and outside any
+  # condition: a step that fails ends the run (status 3), and an app's
+  # check cannot change the clone another run starts from.
+  cp -a "$here" "$here.pinned"
+  if [[ -n $base_ref ]]; then
+    cp -a "$here" "$here.base"
+    use_toolkit "$here.base" "$base_snapshot" "$base_commit" >>"$log" 2>&1
+  fi
+  use_toolkit "$here" "$snapshot" "$commit" >>"$log" 2>&1
   mkdir "$lists"
+
   check "$here" "$log" "with this checkout" || now=$?
   names "$here.pinned" "$log" "with this checkout" "$snapshot/lib" "$lists/now"
   if [[ $now -eq 0 && ! -s $lists/now ]]; then
@@ -225,13 +245,15 @@ judge() {
   check "$here.pinned" "$log" "with the pinned toolkit" || pin=$?
   # The names: those only this checkout lacks. The pinned toolkit is the
   # folder the app's check fetched; without one nothing can be compared.
-  lost=''
   pinned=$(toolkit_of "$here.pinned")
-  if [[ -s $lists/now && -n $pinned ]]; then
+  if [[ -s $lists/now && -z $pinned ]]; then
+    uncompared="names not compared: the pinned toolkit was not fetched"
+  elif [[ -s $lists/now ]]; then
     names "$here.pinned" "$log" "with the pinned toolkit" "$pinned/lib" "$lists/pin"
     : >"$lists/base"
-    [[ -z $base_ref ]] ||
+    if [[ -n $base_ref ]]; then
       names "$here.pinned" "$log" "with the toolkit at $base_ref" "$base_snapshot/lib" "$lists/base"
+    fi
     lost=$(sort -u "$lists/pin" "$lists/base" | comm -23 "$lists/now" -)
   fi
   if [[ -n $lost ]]; then
@@ -243,16 +265,15 @@ judge() {
 
   # The check: a yes or no each time, so only "passes with the pin,
   # passes at the base, fails here" proves anything.
+  if [[ $now -ne 0 && $pin -eq 0 && -n $base_ref ]]; then
+    check "$here.base" "$log" "with the toolkit at $base_ref" || old=$?
+  fi
   if [[ $now -eq 0 ]]; then
-    report "$slug" "skipped: the names it misses here, it misses with the toolkit it pins or at the base too ($log)"
+    report "$slug" "skipped: ${uncompared:-the names it misses here, it misses with the toolkit it pins or at the base too} ($log)"
   elif [[ $pin -ne 0 ]]; then
-    report "$slug" "skipped: fails with the toolkit it pins too ($log)"
-  elif [[ -n $base_ref ]] && {
-    cp -a "$here.pinned" "$here.base"
-    use_toolkit "$here.base" "$base_snapshot" "$base_commit" >>"$log" 2>&1
-    ! check "$here.base" "$log" "with the toolkit at $base_ref"
-  }; then
-    report "$slug" "skipped: fails at the base $base_ref too: no verdict on this change ($log)"
+    report "$slug" "skipped: fails with the toolkit it pins too${uncompared:+; $uncompared} ($log)"
+  elif [[ $old -ne 0 ]]; then
+    report "$slug" "skipped: fails at the base $base_ref too: no verdict on this change${uncompared:+; $uncompared} ($log)"
   else
     report "$slug" "failed ($log)"
     failed=1

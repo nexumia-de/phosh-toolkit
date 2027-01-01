@@ -1,8 +1,11 @@
 """scripts/test-in-runtime.sh with stand-ins for flatpak, pip, the bus
 and the X server: what it asks flatpak to run."""
 
+import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -238,3 +241,51 @@ def test_another_toolkit_than_the_given_one_fails_the_run(started):
 
 def test_failing_tests_fail_the_run(started):
     assert started("nothing").returncode == 1
+
+
+def test_a_signal_stops_the_tests_and_removes_the_home(world):
+    """SIGTERM to the script alone: what it started must not run on."""
+    pid_file = world.path / "pid"
+    script(
+        world.path / "bin/flatpak",
+        'if [ "$1" = info ]; then exit 0; fi\n'
+        f'echo "$HOME" > "{world.path}/record.home"\n\n'
+        # As a service of the run's bus: in a session of its own.
+        f'setsid sleep 301 &\nsleep 0.2\npgrep -n -f "sleep 301" > "{world.path}/away"\n'
+        f'sleep 300 &\necho $! > "{pid_file}"\nwait',
+    )
+    process = subprocess.Popen(
+        [str(SCRIPT), "de.nexumia.Test"],
+        cwd=world.app,
+        env={
+            "PATH": f"{world.path / 'bin'}:/usr/bin:/bin",
+            "HOME": str(world.path),
+            "BUS": str(world.path / "bus"),
+            "TEST_IN_RUNTIME_PYTEST": str(world.path / "ready"),
+        },
+    )
+    for _ in range(200):
+        if pid_file.exists() and pid_file.read_text().strip():
+            break
+        time.sleep(0.05)
+    sleeper = int(pid_file.read_text())
+    home = Path((world.path / "record.home").read_text().strip())
+    assert home.is_dir()
+    process.send_signal(signal.SIGTERM)
+    assert process.wait(timeout=20) == 143
+
+    def alive():
+        try:
+            os.kill(sleeper, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    for _ in range(100):
+        if not alive():
+            break
+        time.sleep(0.05)
+    assert not alive()
+    assert not home.exists()
+    away = int((world.path / "away").read_text())
+    assert not Path(f"/proc/{away}").exists() or "zombie" in Path(f"/proc/{away}/status").read_text()

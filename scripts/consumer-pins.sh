@@ -37,11 +37,34 @@ repin() {
   done < <(git -C "$app" grep -lzF "$old" || true)
 }
 
+# toolkit_submodules APP: the "submodule.<name>.url" keys of the
+# submodules whose address names phosh-toolkit.
+toolkit_submodules() {
+  git -C "$1" config -f .gitmodules --get-regexp '^submodule\..*\.url$' 'phosh-toolkit' \
+    2>/dev/null | cut -d' ' -f1 || true
+}
+
+# toolkit_manifests APP: the manifests at the top of the app that have a
+# phosh-toolkit module.
+toolkit_manifests() {
+  local manifest
+  for manifest in "$1"/*.yml "$1"/*.yaml "$1"/*.json; do
+    if [[ -f $manifest ]] && grep -q -- '- name: phosh-toolkit' "$manifest"; then
+      echo "$manifest"
+    fi
+  done
+}
+
+# pins_toolkit APP: does the app pin the toolkit in a way known here?
+pins_toolkit() {
+  [[ -n $(toolkit_submodules "$1") || -n $(toolkit_manifests "$1") ]]
+}
+
 # use_toolkit APP SNAPSHOT COMMIT: points the app's pins at the commit of
-# the snapshot. Fails when the app has none.
+# the snapshot. Call it outside any condition: each step has to work.
 use_toolkit() {
-  local app=$1 snapshot=$2 commit=$3 found=1 key name path manifest old address
-  while read -r key _; do
+  local app=$1 snapshot=$2 commit=$3 key name path manifest old address
+  while read -r key; do
     name=${key#submodule.}
     name=${name%.url}
     path=$(git -C "$app" config -f .gitmodules "submodule.$name.path")
@@ -51,23 +74,17 @@ use_toolkit() {
     git -C "$app" update-index --cacheinfo "160000,$commit,$path"
     git -C "$app" -c protocol.file.allow=always submodule --quiet update "$path"
     repin "$app" "$old" "$commit"
-    found=0
-  done < <(git -C "$app" config -f .gitmodules --get-regexp \
-    '^submodule\..*\.url$' 'phosh-toolkit' 2>/dev/null || true)
+  done < <(toolkit_submodules "$app")
   # The folder's name as sed's replacement text.
   address=$(printf '%s' "$snapshot" | sed 's/[&|\\]/\\&/g')
-  for manifest in "$app"/*.yml "$app"/*.yaml "$app"/*.json; do
-    [[ -f $manifest ]] || continue
-    grep -q -- '- name: phosh-toolkit' "$manifest" || continue
+  while read -r manifest; do
     old=$(sed -n '/- name: phosh-toolkit/,/commit:/s/^ *commit: *//p' "$manifest")
     sed -i "/- name: phosh-toolkit/,/commit:/{
       s|^\( *url: *\).*|\1$address|
       s|^\( *commit: *\).*|\1$commit|
     }" "$manifest"
     repin "$app" "$old" "$commit"
-    found=0
-  done
-  return "$found"
+  done < <(toolkit_manifests "$app")
 }
 
 # toolkit_of APP: the toolkit an app's check fetched, the folder with

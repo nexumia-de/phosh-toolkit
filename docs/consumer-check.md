@@ -49,11 +49,13 @@ One line per app:
 |---|---|
 | `consumer owner/repo: passed` | the app's check and the name check pass with this checkout |
 | `consumer owner/repo: failed (LOG)` | the app's check passes with the toolkit the app pins (and with the toolkit at `--base`) and fails with this checkout, or the app uses a name that only this checkout lacks: the change breaks the app |
-| `consumer owner/repo: skipped: REASON` | no verdict: the clone failed, the app has no `scripts/check.sh`, it pins no toolkit, its check fails with its pinned toolkit too, or fails at the base too |
+| `consumer owner/repo: skipped: REASON` | no verdict: the clone failed, the app has no `scripts/check.sh`, it pins no toolkit, its check fails with its pinned toolkit too or at the base too, the names it misses here are missing with the pin or at the base as well, or the names could not be compared because the pinned toolkit was not fetched |
 
 The exit status is 1 when an app failed and 0 when none did; 2 is a
-wrong call and 3 means the script itself could not do its work (a
-snapshot or a copy failed), with no verdict for the apps left. A failed app means: fix
+wrong call and 3 means the script itself could not do its work
+(`setsid` or `timeout` missing; a snapshot, a copy of a clone or
+pointing an app's pins at a snapshot failed; the message names file and
+line), with no verdict for the apps left. A failed app means: fix
 the toolkit change, or, when the break is wanted, say so in the pull
 request and open the app's issue for the adoption
 ([shared code](shared-connection.md)). A skipped app is not proof of
@@ -95,7 +97,11 @@ with status 130 or 143, without a line for the app it was at.
    module the app imports exists, every name of a `from … import` and
    every attribute of a module imported whole is defined there. It finds
    a removed or renamed name in code no test reaches.
-6. An app that does not pass runs once more untouched, with the
+6. The clones for all three runs are made and pointed at their toolkit
+   before the first check starts, each from the untouched clone: an
+   app's check changes its clone (it fetches the submodule), and the
+   next run must not start from that.
+   An app that does not pass runs once more untouched, with the
    toolkit it pins, and with `--base` its check runs a third time with
    the toolkit at that commit. The two parts are judged separately:
    - Names are lists: what is missing here, minus what is missing with
@@ -129,7 +135,8 @@ with status 130 or 143, without a line for the app it was at.
   that breaks more of it is not caught there (the names still are).
 - The names of the pinned toolkit are read from the folder the app's
   check fetched; when the check ends before it fetches one, a missing
-  name cannot be compared and the app is skipped.
+  name cannot be compared and the line says `names not compared: the
+  pinned toolkit was not fetched`.
 - One run of an app's check is stopped after 40 minutes
   (`CHECK_CONSUMERS_TIMEOUT`, seconds).
 - Not covered: the reusable workflows. A change to `flatpak.yml` or its
@@ -207,6 +214,11 @@ Planted breaks, not committed, each with `--base origin/main`:
   fails at the base already (1 test; 7 with the plant, 0 with its pin,
   as the log's three parts show). This is the limit named above: the
   break is in the log, not in the verdict.
+- `weak.weakly()` made to call nothing, Cirro (a submodule app):
+  `failed`, exit status 1: 83 of Cirro's tests fail with the plant, none
+  with its pin and none at the base. Before the clone for the base was
+  prepared ahead of the pinned check, this was reported as skipped.
+- A comment added to `weak.py`, Pulsus: `passed`.
 
 # Tests
 

@@ -152,7 +152,8 @@ def missing(app, lib):
                     problems.append(f"{where}: no module {PACKAGE}.{module}")
             elif name and not name.startswith("__") and not toolkit.has(module, name):
                 problems.append(f"{where}: {PACKAGE}.{module} has no {name}")
-    return problems
+    # Two names of one missing module are one finding.
+    return list(dict.fromkeys(problems))
 
 
 def main(argv):

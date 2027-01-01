@@ -95,6 +95,13 @@ flatpak install --user https://flatpak.nexumia.de/de.nexumia.Cirro.flatpakref
   `--filesystem` path, a portal, the network) stays open to the tests.
 - `PHOSH_TOOLKIT_TEST_KEYRING=memory`.
 
+Ctrl-C or SIGTERM to the script stops the tests with their X server,
+bus and sandbox (they run in a session of their own), then what left
+that session: services the run's bus started and the sandboxes they
+made for the app, such as GTK's image loaders, found by the run's home
+folder in their environment. Checked with Cirro's suite stopped after
+40 s: status 143, no process and no temporary home left.
+
 # Measured
 
 Cirro at `1cec5ec` (its default branch on 2027-01-01), in the installed
