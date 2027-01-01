@@ -12,8 +12,11 @@ sources:
     resource: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions
     title: GitHub Docs, security hardening for GitHub Actions (pin actions to a full-length commit SHA)
   - id: dependabot
-    resource: https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
-    title: Dependabot options reference
+    resource: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+    title: Dependabot options reference, `cooldown` (read 2027-01-01 for nexumia-de/cirro#217)
+  - id: cirro-run
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/317
+    title: Log of Cirro's Dependabot run of 2026-12-27, quoted in issue 317
 ---
 
 # Principle
@@ -34,7 +37,7 @@ and an update is one reviewable change. Why:
 | GitHub Actions, pinned to the commit of an exact release (`actions/checkout@3d3c42e… # v7.0.1`) | Dependabot, `.github/dependabot.yml` in every repository, weekly; it updates the SHA and the version comment together | one grouped pull request |
 | Playwright for screenshots (`scripts/package.json` and its `package-lock.json` in phosh-toolkit) | Dependabot (`npm`, directory `/scripts`), weekly | a pull request |
 | pytest for the tests in the runtime (`scripts/runtime-test/requirements.txt`, with hashes) | Dependabot (`pip`), weekly, in phosh-toolkit | a pull request |
-| The toolkit's reusable workflows, pinned to the commit of a toolkit tag (`…/flatpak.yml@<sha> # v0.7.0`, [decision](decisions/toolkit-version-pins.md)) | Dependabot `github-actions`, as for other actions | one grouped pull request; the app's CI runs with the new toolkit version |
+| The toolkit's reusable workflows, pinned to the commit of a toolkit tag (`…/flatpak.yml@<sha> # v0.7.0`, [decision](decisions/toolkit-version-pins.md)) | Dependabot `github-actions`, as for other actions | one grouped pull request; the app's CI runs with the new toolkit version; needs the [exception from the waiting time](#dependabots-waiting-time) |
 | The flatpak-external-data-checker image, pinned by digest ([below](#the-checker-image)) | Dependabot (`docker`), weekly, in phosh-toolkit; apps get it with the next toolkit tag | a pull request |
 | Check-only tool: Flathub's linter (`org.flatpak.Builder`, branch `stable`) | not pinned, see below | – |
 
@@ -50,6 +53,26 @@ propose updates for a Flathub app commit, so a pin would silently go
 stale. If a new linter rule fails CI, fix the finding or add a
 documented exception (see the
 [Flatpak workflow](flatpak-workflow.md#flathub-linter)).
+
+# Dependabot's waiting time
+
+Dependabot skips a release younger than three days, also when
+`dependabot.yml` has no `cooldown`.[^dependabot] Third-party actions
+keep that wait: it leaves time for a bad release to be noticed. The
+toolkit is our own and gets tags more often than that, so at a weekly
+run the newest tag can be too young, and the app waits another week: on
+2026-12-27 Cirro's run skipped `v0.27.0` ("Days since release : 2
+(cooldown days 3)").[^cirro-run] Every repository that calls the
+toolkit's workflows therefore excludes the toolkit, and only the toolkit,
+from the waiting time ([step 2](#setting-up-an-app)).
+
+The run stays weekly, so a pin can still be up to a week behind: a daily
+run would mean a Flatpak build in every app for nearly every toolkit tag.
+Move the pins by hand for a fix that is needed sooner.
+
+Not verified yet: a Dependabot run with the exception. Cirro has it since
+2027-01-01; its first run on or after 2027-01-03 shows whether a fresh
+toolkit tag is proposed.
 
 # The checker image
 
@@ -116,7 +139,24 @@ comment which source they follow.
 1. `.github/workflows/update-check.yml` calling the toolkit workflow
    (usage block at the top of the
    [workflow](../.github/workflows/update-check.yml)).
-2. `.github/dependabot.yml` with the `github-actions` ecosystem.
+2. `.github/dependabot.yml` with the `github-actions` ecosystem. Its
+   `cooldown` lets new toolkit tags through at once
+   ([why](#dependabots-waiting-time)):
+
+   ```yaml
+   version: 2
+   updates:
+     - package-ecosystem: github-actions
+       directory: /
+       schedule:
+         interval: weekly
+       groups:
+         actions:
+           patterns: ['*']
+       cooldown:
+         default-days: 3
+         exclude: ['nexumia-de/phosh-toolkit/*']
+   ```
 3. `x-checker-data` on every source of the manifest.
 4. Recommended: repository settings → Actions → General → *Allow GitHub
    Actions to create and approve pull requests*. Without it and without
@@ -155,5 +195,6 @@ content. Any other refusal still fails the run. Why:
   update the entry (see [licensing](licensing.md)).
 
 [^fedc]: flatpak-external-data-checker README
-[^dependabot]: Dependabot options reference
+[^dependabot]: Dependabot options reference, `cooldown`
+[^cirro-run]: Log of Cirro's Dependabot run of 2026-12-27, quoted in issue 317
 [^gh-hardening]: GitHub Docs, security hardening for GitHub Actions
