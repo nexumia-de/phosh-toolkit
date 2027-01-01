@@ -4,7 +4,7 @@ title: Tests in the shipped runtime
 description: scripts/test-in-runtime.sh and the input runtime-tests of the Flatpak workflow run an app's pytest suite inside its built Flatpak, on the GTK, libadwaita and Python users get; how an app adopts it and what each app's suite gave.
 resource: ../scripts/test-in-runtime.sh
 tags: [testing, flatpak, ci, runtime, gtk]
-generated: { by: claude-code/2.1.358, at: 2027-01-01T18:47:00Z }
+generated: { by: claude-code/2.1.358, at: 2027-01-01T20:35:00Z }
 sources:
   - id: issue306
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/306
@@ -15,6 +15,9 @@ sources:
   - id: issue316
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/316
     title: "test-in-runtime.sh: a stopped run leaves processes behind; no way to test a toolkit checkout"
+  - id: issue327
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/327
+    title: "Runtime tests can crash in GTK's icon cache (race in GTK 4.24.2, exit code 139)"
 ---
 
 # Why
@@ -58,6 +61,8 @@ that compares the app id fails in the nightly one.
   test for [closed pages](closed-pages.md) with a text field failed.
   Phosh is Wayland and does not use that module.
 
+- No icon is freed during a run ([GTK's icon cache](#gtks-icon-cache)).
+
 ## With a toolkit checkout
 
 ```sh
@@ -83,6 +88,32 @@ ends (130, 143, 129) [^issue316]. It finds them by the variable
 started through the run's bus, have a session of their own and are not in
 the script's process group. What does not end within two seconds is
 killed. Only SIGKILL to the script itself still leaves the tests running.
+
+## GTK's icon cache
+
+GTK 4.24.2 can crash when a thread that loads an icon drops the last
+reference to it while the main thread looks the same icon up: the dying
+icon is still in the cache [^issue327]. The run then ends with exit code
+139 and a C stack that starts with `gtk_icon_theme_lookup_icon`,
+`choose_icon`, `real_choose_icon`.
+
+The pytest plugin `scripts/runtime-test/keep_icons.py` prevents it: every
+new icon takes a reference to itself, so none is freed. In the runtime on
+x86_64, [^issue327]'s script as a test ended with 139 without the plugin
+and passed with it. Limits:
+
+- A program that a test starts does not have the plugin, and neither do
+  installed apps.
+- Icons of the time before the first test (made while pytest imports the
+  tests) are not kept.
+- A test cannot see that an icon is freed.
+- If a later GTK does not allow it, the run goes on without and its last
+  lines say `keep_icons: no effect`.
+
+A run that ends with 139 is not repeated by itself: that would hide
+crashes of the apps. With the plugin, look for the cause in the C stack.
+The plugin goes when a runtime ships a fixed GTK
+([#333](https://github.com/nexumia-de/phosh-toolkit/issues/333)).
 
 # In CI
 
@@ -126,6 +157,8 @@ What tests trip over in the runtime:
   `os.environ.get("PHOSH_TOOLKIT_TESTS") or <the path beside the package>`.
 - An icon is found in `/app` before the checkout's.
 - Fixed waits: the suites take longer than on the host.
+- Exit code 139 with GTK's icon lookup in the C stack, with a toolkit
+  before the plugin: [GTK's icon cache](#gtks-icon-cache).
 
 # Results
 
@@ -151,4 +184,5 @@ Flatpak.
 
 [^issue306]: Run app tests inside the shipped GNOME runtime in CI
 [^issue316]: test-in-runtime.sh: a stopped run leaves processes behind; no way to test a toolkit checkout
+[^issue327]: Runtime tests can crash in GTK's icon cache (race in GTK 4.24.2, exit code 139)
 [^cirro220]: Three tests fail in the GNOME 51 runtime: toast cut off at Large Text, DMI refresh, icon lookup

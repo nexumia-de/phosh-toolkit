@@ -135,6 +135,8 @@ def test_the_checkout_is_tested_with_the_given_arguments(run, tmp_path):
     assert f"--filesystem={ROOT}/tests/lib:ro" in arguments
     after = arguments[arguments.index(APP) + 1:]
     assert after[:2] == ["-m", "pytest"]
+    # GTK's icon cache crashes some runs without it.
+    assert ("-p", "keep_icons") in zip(after, after[1:])
     assert after[-2:] == ["-k", "two words"]
 
 
