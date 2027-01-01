@@ -1,0 +1,1 @@
+* **Update**: [Flatpak workflow](../flatpak-workflow.md#release-channels), #300: the shell of *Release bundles* moved unchanged in behaviour from `flatpak.yml` into `scripts/publish-release.sh`, tested in `tests/test_publish_release.py` against a stand-in `gh`, not GitHub. The text now says where the release notes come from (the metainfo, not GitHub's generated notes).
