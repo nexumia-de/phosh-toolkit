@@ -635,31 +635,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           PREFIX: ${{ inputs.tag-prefix }}
           CONFIG: ${{ inputs.release-config }}
-        run: |
-          shopt -s nullglob
-          files=(bundles/*.flatpak bundles/*.png bundles/*.json)
-          # The version without the tag prefix, which may itself hold a
-          # "-" (emptio-v0.1.0).
-          version=${TAG#"$PREFIX"}
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            # A version with a suffix (v1.0.0-rc.1) becomes a pre-release,
-            # which phosh-apps does not publish.
-            pre=()
-            if [[ $version == *-* ]]; then pre=(--prerelease); fi
-            # The notes are the metainfo <release>, as in GNOME Software;
-            # GitHub's generated notes for pre-releases and apps without
-            # release.toml.
-            notes=(--generate-notes)
-            if [[ -f $CONFIG && $version != *-* ]]; then
-              python3 .phosh-toolkit/scripts/release.py --root "$(dirname "$CONFIG")" \
-                notes "$version" > "$RUNNER_TEMP/notes.md"
-              notes=(--notes-file "$RUNNER_TEMP/notes.md")
-            fi
-            gh release create "$TAG" "${files[@]}" --verify-tag \
-              --title "$TAG" "${notes[@]}" "${pre[@]}"
-          fi
+        run: .phosh-toolkit/scripts/publish-release.sh bundles
 
   nightly:
     name: Publish nightly
