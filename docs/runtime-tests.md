@@ -4,7 +4,7 @@ title: Tests in the shipped runtime
 description: scripts/test-in-runtime.sh and the input runtime-tests of the Flatpak workflow run an app's pytest suite inside its built Flatpak, on the GTK, libadwaita and Python users get; how an app adopts it and what each app's suite gave.
 resource: ../scripts/test-in-runtime.sh
 tags: [testing, flatpak, ci, runtime, gtk]
-generated: { by: claude-code/2.1.358, at: 2027-01-01T14:30:00Z }
+generated: { by: claude-code/2.1.358, at: 2027-01-01T18:47:00Z }
 sources:
   - id: issue306
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/306
@@ -12,6 +12,9 @@ sources:
   - id: cirro220
     resource: https://github.com/nexumia-de/cirro/issues/220
     title: "Three tests fail in the GNOME 51 runtime: toast cut off at Large Text, DMI refresh, icon lookup"
+  - id: issue316
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/316
+    title: "test-in-runtime.sh: a stopped run leaves processes behind; no way to test a toolkit checkout"
 ---
 
 # Why
@@ -35,9 +38,17 @@ that compares the app id fails in the nightly one.
 
 - The app's code and tests come from the checkout, `phosh_toolkit`, the
   bundled modules and the runtime from the installed app, in the app's
-  own sandbox with its permissions, plus the network and the checkout.
+  own sandbox with its permissions. Added are only the private session
+  bus and display and, read-only, the checkout, pytest and the toolkit's
+  test files: an app without network access has none in its tests, and a
+  test that writes into the checkout fails (write to `tmp_path`).
 - pytest comes from `scripts/runtime-test/requirements.txt`, because the
-  runtime has none.
+  runtime has none. The first run downloads it into
+  `~/.cache/phosh-toolkit/runtime-test/<checksum of that file>`
+  (`XDG_CACHE_HOME` counts); later runs need no package index. Delete the
+  folder to download again.
+- The last lines name the `phosh_toolkit` the tests ran with: the app's
+  `pythonpath` may put a submodule (Cirro) before the bundle's.
 - The session bus, the system bus, the display (Xvfb) and the home
   directory are its own: the user's app data is neither read nor
   changed, and no service of the host is reached.
@@ -46,6 +57,32 @@ that compares the app id fails in the nightly one.
   its page closed (tried with a minimal window, GTK 4.24.2), and every
   test for [closed pages](closed-pages.md) with a text field failed.
   Phosh is Wayland and does not use that module.
+
+## With a toolkit checkout
+
+```sh
+../phosh-toolkit/scripts/test-in-runtime.sh --toolkit ../phosh-toolkit de.nexumia.MyApp
+```
+
+runs the app's suite with the `phosh_toolkit` and the stand-in servers of
+that checkout, uncommitted changes included, whatever the app pins. The
+pytest plugin `scripts/runtime-test/phosh_toolkit_used.py` imports the
+package before the app's tests can; `PYTHONPATH` alone loses against the
+app's `pythonpath`. The run fails when the tests ended up with another
+one. Two limits: a program that a test starts gets the checkout through
+`PYTHONPATH` only, and the plugin does not see which one it took; modules
+of the toolkit's `flatpak/` stay those of the bundle. The
+[consumer check](consumer-check.md) does the same on the host's
+libraries, for all apps.
+
+## Stopping a run
+
+Ctrl+C, SIGTERM and SIGHUP end every process of the run before the script
+ends (130, 143, 129) [^issue316]. It finds them by the variable
+`RUNTIME_TEST_RUN` in their environment, because GTK's image loaders,
+started through the run's bus, have a session of their own and are not in
+the script's process group. What does not end within two seconds is
+killed. Only SIGKILL to the script itself still leaves the tests running.
 
 # In CI
 
@@ -92,27 +129,26 @@ What tests trip over in the runtime:
 
 # Results
 
-On 2027-01-01 in a cloud session, x86_64, each app's `main` in its
-nightly bundle of that day, GTK 4.24.2, libadwaita 1.10.0. aarch64 and
-GitHub's runners were not tried there.
+On 2027-01-01 in a cloud session (root), x86_64, each app in its nightly
+bundle of that evening with the sources of the same commit, GTK 4.24.2,
+libadwaita 1.10.0, the checkout read-only and no network but the app's
+own. aarch64 and GitHub's runners were not tried there.
 
 | App | Commit | Result | Failures |
 |---|---|---|---|
-| Pulsus | `afdc1d3` | 160 passed | |
-| Mirage | `ca25a2f` | 294 passed, 3 skipped | |
-| Cirro | `be208e4` | 772 passed, 2 failed, 2 skipped | the toast cut off at Large Text, and the icon found in `/app`. The DMI refresh test that failed before [^cirro220] passed |
-| Vestigia | `8730dc1` | 179 passed, 6 failed, 1 skipped | 3 need the GPX schema, 1 `git`; 2 compare a subtitle with an apostrophe with its markup |
-| Taberna | `68a781a` | 791 passed, 5 failed | the 5 were IBus (above); that file passes since |
-| Pensum | `e749b48` | 960 passed, 4 failed, 11 errors, 34 skipped | `git`; 1 was a closed page, that file passes since |
-| Reperio | `470d4c3` | 965 passed, 5 failed, 2 errors, 4 skipped | 2 need `git`, at least 2 of the others the stable app id |
-| Nauta | `2244cdc` | 791 passed, 5 failed, 1 skipped | closed page, swipe, reorder, selection; without `test_uploads_ui.py`, which needs the WebDAV server |
-| Ephyra | `ad17400` | not complete | one player test hung in `playbin.shut_down()`, one seek bar test fails; with the fix for #314 the 41 tests of seven player files pass (`c60c28e`); the closed pages (39) pass, the uploads (38) with `PHOSH_TOOLKIT_TESTS` |
+| Pulsus | `bea8608` | 160 passed; the same with `--toolkit` | |
+| Mirage | `aa1e90a` | 294 passed, 3 skipped | |
+| Cirro | `33cde6b` | 868 passed, 2 skipped | the three of [^cirro220] no longer fail |
+| Vestigia | `f215ed5` | 181 passed, 5 skipped | |
+| Taberna | `d34e561` | 796 passed | |
+| Pensum | `1189cc4` | 961 passed, 3 failed, 11 errors, 34 skipped | all 14 need `git` |
+| Reperio | `a2d5c59` | 965 passed, 5 failed, 2 errors, 4 skipped | the same numbers as with the checkout writable (`470d4c3`): 2 need `git`, at least 2 of the others the stable app id |
+| Nauta | `b093206` | with `--toolkit`: 847 passed, 6 failed, 1 skipped | closed page, row menu, swipe, reorder, selection, late login; without `test_uploads_ui.py`. Without `--toolkit` the two upload files cannot import the WebDAV server |
+| Ephyra | `529bee0` | with `--toolkit`: 666 passed, 2 failed | the light header over the video, one seek bar test. Complete for the first time: this checkout has the fix for #314, without which a player test hung |
 
 Semita, Nuntius (Rust) and Ludus were not tried. FP6 Settings is not a
 Flatpak.
 
-The runs of Cirro, Vestigia, Taberna, Pensum and Reperio above were made
-before the script replaced IBus; only the named files were run again.
-
 [^issue306]: Run app tests inside the shipped GNOME runtime in CI
+[^issue316]: test-in-runtime.sh: a stopped run leaves processes behind; no way to test a toolkit checkout
 [^cirro220]: Three tests fail in the GNOME 51 runtime: toast cut off at Large Text, DMI refresh, icon lookup
