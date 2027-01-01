@@ -136,9 +136,12 @@ the tag as comment, like every other action
 - Dependabot's `github-actions` updates (already in every repository's
   `.github/dependabot.yml`) propose the next tag with SHA and comment;
   the app's CI then runs against it.
-- `@main` still works and is what an app uses until its own pull request
-  switches it; from then on a broken commit on the toolkit's `main`
-  cannot break that app's CI or a running release.
+- A caller on a branch (`@main`), or with a `toolkit-ref` other than the
+  commit of the workflow it calls, fails: the *Precheck* job of the
+  Flatpak workflow and the *Changelog* job of the release workflow check
+  it (`scripts/check-pin.sh`). A `uses:` on a tag passes; the commit is
+  still the way to pin. The update check has no such job, and an action
+  or step of the app's own that takes a toolkit ref is not checked.
 
 For a fork of a third-party app, trigger the workflow on the `phosh`
 branch instead of `main`.

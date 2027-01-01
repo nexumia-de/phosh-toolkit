@@ -46,6 +46,12 @@ release that was already running, and it contradicted
    modules, release screenshots) through the input `app-repository`.
    Other pull requests skip it.
 
+5. **Unpinned callers fail** (added 2027-01-01): `scripts/check-pin.sh`
+   fails the *Precheck* and *Changelog* jobs when `job.workflow_ref`
+   names a branch, or `toolkit-ref` differs from `job.workflow_sha`,
+   because two callers had kept both (one on `@main`, one with an old
+   `toolkit-ref`).
+
 # Alternatives
 
 - **Releases like the apps** (fragments, release pull request): rejected
@@ -64,7 +70,8 @@ release that was already running, and it contradicted
 - The `app` job covers the Flatpak workflow on pull requests only; the
   release, nightly and update-check paths run first in an app that moves
   to the new tag, where the pin limits a failure to that pull request.
-- Until an app's own pull request switches it, it stays on `@main`.
+- A caller still on `@main` is red from the toolkit commit that brought
+  the check.
 - `job.workflow_sha` is not available on GitHub Enterprise Server; the
   repositories are on github.com.
 

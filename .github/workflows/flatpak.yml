@@ -155,6 +155,22 @@ jobs:
           pyflakes: false
           cache: false
 
+      # Refuses a caller on a branch or with a stale toolkit-ref, with the
+      # scripts of this workflow's own commit: a stale ref may not have the
+      # check.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nexumia-de/phosh-toolkit
+          ref: ${{ job.workflow_sha }}
+          path: .phosh-toolkit
+      - name: Check the toolkit pin
+        env:
+          WORKFLOW_REF: ${{ job.workflow_ref }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          TOOLKIT_REF: ${{ inputs.toolkit-ref }}
+        run: .phosh-toolkit/scripts/check-pin.sh
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nexumia-de/phosh-toolkit

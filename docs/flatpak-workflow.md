@@ -123,6 +123,8 @@ Two jobs frame the reusable workflow (issue 18).
 builds start only when it passed, so a mistake that a build would show
 after many minutes costs seconds:
 
+- `scripts/check-pin.sh`: a caller on a branch, or with a stale
+  `toolkit-ref`, fails ([pinning](toolkit-usage.md#pinning-the-toolkit));
 - actionlint 1.7.9 on the caller's `.github/workflows/` (syntax,
   expressions, job wiring; without its shellcheck and pyflakes passes,
   so a style finding in a `run:` script never stops a build);
@@ -154,6 +156,7 @@ toolkit's self-test, on the toolkit's own workflows
 `job.workflow_sha` as unknown (actionlint 1.7.12 does not know that
 property yet); `.github/actionlint.yaml` of this repository ignores
 that one message. Apps do not use the property and need no such file.
+(Since 2027-01-01 also `workflow_ref` and `workflow_repository`.)
 
 # Flathub linter
 
@@ -209,7 +212,7 @@ the workflow also:
 
 The jobs check out phosh-toolkit's scripts at the commit of the
 workflow file itself (`job.workflow_sha`, so the ref in `uses:` is the
-only pin; the input `toolkit-ref` overrides it) and move them out
+only pin; any other `toolkit-ref` from a caller fails) and move them out
 of the workspace, because a manifest's `type: dir` source copies the
 workspace into the build. Details: [releases](releases.md).
 
