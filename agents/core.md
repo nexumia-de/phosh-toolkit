@@ -45,11 +45,17 @@ These rules are for sessions the owner writes in directly
 ([decision](../docs/decisions/owner-chat-sessions.md)). A task from the
 firm does none of this: its text says how it ends.
 
-- The main agent only delegates and keeps its own context minimal.
-- A builder subagent implements and commits, without pushing; then a
-  fresh reviewer subagent that did not write the change reviews it (both
-  Opus at max effort). OK: push. Not OK, or a red check later: a builder
-  fixes it and a new reviewer starts.
+- A small change (at most three files; nothing of stored data, sync,
+  credentials, workflows or releases) the main agent makes itself:
+  change, checks, commit, no push. When it grows past that, a builder
+  takes over.
+- Any other change: the main agent only delegates and keeps its own
+  context minimal. A builder subagent (Opus, max effort) implements and
+  commits, without pushing.
+- Either way a fresh reviewer subagent that did not write the change
+  (Opus, max effort) reviews it before the push. OK: push. Not OK, or a
+  red check later: whoever made the change fixes it and a new reviewer
+  starts.
 - The session then ships the change as a new version itself: pull
   request, required checks green, squash merge, release
   ([releases](../docs/releases.md)); never with `--admin` or another
@@ -156,16 +162,14 @@ Standing instruction unless a repository says otherwise.
    too, blocked host, missing secret): say so in a pull request comment
    with what is needed.
 4. Review, merge and release belong to the firm (GitHub account
-   `identical7`): it picks up every open pull request by itself (by a
-   stranger only with the label `approved`), resolves conflicts, reviews
-   and merges, release pull requests included
+   `identical7`), which picks up every open pull request by itself
    ([decision](../docs/decisions/agents-merge.md)). Any other session,
    except an [owner chat session](#owner-chat-sessions), is done when its
    pull request is open and its checks are green: do not merge, do not
    retarget stacked pull requests, do not push once the firm works on it
-   (its commits or comments are there). Merge only in one of three
-   cases: an owner chat session, an owner's task that says "merge", a
-   task from the firm. In each: every required check green, a review by a
+   (its commits or comments are there). Merge only in an owner chat
+   session, on an owner's task that says "merge" or as a task from the
+   firm, and then only with every required check green, a review by a
    run that did not write the pull request, squashed, never `--admin` or
    another ruleset bypass.
 5. The owner only uses the apps. Do not ask them questions: decide
