@@ -125,6 +125,9 @@ after many minutes costs seconds:
 
 - `scripts/check-pin.sh`: a caller on a branch, or with a stale
   `toolkit-ref`, fails ([pinning](toolkit-usage.md#pinning-the-toolkit));
+- `scripts/check-release-commit.sh`, only on a tag that will be released:
+  its commit must be on the default branch
+  ([release channels](#release-channels));
 - actionlint 1.7.9 on the caller's `.github/workflows/` (syntax,
   expressions, job wiring; without its shellcheck and pyflakes passes,
   so a style finding in a `run:` script never stops a build);
@@ -135,7 +138,7 @@ after many minutes costs seconds:
   `*.desktop`. Templates (`*.in`) are skipped; a repository without such
   files (Nuntius, a fork with `.in.in` templates) passes with a notice;
 - `scripts/check_pins.py` on the manifest: a warning, never a failure,
-  when the app names the toolkit at different commits
+  when the app names the toolkit at different refs
   ([pinning the toolkit](toolkit-usage.md#pinning-the-toolkit)). Added
   on 2027-01-01 and tested with `tests/test_check_pins.py`; the step
   itself was not run in GitHub Actions before its pull request.
@@ -247,9 +250,13 @@ Pull requests build only the stable variant and keep their artifacts;
 nothing they build is published. A newer push to a pull request cancels
 the builds of the older one (the older run's `Flatpak OK` turns red).
 
-**Stable.** A pushed tag `v<version>` builds the stable variant and
-checks that the newest `<release>` in the installed metainfo has that
-version (`v0.2.0` needs `<release version="0.2.0">`). The job *Release
+**Stable.** A pushed tag `v<version>` must name a commit of the default
+branch; for any other commit *Precheck* fails and nothing is built or
+released. This stops a tag on unreviewed code whose workflow files are
+those of the app. It cannot stop a commit that changes the workflow files
+as well, nor somebody who edits a GitHub Release by hand. The run then
+builds the stable variant and checks that the newest `<release>` in the
+installed metainfo has that version (`v0.2.0` needs `<release version="0.2.0">`). The job *Release
 bundles* then attaches both bundles to the GitHub Release of the tag,
 creating it with generated notes if it does not exist. A tag with a
 suffix (`v1.0.0-rc.1`) becomes a pre-release, which phosh-apps does not
@@ -266,10 +273,16 @@ values go to the module's build environment as `PROFILE=development` and
 `FLATPAK_BUILD_LABEL=<branch> · <commit>` (`build-options: env`). A meson
 app defines both options and uses them for its app id, desktop file,
 metainfo, icon and About dialog (GNOME convention; see
-Cirro's `meson_options.txt`). The job *Publish nightly* attaches
-`<app id>.Devel-<arch>.flatpak` and its source bundle to the
-pre-release `nightly`, moves its tag to the commit and deletes assets
-the build no longer produces. Publishing is serialized (concurrency
+Cirro's `meson_options.txt`). The job *Publish nightly*
+(`scripts/publish-nightly.sh`) attaches `<app id>.Devel-<arch>.flatpak`
+and its source bundle to the pre-release `nightly`. It uploads them as
+`<name>.flatpak.next`, which phosh-apps ignores, and only when all are
+there does it delete each old bundle and rename the new one; then it
+deletes assets the build no longer produces, and last it moves the tag to
+the commit and changes the notes. So a failed upload leaves the previous
+nightly as it was. A call that fails during the swap can still leave a
+bundle missing or the tag behind: re-run the job, or the next push
+repairs it. Publishing is serialized (concurrency
 group `nightly-publish`, no `cancel-in-progress`, so a stale run cannot
 cancel the current upload), and a run whose commit is no longer the
 branch head publishes nothing, so two quick pushes cannot end with the
@@ -308,7 +321,9 @@ Limits of the example's `sed` rewrite (POSIX `sh`, no bash needed):
 - An app that needs more (several components, other elements) rewrites
   the files with a small script instead.
 
-The nightly build itself cannot run on a pull request, so the example's
+No pull request runs *Publish nightly*: `tests/test_publish_nightly.py`
+runs its script against a stand-in for `gh`. The nightly build itself
+cannot run on a pull request either, so the example's
 build commands were checked by running them locally with and without
 `PROFILE`; the first real nightly run is a push to the default branch of
 an app using the pattern ([decision](decisions/release-channels.md)).

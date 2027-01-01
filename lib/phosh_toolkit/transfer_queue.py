@@ -6,6 +6,9 @@ workers and what the outcome of an attempt does. No GTK."""
 import threading
 from dataclasses import replace
 
+from phosh_toolkit.http import HttpError
+from phosh_toolkit.http_headers import retry_after
+
 # Seconds a worker sleeps at most before it looks at the queue again.
 LONGEST_WAIT = 3600
 ERROR = "error"     # Job.error kind, as in downloads and uploads
@@ -181,6 +184,13 @@ class Control:
         # the lock refuses a time as long as a damaged queue file can ask
         # for, which would end the worker.
         return None if wait is None else min(max(wait, 0.05), LONGEST_WAIT)
+
+    def _asked_pause(self, error):
+        """Seconds the server asked to wait before the next attempt
+        (Retry-After, e.g. of a 429 or 503); 0 if it did not."""
+        if not isinstance(error, HttpError):
+            return 0
+        return retry_after(error.headers, self.queue.clock())
 
     def _ended(self, job, record):
         """record(), the jobs (or None) to notify after an attempt. If

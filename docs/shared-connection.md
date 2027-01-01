@@ -78,11 +78,11 @@ module.
 | Module | GTK | What |
 |---|---|---|
 | `http` | no | `Client(user_agent)`: libsoup 3, one session per worker thread, which the main loop never touches ([below](#sessions-and-the-main-loop-http)), optional `certificate` and `tls_database`, `open()` streams an answer (also for a `POST` body) and takes a `cancellable` that ends the wait for the headers; errors as `HttpError` with `kind` `network`, `tls`, `certificate-required`, `auth` (401), `server`, `cancelled`, and the `headers` and `body` of the answer ([below](#answers-and-errors-http_headers-http)) |
-| `http_headers` | no | `Headers`: the headers of an answer, a dict that also keeps repeated ones (`get_all`, `get_one`) |
-| `redirects` | no | Redirect rules of `http.Client` (`next_hop`, `carried_headers`) and `origin(url)`, the key of the per-origin headers |
+| `http_headers` | no | `Headers`: the headers of an answer, a dict that also keeps repeated ones (`get_all`, `get_one`); `retry_after(headers, now)`: the seconds a server asks to wait |
+| `redirects` | no | Redirect rules of `http.Client` (`next_hop`, `is_downgrade`, `carried_headers`) and `origin(url)`, the key of the per-origin headers |
 | `tls` | no | `load(data, password)` for PKCS #12 or PEM with key, `describe(cert)` |
 | `route` | no | `normalize(text)` (no scheme → `https://`; user info is refused), `candidates(remote, local, home_networks, ssids)`, probe `TIMEOUT` |
-| `network` | no | `current_ssids()` and `nm_metered()` from NetworkManager, `Watcher` ("changed", debounced 1.5 s, from GLib's network monitor and NetworkManager's signals) |
+| `network` | no | `current_ssids()` and `nm_metered()` from NetworkManager, `Watcher` ("changed", debounced 1.5 s, from GLib's network monitor and NetworkManager's signals; `close()` ends both and drops a pending "changed") |
 | `router` | no | `Router`: base class of an app's connection (state, `base_url`, `resolve()`, `call()`); `probe_addresses()` for setup |
 | `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned; one that could not be read stays ([state files](#state-files-state_file)) |
 | `state_file` | no | `StateFile(path)`: the JSON file below `JsonStore` and the transfer queues ([below](#state-files-state_file)) |
@@ -449,7 +449,7 @@ that answer, for example:
 ```python
 except HttpError as e:
     if e.status in (429, 503):
-        pause = e.headers.get_one("Retry-After")   # seconds or an HTTP date
+        pause = retry_after(e.headers, time.time())   # seconds, 0 without
     elif e.status == 422:
         reason = json.loads(e.body)["detail"]      # may be no JSON at all
 ```
@@ -460,8 +460,15 @@ except HttpError as e:
   answer.
 - The message (`str(error)`) never contains them. They can hold cookies
   and personal data: do not log them.
-- The toolkit's own retries (downloads, uploads) keep their pauses and do
-  not read `Retry-After`.
+- `http_headers.retry_after(headers, now)` reads `Retry-After`, seconds
+  or an HTTP date. The toolkit's own retries wait at least that long, up
+  to an hour ([downloads](downloads.md#queue-download_queue)).
+- `request()` holds an answer in memory, at most `MAX_BODY` (64 MiB, or
+  the argument `max_body`), counted after decompression: a server that
+  never stops sending cannot use up the phone's memory. A longer answer
+  is an `HttpError` of kind `server` with its status (e.g. `200`) and an
+  empty `body`; of a longer error page `body` has the start and the
+  error stays what it is. Files go through `open()`, which has no limit.
 
 # Redirects (`redirects`, `http`)
 
@@ -487,7 +494,13 @@ nexumia-de/phosh-toolkit#45). For each hop:
   (`PUT`, `PATCH`, `DELETE` on 301/302/307/308, `POST` on 307/308) is
   handed to the caller unfollowed. The next hop never carries a body, so
   a body is never resent to a redirect target;
-- a `Location` that is not `http(s)` is handed to the caller.
+- a `Location` that is not `http(s)` is handed to the caller;
+- from `https` to `http` no redirect is followed: an `HttpError` of kind
+  `tls` says that the server redirects to an address without encryption
+  (#284). The answer, and the address with its query, would be readable
+  on the way. The cause is usually a reverse proxy that does not tell the
+  server about `https` (`X-Forwarded-Proto`); it is fixed there. The
+  other direction, `http` to `https`, is followed.
 
 # Proxy login (`proxy_login`)
 
@@ -533,7 +546,10 @@ the proxy login switched off everything worked (nexumia-de/phosh-toolkit#28).
   `test_back_during_the_proxy_login_check_reports_once`).
 - **Session**: `CookieJar` keeps `{origin: "name=value; …"}` in the app's
   keyring (kind `proxy-cookies`); `http.Client.cookies` sends them only to
-  that origin, also for the media proxy's upstream requests.
+  that origin, also for the media proxy's upstream requests. `sign_in()`
+  uses new cookies at once and stores them in a worker (`jar.add()`), so
+  they may not be in the jar yet when it calls `done()`
+  ([why](#the-keyring-and-the-main-thread)).
 - The connection form shows the login page when its check meets a proxy
   login and checks again afterwards; `apply()` stores the cookies. The
   page opens where the form is: as a subpage of the
@@ -690,10 +706,14 @@ reads and writes the keyring in a worker:
 - A form that is gone when the answer comes is not filled and not kept;
   a waiting `check()` or `apply()` keeps it.
 
-Tests `tests/lib/test_keyring_worker.py`, with a keyring that refuses the
-main thread and can be held back like a prompt; no real prompt was
-tested. `UploadForm` and `proxy_login.sign_in()` still ask on the main
-thread (#286).
+`UploadForm` does the same with its login
+([form part](uploads.md#form-part-upload_form)), and
+`proxy_login.sign_in()` stores the cookies in a worker (#286).
+
+Tests `tests/lib/test_keyring_worker.py` and
+`tests/lib/test_upload_keyring.py`, with a keyring that refuses the main
+thread and can be held back like a prompt
+(`tests/lib/prompting_keyring.py`); no real prompt was tested.
 
 ## Form messages
 

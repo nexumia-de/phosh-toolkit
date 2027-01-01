@@ -107,6 +107,7 @@ def test_apply_saves_the_address_and_the_login(keyring):
     assert form.address.get_text() == account.upload_url
     assert upload_channel.Credentials(keyring).get() == ("anna", "pass word")
     again, _ = make(keyring, account.upload_url)
+    run_until(lambda: again.reading.arrived)
     assert again.user.get_text() == "anna"
     assert again.password.get_text() == "pass word"
     again.address.set_text("")

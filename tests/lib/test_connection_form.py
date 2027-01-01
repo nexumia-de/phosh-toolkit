@@ -17,6 +17,7 @@ from phosh_toolkit.http import HttpError  # noqa: E402
 from phosh_toolkit.keyring import CERTIFICATE_PASSWORD, Keyring  # noqa: E402
 from phosh_toolkit.route import LOCAL, REMOTE, AddressError  # noqa: E402
 from phosh_toolkit.testing import P12_PASSWORD, run_until  # noqa: E402
+from webview import needs_webkit  # noqa: E402
 
 
 @pytest.fixture
@@ -104,12 +105,6 @@ def test_wrong_certificate_password(form, mtls_server, pki):
     assert not form.check(lambda *a: None)
     assert form.password.has_css_class("error")
     assert form.server_message.text
-
-
-needs_webkit = pytest.mark.skipif(
-    not __import__("phosh_toolkit.proxy_login", fromlist=["x"]).available()
-    or not __import__("phosh_toolkit.testing", fromlist=["x"]).webkit_sandbox_works(),
-    reason="needs WebKitGTK 6 and a working bubblewrap sandbox")
 
 
 @needs_webkit

@@ -7,7 +7,8 @@ from phosh_toolkit import testing, tls
 
 def refuse(times, monkeypatch):
     """Gio refuses the next `times` PKCS #12 files the way glib-networking
-    does for about one openssl export in 256; returns the list of calls."""
+    does for about one openssl export in 256; returns the list of calls.
+    One that Gio refuses by itself on top of them is not in the list."""
     calls = []
     load = Gio.TlsCertificate.new_from_pkcs12
 
@@ -16,7 +17,11 @@ def refuse(times, monkeypatch):
         if len(calls) <= times:
             raise GLib.Error("Failed to import PKCS #12: ASN1 parser: Error in TAG.",
                              "g-tls-error-quark", Gio.TlsError.BAD_CERTIFICATE)
-        return load(data, password)
+        try:
+            return load(data, password)
+        except GLib.Error:
+            calls.pop()
+            raise
 
     monkeypatch.setattr(Gio.TlsCertificate, "new_from_pkcs12", new_from_pkcs12)
     return calls

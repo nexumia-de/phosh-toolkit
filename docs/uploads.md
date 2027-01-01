@@ -134,9 +134,11 @@ be read as `.unread`). One worker: a phone's upload is the slow
 direction, and one file at a time keeps the server's scan from seeing
 many half-done folders.
 
-- **Retried** with `backoff()` (30 s doubled, at most an hour, 5
-  attempts then `failed` until Retry): `network`, `5xx` (`507`, the
-  server's disk is full, too), `408`, `429`, `size`.
+- **Retried** with `backoff()` (30 s doubled, at most an hour; longer if
+  the server's `Retry-After` asks for it,
+  [as for downloads](downloads.md#queue-download_queue); 5 attempts then
+  `failed` until Retry): `network`, `5xx` (`507`, the server's disk is
+  full, too), `408`, `429`, `size`.
 - **Failed at once**: `exists`, `source` (the local file is gone or not
   readable), `target`, any other `4xx` (`403`: a read-only folder).
 - **Blocked** (the whole queue, `Uploader.blocked`, `resume()` after the
@@ -158,6 +160,27 @@ folder, certificate, proxy). `apply(account)` saves `upload_url`
 keyring secret of kind `upload_channel.KIND` (`upload-login`; add it to
 the app's keyring labels). The test does not write: a read-only folder
 shows up with the first upload (`403`, failed at once).
+
+The login is read and written in a worker, because the keyring's unlock
+prompt would freeze the window
+([why](shared-connection.md#the-keyring-and-the-main-thread), #286):
+
+- The form shows at once and fills in the login when the keyring has
+  answered; what was typed meanwhile stays. A new password alone gets the
+  saved user name, another user name does not get the saved password.
+  `form.reading.then(callback)` waits for it, and `check()` does so by
+  itself.
+- `form.unsaved` says whether the fields differ from what is kept. An app
+  that asks about unsaved changes uses it instead of comparing the fields
+  with their values right after making the form: those have no login yet,
+  so the late one would count as a change.
+- `apply(account, done)` writes in a worker and calls `done(error)` on the
+  main loop; several are written in their order. Save the account and
+  read the login (`Credentials.get()`, itself a keyring call) from there
+  on. `apply(account)` without `done` **still blocks**.
+- A login that could not be read (prompt dismissed) is not forgotten by
+  saving with empty login fields; typing one replaces it, and turning
+  uploads off removes it.
 
 # Server setup (for the owner)
 

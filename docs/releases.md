@@ -122,9 +122,16 @@ It checks everything before it writes the first file: after an error
 text XML cannot hold) no file is changed, and the command runs again once
 the cause is fixed.
 
-The job commits that to `release/v<version>`, force-pushes it and opens
-or updates the pull request "Release <version>", whose body shows the
-notes. The firm reviews the text and the screenshot artifact of its
+The job commits that to `release/v<version>`, replacing what an earlier
+run pushed there, and opens or updates the pull request "Release
+<version>", whose body shows the notes. Edits somebody made in that
+branch are kept (`scripts/push-release-branch.sh`): when it holds a
+commit by another author (merges of `main` do not count), a scheduled run
+only warns, one started by hand fails, and the branch stays as it is.
+Fragments merged since then wait for the next release. To have the branch
+written anew, delete it and run the job again.
+
+The firm reviews the text and the screenshot artifact of its
 Flatpak run and merges ([decision](decisions/agents-merge.md)). An
 [owner chat session](decisions/owner-chat-sessions.md) starts the job by
 hand as soon as its change is merged, has a reviewer subagent do the same
@@ -135,11 +142,13 @@ review and merges the release itself.
 On every push to the default branch, *Tag release* compares the newest
 stable `<release>` with the one in the parent commit. If it changed and
 `v<version>` does not exist yet, it creates the tag through the API.
-The Flatpak workflow's tag run checks the tag against the metainfo,
+The Flatpak workflow's tag run fails at once when the tag's commit is not
+on the default branch ([release channels](flatpak-workflow.md#release-channels)),
+checks the tag against the metainfo,
 takes the screenshots, fails if the metainfo lists a screenshot that was
 not taken, and creates the GitHub Release with the `release.py notes`
 text, the bundles and all screenshots (light and dark) as assets.
-Pre-release tags (`v1.0.0-rc.1`, made by hand) get GitHub's generated
+Pre-release tags (`v1.0.0-rc.1`, made by hand on a merged commit) get GitHub's generated
 notes.
 
 Tags and pull requests made with the default `GITHUB_TOKEN` start no
@@ -165,7 +174,7 @@ paths outside the `release.toml`'s directory need no fragment of that
 app; a change to code the app imports from elsewhere in the repository
 therefore asks for no fragment, and its author adds one by hand when
 users notice it. phosh-apps publishes each app from a line
-`owner/repo <tag-prefix>*` in `apps.txt`.
+`owner/repo <app id> <tag-prefix>*` in `apps.txt`.
 
 # Nightly app
 
