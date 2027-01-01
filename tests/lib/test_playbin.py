@@ -5,11 +5,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import gi
 import pytest
 
 from phosh_toolkit.media import init
 
-gi = pytest.importorskip("gi")
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
 

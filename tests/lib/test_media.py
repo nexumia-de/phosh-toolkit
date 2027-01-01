@@ -7,6 +7,7 @@ import time
 import wave
 from pathlib import Path
 
+import gi
 import pytest
 
 from phosh_toolkit.http import Client
@@ -14,7 +15,6 @@ from phosh_toolkit.media import Media, init
 from phosh_toolkit.proxy import MediaProxy
 from phosh_toolkit.testing import run_until
 
-gi = pytest.importorskip("gi")
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
 
