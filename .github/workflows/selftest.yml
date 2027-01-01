@@ -107,3 +107,43 @@ jobs:
     with:
       app-repository: nexumia-de/pulsus
       manifest: de.nexumia.Pulsus.yml
+
+  # The apps that use the toolkit, tested with this commit instead of the
+  # toolkit they pin (docs/consumer-check.md). For information: a red
+  # job here does not fail the run and is not a required check.
+  consumers-list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.list.outputs.apps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The apps of the "Used by" table
+        id: list
+        run: echo "apps=$(scripts/check-consumers.sh --list | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  consumers:
+    name: consumers (${{ matrix.app }})
+    needs: consumers-list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.consumers-list.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The app's check with this toolkit
+        env:
+          APP: ${{ matrix.app }}
+        # With pipefail: the script's status, not tee's.
+        shell: bash
+        run: |
+          scripts/check-consumers.sh --work "$RUNNER_TEMP/consumers" "$APP" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: consumer-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/consumers/*.log

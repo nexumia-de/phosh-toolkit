@@ -52,6 +52,9 @@ In this repository the first argument picks the CI job (`validate` or
   not those of the Flatpak: `scripts/test-in-runtime.sh` runs an app's
   tests inside its installed Flatpak
   ([tests in the runtime](runtime-tests.md)).
+- Here also the apps: a change to the toolkit is tested against them
+  with `scripts/check-consumers.sh`, before the pull request
+  ([consumer check](consumer-check.md)).
 
 # An app adopts it
 
