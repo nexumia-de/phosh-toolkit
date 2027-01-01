@@ -1,9 +1,8 @@
 """scripts/test-in-runtime.sh with stand-ins for flatpak, pip, the bus
 and the X server: what it asks flatpak to run."""
 
-import os
-import socket
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -37,8 +36,7 @@ def world(tmp_path):
         'echo "$*" >> "$PIP"\nwhile [ $# -gt 0 ]; do\n'
         '  if [ "$1" = --target ]; then mkdir -p "$2/pytest"; fi\n  shift\ndone',
     )
-    bus = socket.socket(socket.AF_UNIX)
-    bus.bind(str(tmp_path / "bus"))
+    script(bin_dir / "dbus-send", 'echo "$*" > "$BUS"; exit "${BUS_EXIT:-0}"')
 
     def run(*args, **env):
         result = subprocess.run(
@@ -51,7 +49,7 @@ def world(tmp_path):
                 "HOME": str(tmp_path),
                 "RECORD": str(tmp_path / "record"),
                 "PIP": str(tmp_path / "pip"),
-                "DBUS_SYSTEM_BUS_SOCKET": str(tmp_path / "bus"),
+                "BUS": str(tmp_path / "bus"),
                 "TEST_IN_RUNTIME_PYTEST": str(tmp_path / "ready"),
                 **env,
             },
@@ -62,34 +60,40 @@ def world(tmp_path):
 
     run.path = tmp_path
     run.app = app
-    yield run
-    bus.close()
+    return run
 
 
 def test_pytest_runs_in_the_app_with_the_checkout_and_a_session(world):
     result = world("de.nexumia.Test", "-k", "one test", "tests/test_x.py")
     assert result.returncode == 0, result.stderr
     assert result.stdout == "bus=test\n"
+    runner = ROOT / "scripts/runtime-test"
     assert result.asked == [
         "run",
         "--socket=x11",
-        "--socket=session-bus",
-        f"--filesystem={world.app}",
+        f"--filesystem={world.app}:ro",
         f"--filesystem={world.path / 'ready'}:ro",
+        f"--filesystem={runner}:ro",
         f"--cwd={world.app}",
         f"--env=PYTHONPATH={world.path / 'ready'}",
         "--env=PYTHONDONTWRITEBYTECODE=1",
         "--env=PHOSH_TOOLKIT_TEST_KEYRING=memory",
-        "--command=python3",
+        # Inside the sandbox, where flatpak has set the app's own folders.
+        "--command=env",
         "de.nexumia.Test",
-        "-m",
-        "pytest",
+        "XDG_DATA_HOME=/tmp/home/data",
+        "XDG_CONFIG_HOME=/tmp/home/config",
+        "XDG_CACHE_HOME=/tmp/home/cache",
+        "XDG_STATE_HOME=/tmp/home/state",
+        "python3",
+        f"{runner}/run_pytest.py",
         "-p",
         "no:cacheprovider",
         "-k",
         "one test",
         "tests/test_x.py",
     ]
+    assert "--system" in (world.path / "bus").read_text()
     assert not (world.path / "pip").exists()
 
 
@@ -102,6 +106,8 @@ def test_a_toolkit_checkout_goes_before_the_bundle(world):
     result = world("--toolkit", str(toolkit), "de.nexumia.Test")
     assert f"--env=PYTHONPATH={toolkit}/lib:{world.path / 'ready'}" in result.asked
     assert f"--filesystem={toolkit}:ro" in result.asked
+    state = result.asked.index("XDG_STATE_HOME=/tmp/home/state")
+    assert result.asked[state + 1 : state + 3] == [f"TEST_IN_RUNTIME_TOOLKIT={toolkit}/lib", "python3"]
 
 
 def test_a_folder_that_is_no_toolkit_is_refused(world):
@@ -116,8 +122,9 @@ def test_an_app_that_is_not_installed(world):
     assert "de.nexumia.Other is not installed" in result.stderr
 
 
-def test_without_a_system_bus_it_says_how_to_start_one(world):
-    result = world("de.nexumia.Test", DBUS_SYSTEM_BUS_SOCKET=str(world.path / "none"))
+def test_without_a_system_bus_that_answers_it_says_how_to_start_one(world):
+    """Also a socket that a stopped bus left behind."""
+    result = world("de.nexumia.Test", BUS_EXIT="1")
     assert result.returncode == 1 and result.asked is None
     assert "dbus-daemon --system --fork" in result.stderr
 
@@ -146,3 +153,62 @@ def test_every_requirement_is_pinned_exactly():
     pins = [line for line in lines if line and not line.startswith("#")]
     assert len(pins) >= 5
     assert all(line.count("==") == 1 and " " not in line for line in pins)
+
+
+# scripts/runtime-test/run_pytest.py, with the host's Python and pytest.
+
+
+@pytest.fixture
+def started(tmp_path):
+    """An app whose pytest settings name its own toolkit, as Cirro's do."""
+    app = tmp_path / "app"
+    for folder, mark in (("app/toolkit/lib", "own"), ("given/lib", "given")):
+        package = tmp_path / folder / "phosh_toolkit"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text(f'MARK = "{mark}"\n')
+    (app / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = [".", "toolkit/lib"]\n')
+    (app / "helper.py").write_text("")
+    (app / "test_it.py").write_text(
+        "import os, helper, phosh_toolkit\n"
+        "def test_mark(): assert phosh_toolkit.MARK == os.environ['EXPECT']\n"
+    )
+
+    def run(expect, **env):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts/runtime-test/run_pytest.py"), "-q", "-p", "no:cacheprovider"],
+            cwd=app,
+            capture_output=True,
+            text=True,
+            env={"PATH": "/usr/bin:/bin", "EXPECT": expect, "PYTHONDONTWRITEBYTECODE": "1", **env},
+        )
+
+    run.path = tmp_path
+    return run
+
+
+def test_without_a_toolkit_the_app_settings_choose_and_the_run_says_which(started):
+    result = started("own")
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.splitlines()[-1] == (
+        f"test-in-runtime: phosh_toolkit from {started.path / 'app/toolkit/lib/phosh_toolkit'}"
+    )
+
+
+def test_the_given_toolkit_wins_over_the_app_settings(started):
+    lib = started.path / "given/lib"
+    result = started("given", TEST_IN_RUNTIME_TOOLKIT=str(lib), PYTHONPATH=str(lib))
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.splitlines()[-1] == f"test-in-runtime: phosh_toolkit from {lib / 'phosh_toolkit'}"
+
+
+def test_another_toolkit_than_the_given_one_fails_the_run(started):
+    """The tests pass, with a toolkit nobody asked for."""
+    other = started.path / "app/toolkit/lib"
+    result = started("own", TEST_IN_RUNTIME_TOOLKIT=str(started.path / "given/lib"), PYTHONPATH=str(other))
+    assert result.returncode == 1
+    assert "1 passed" in result.stdout
+    assert "not the toolkit of --toolkit" in result.stderr
+
+
+def test_failing_tests_fail_the_run(started):
+    assert started("nothing").returncode == 1

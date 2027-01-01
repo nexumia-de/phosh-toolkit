@@ -13,6 +13,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import consumer_names  # noqa: E402
 
 TOOLKIT = {
+    "__init__.py": 'VERSION = "1"\n',
+    "hidden.py": (
+        "class Box:\n    def inside(self):\n        local = 1\n"
+        "def outer():\n    nested = 2\n    def inner(): pass\n"
+        "for counted in range(2):\n    pass\nwith open(__file__) as opened:\n    pass\n"
+    ),
     "widgets.py": "from .weak import weakly\n\ndef spinner(): pass\n\nclass Ratio: pass\nLIMIT = 3\n",
     "weak.py": "def weakly(method): pass\n",
     "lazy.py": "def __getattr__(name): return 1\n",
@@ -45,6 +51,9 @@ def check(tmp_path):
         "import phosh_toolkit.widgets\nphosh_toolkit.widgets.spinner()\n",
         "import phosh_toolkit.widgets as w\nw.LIMIT\n",
         "from phosh_toolkit.lazy import anything\n",
+        "from phosh_toolkit import VERSION\n",
+        "import phosh_toolkit\nphosh_toolkit.VERSION.split('.')\n",
+        "from phosh_toolkit.hidden import Box, outer, counted, opened\n",
         "from phosh_toolkit.guarded import late, gi\n",
         "from phosh_toolkit.widgets import *\n",
         "from phosh_toolkit import widgets\nwidgets.__name__\n",
@@ -68,6 +77,12 @@ def test_names_that_exist(check, source):
         ("from phosh_toolkit import widgets\n\nwidgets.gone()\n", "app/window.py:3: phosh_toolkit.widgets has no gone"),
         ("import phosh_toolkit.weak\n\nphosh_toolkit.weak.gone\n", "app/window.py:3: phosh_toolkit.weak has no gone"),
         ("def f():\n    from phosh_toolkit.weak import spinner\n", "app/window.py:2: phosh_toolkit.weak has no spinner"),
+        # A method, a local variable and a nested function are no names of the module.
+        ("from phosh_toolkit.hidden import inside\n", "app/window.py:1: phosh_toolkit.hidden has no inside"),
+        ("from phosh_toolkit.hidden import local\n", "app/window.py:1: phosh_toolkit.hidden has no local"),
+        ("from phosh_toolkit.hidden import nested\n", "app/window.py:1: phosh_toolkit.hidden has no nested"),
+        ("from phosh_toolkit.hidden import inner\n", "app/window.py:1: phosh_toolkit.hidden has no inner"),
+        ("from phosh_toolkit import GONE\n", "app/window.py:1: no module phosh_toolkit.GONE"),
     ],
 )
 def test_names_that_are_missing(check, source, problem):

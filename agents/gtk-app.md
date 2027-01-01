@@ -108,7 +108,8 @@ Full guideline and review checklist: [design](../docs/design.md).
   around in the app. The task ends only when every app using the module
   ([used by](../docs/shared-connection.md#used-by), keep it current) has
   adopted the fix in its own pull request or has an issue for it.
-- Before a toolkit pull request: its `scripts/check-consumers.sh`.
+- Before a pull request that changes the toolkit's `lib/` or `scripts/`:
+  its `scripts/check-consumers.sh`.
 - Shared behaviour is on by default; opt-in switches only for behaviour
   some apps must not have. A pull request with a toolkit change apps need
   says so; whoever merges it tags the toolkit release.

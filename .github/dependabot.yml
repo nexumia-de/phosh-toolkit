@@ -1,5 +1,5 @@
 # Weekly pull requests for new versions of the GitHub Actions used here,
-# of the flatpak-external-data-checker image digest of the Node packages of scripts/ (Playwright for screenshot.sh) and of pytest for scripts/test-in-runtime.sh.
+# of the flatpak-external-data-checker image digest, of the Node packages of scripts/ (Playwright for screenshot.sh) and of pytest for scripts/test-in-runtime.sh.
 # Flatpak modules are updated by the update-check workflow instead (see
 # phosh-toolkit docs/dependency-updates.md).
 version: 2
@@ -23,3 +23,6 @@ updates:
     directory: /scripts/runtime-test
     schedule:
       interval: weekly
+    groups:
+      runtime-test:
+        patterns: ['*']

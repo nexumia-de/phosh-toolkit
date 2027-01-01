@@ -2,27 +2,31 @@
 # Tests this toolkit checkout against the apps that use it, before a
 # change is tagged and the apps adopt it (docs/consumer-check.md).
 #
-# Usage: scripts/check-consumers.sh [--list] [--keep] [--work DIR] [APP...]
+# Usage: scripts/check-consumers.sh [--list] [--keep] [--work DIR] [--base REF] [APP...]
 #
 #   APP       an app of the "Used by" table in docs/shared-connection.md,
 #             as "owner/repo" or "repo"; without one, all of them
 #   --list    only print the apps, one "owner/repo" per line
-#   --work    where the clones and logs go (default: a new temporary folder)
+#   --base    a commit of the toolkit before the change, e.g. origin/main:
+#             an app that is broken there already is not a failure
+#   --work    the folder in which a new folder for clones and logs is
+#             made (default: the temporary folder)
 #   --keep    keep the clones, not only the logs
 #
 # For each app: clone its default branch, point its toolkit pins (the
 # submodule, the phosh-toolkit module of the Flatpak manifest, the same
 # commit in its workflows) at a snapshot of this checkout with its
-# uncommitted changes, then run
-# consumer_names.py and the app's own scripts/check.sh. An app that fails
-# is run once more as it is, with the toolkit it pins: only an app that
-# passes there and fails here is "failed". One line per app:
+# uncommitted changes, then run the app's own scripts/check.sh and
+# consumer_names.py. What fails runs once more with the toolkit the app
+# pins, and with --base at that commit: "failed" is only what passes
+# with the pin (and at the base) and fails here. One line per app:
 #
 #   consumer owner/repo: passed
 #   consumer owner/repo: failed (LOG)
 #   consumer owner/repo: skipped: REASON
 #
-# Exit status: 1 when an app failed, 0 otherwise, 2 for a wrong call.
+# Exit status: 1 when an app failed, 0 otherwise, 2 for a wrong call,
+# 130 or 143 when stopped by a signal (no line for the app it was at).
 #
 # Environment:
 #   CHECK_CONSUMERS_BASE     where "owner/repo" is cloned from
@@ -32,9 +36,10 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source-path=SCRIPTDIR
+source "$root/scripts/consumer-pins.sh"
 base=${CHECK_CONSUMERS_BASE:-https://github.com}
 limit=${CHECK_CONSUMERS_TIMEOUT:-2400}
-identity=(-c user.name=check-consumers -c user.email=check-consumers@localhost)
 
 # The apps, from the one list there is: the table under "# Used by".
 consumers() {
@@ -47,14 +52,14 @@ usage() {
   exit 2
 }
 
-list=0 keep=0 work=''
+list=0 keep=0 parent='' base_ref=''
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --list) list=1 ;;
     --keep) keep=1 ;;
-    --work)
+    --work | --base)
       [[ $# -ge 2 ]] || usage
-      work=$2
+      if [[ $1 == --work ]]; then parent=$2; else base_ref=$2; fi
       shift
       ;;
     *) usage ;;
@@ -62,98 +67,74 @@ while [[ ${1:-} == --* ]]; do
   shift
 done
 
-known=$(consumers)
-if [[ -z $known ]]; then
+mapfile -t known < <(consumers)
+if [[ ${#known[@]} -eq 0 ]]; then
   echo "check-consumers: no app found under \"# Used by\" in docs/shared-connection.md" >&2
   exit 2
 fi
 if [[ $list -eq 1 ]]; then
-  echo "$known"
+  printf '%s\n' "${known[@]}"
   exit 0
 fi
 
 apps=()
 for app in "$@"; do
-  slug=$(grep -ix -e "$app" -e "[^/]*/$app" <<<"$known" || true)
-  if [[ -z $slug ]]; then
+  found=''
+  for slug in "${known[@]}"; do
+    if [[ ${slug,,} == "${app,,}" || ${slug,,} == */"${app,,}" ]]; then found=$slug; fi
+  done
+  if [[ -z $found ]]; then
     echo "check-consumers: $app is not in the \"Used by\" table of docs/shared-connection.md" >&2
     exit 2
   fi
-  apps+=("$slug")
+  apps+=("$found")
 done
-[[ ${#apps[@]} -gt 0 ]] || mapfile -t apps <<<"$known"
+[[ ${#apps[@]} -gt 0 ]] || apps=("${known[@]}")
 
 # A Git hook inherits GIT_DIR, which would win over "git -C".
 # shellcheck disable=SC2046  # a list of names
 unset $(git -C "$root" rev-parse --local-env-vars)
 
-work=${work:-$(mktemp -d -t check-consumers.XXXXXX)}
-mkdir -p "$work"
-work=$(cd "$work" && pwd)
+if [[ -n $base_ref ]] && ! git -C "$root" rev-parse -q --verify "$base_ref^{commit}" >/dev/null; then
+  echo "check-consumers: --base $base_ref is no commit of this repository" >&2
+  exit 2
+fi
 
-# This checkout as one commit of a repository of its own: the files Git
-# tracks or would add, as they are now.
+# Everything is made in a new folder of its own, so that nothing is ever
+# removed that this run did not make.
+parent=${parent:-${TMPDIR:-/tmp}}
+mkdir -p "$parent"
+work=$(mktemp -d "$(cd "$parent" && pwd)/check-consumers.XXXXXX")
+
+# The running check of an app: its process group.
+child=''
+# shellcheck disable=SC2317  # called by the trap
+cleanup() {
+  trap '' INT TERM
+  if [[ -n $child ]]; then
+    kill -TERM -- "-$child" 2>/dev/null || true
+    for _ in {1..50}; do
+      kill -0 -- "-$child" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -KILL -- "-$child" 2>/dev/null || true
+  fi
+  if [[ $keep -eq 0 ]]; then
+    # All but the logs; the folder too when it has none.
+    find "$work" -mindepth 1 -maxdepth 1 ! -name '*.log' -exec rm -rf {} +
+    rmdir "$work" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 snapshot=$work/toolkit
-rm -rf "$snapshot"
-git init -q "$snapshot"
-(cd "$root" && git ls-files -co --exclude-standard -z |
-  while IFS= read -r -d '' file; do
-    if [[ -e $file || -L $file ]]; then printf '%s\0' "$file"; fi
-  done | tar --null --no-recursion -T - -cf -) | tar -C "$snapshot" -xf -
-git -C "$snapshot" add -A
-git -C "$snapshot" "${identity[@]}" commit -q -m "The checkout under test"
-commit=$(git -C "$snapshot" rev-parse HEAD)
-
-# Writes the snapshot's commit wherever the app's files name the commit
-# it pinned (workflows, docs): apps test that all their pins are one.
-repin() {
-  local app=$1 old=$2 file
-  [[ $old =~ ^[0-9a-f]{40}$ ]] || return 0
-  while IFS= read -r -d '' file; do
-    sed -i "s/$old/$commit/g" "$app/$file"
-  done < <(git -C "$app" grep -lzF "$old" || true)
-}
-
-# Points the app's pins at the snapshot. Fails when the app has none.
-use_checkout() {
-  local app=$1 found=1 key name path manifest old
-  while read -r key _; do
-    name=${key#submodule.}
-    name=${name%.url}
-    path=$(git -C "$app" config -f .gitmodules "submodule.$name.path")
-    old=$(git -C "$app" rev-parse -q --verify ":$path" || true)
-    git -C "$app" submodule --quiet init "$path"
-    git -C "$app" config "submodule.$name.url" "$snapshot"
-    git -C "$app" update-index --cacheinfo "160000,$commit,$path"
-    git -C "$app" -c protocol.file.allow=always submodule --quiet update "$path"
-    repin "$app" "$old"
-    found=0
-  done < <(git -C "$app" config -f .gitmodules --get-regexp \
-    '^submodule\..*\.url$' 'phosh-toolkit' 2>/dev/null || true)
-  for manifest in "$app"/*.yml "$app"/*.yaml "$app"/*.json; do
-    [[ -f $manifest ]] || continue
-    grep -q -- '- name: phosh-toolkit' "$manifest" || continue
-    old=$(sed -n '/- name: phosh-toolkit/,/commit:/s/^ *commit: *//p' "$manifest")
-    sed -i "/- name: phosh-toolkit/,/commit:/{
-      s|^\( *url: *\).*|\1$snapshot|
-      s|^\( *commit: *\).*|\1$commit|
-    }" "$manifest"
-    repin "$app" "$old"
-    found=0
-  done
-  return "$found"
-}
-
-# The toolkit an app's check used: the folder with lib/phosh_toolkit.
-toolkit_of() {
-  local folder
-  for folder in "$1/.phosh-toolkit" "$1"/*/; do
-    if [[ -d $folder/lib/phosh_toolkit ]]; then
-      echo "${folder%/}"
-      return
-    fi
-  done
-}
+commit=$(snapshot_of "$root" "$snapshot")
+if [[ -n $base_ref ]]; then
+  base_snapshot=$work/toolkit.base
+  base_commit=$(snapshot_of "$root" "$base_snapshot" "$base_ref")
+fi
 
 # The app's check: its tests only, where it can tell them from lint.
 check_of() {
@@ -164,60 +145,98 @@ check_of() {
   fi
 }
 
-# run APP-DIR LOG TITLE: the app's check, then the names it imports.
+# run APP-DIR LOG TITLE [LIB]: the app's check, then the toolkit names it
+# uses, looked up in LIB or else in the toolkit the check fetched. Two
+# results in one status: 1 the check failed, 2 a name is missing, 3 both.
 run() {
-  local app=$1 log=$2 status=0 toolkit
+  local app=$1 log=$2 lib=${4:-} status=0 names=0 toolkit
   local -a check
   read -r -a check <<<"$(check_of "$app")"
   {
     echo "== $3: ${check[*]}"
-    (cd "$app" && timeout "$limit" "${check[@]}") || status=$?
+    # In the background, in a process group of its own: a signal to this
+    # script is answered at once and cleanup can stop all of the check.
+    set -m
+    (cd "$app" && exec timeout "$limit" "${check[@]}") &
+    child=$!
+    set +m
+    wait "$child" || status=$?
+    child=''
     [[ $status -ne 124 ]] || echo "check-consumers: stopped after $limit s"
-    toolkit=$(toolkit_of "$app")
-    echo "== $3: names in ${toolkit:-no toolkit folder}"
-    if [[ -z $toolkit ]]; then
-      status=1
+    if [[ -z $lib ]]; then
+      toolkit=$(toolkit_of "$app")
+      lib=${toolkit:+$toolkit/lib}
+    fi
+    echo "== $3: names in ${lib:-no toolkit folder}"
+    if [[ -z $lib ]]; then
+      names=1
     else
-      python3 "$root/scripts/consumer_names.py" "$app" "$toolkit/lib" || status=1
+      python3 "$root/scripts/consumer_names.py" "$app" "$lib" || names=1
     fi
   } >>"$log" 2>&1 </dev/null
-  return "$status"
+  return "$(((status > 0) + 2 * names))"
 }
 
 failed=0
-report() { echo "consumer $1: $2"; }
+report() {
+  # In a GitHub job a skipped app is a warning on the run.
+  if [[ -n ${GITHUB_ACTIONS:-} && $2 == skipped* ]]; then
+    echo "::warning title=consumer $1::$2"
+  fi
+  echo "consumer $1: $2"
+}
 
-for slug in "${apps[@]}"; do
-  name=${slug##*/}
-  log=$work/$name.log
-  here=$work/$name
-  pinned=$work/$name.pinned
-  rm -rf "$here" "$pinned"
+# judge SLUG NAME: one app, one line.
+judge() {
+  local slug=$1 log=$work/$2.log here=$work/$2
+  local now=0 pin=0 old=0 broke
   : >"$log"
   if ! git clone -q --depth 1 "$base/$slug" "$here" >>"$log" 2>&1; then
     report "$slug" "skipped: clone of $base/$slug failed ($log)"
-    continue
+    return
   fi
   if [[ ! -f $here/scripts/check.sh ]]; then
     report "$slug" "skipped: no scripts/check.sh"
-    continue
+    return
   fi
   # The app as it is, before its pins are changed.
-  cp -a "$here" "$pinned"
-  if ! use_checkout "$here" >>"$log" 2>&1; then
+  cp -a "$here" "$here.pinned"
+  [[ -z $base_ref ]] || cp -a "$here" "$here.base"
+  if ! use_toolkit "$here" "$snapshot" "$commit" >>"$log" 2>&1; then
     report "$slug" "skipped: pins no phosh-toolkit (no submodule, no module in a manifest)"
-    continue
+    return
   fi
-  if run "$here" "$log" "with this checkout"; then
+  run "$here" "$log" "with this checkout" "$snapshot/lib" || now=$?
+  if [[ $now -eq 0 ]]; then
     report "$slug" "passed"
-  elif run "$pinned" "$log" "with the pinned toolkit"; then
-    report "$slug" "failed ($log)"
-    failed=1
-  else
-    report "$slug" "skipped: fails with the toolkit it pins too ($log)"
+    return
   fi
-  [[ $keep -eq 1 ]] || rm -rf "$here" "$pinned"
-done
+  run "$here.pinned" "$log" "with the pinned toolkit" || pin=$?
+  # What passes with the pin and fails here: the check, the names or both.
+  broke=$((now & ~pin))
+  if [[ $broke -eq 0 ]]; then
+    report "$slug" "skipped: fails with the toolkit it pins too ($log)"
+    return
+  fi
+  if [[ -n $base_ref ]]; then
+    use_toolkit "$here.base" "$base_snapshot" "$base_commit" >>"$log" 2>&1
+    run "$here.base" "$log" "with the toolkit at $base_ref" "$base_snapshot/lib" || old=$?
+    if [[ $((broke & ~old)) -eq 0 ]]; then
+      report "$slug" "skipped: already broken at the base $base_ref, not by this change ($log)"
+      return
+    fi
+  fi
+  report "$slug" "failed ($log)"
+  failed=1
+}
 
-[[ $keep -eq 1 ]] || rm -rf "$snapshot"
+for slug in "${apps[@]}"; do
+  name=${slug##*/}
+  judge "$slug" "$name"
+  if [[ $keep -eq 0 ]]; then
+    # The clones of this app; the logs stay.
+    find "$work" -mindepth 1 -maxdepth 1 \
+      \( -name "$name" -o -name "$name.pinned" -o -name "$name.base" \) -exec rm -rf {} +
+  fi
+done
 exit "$failed"

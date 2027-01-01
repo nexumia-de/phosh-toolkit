@@ -20,10 +20,21 @@ PACKAGE = "phosh_toolkit"
 SKIPPED = {".git", ".phosh-toolkit", "toolkit", "node_modules", "__pycache__", ".venv", "venv"}
 
 
+def module_level(body):
+    """The nodes a module runs at import: not the bodies of its functions
+    and classes, whose names are not the module's."""
+    for node in body:
+        yield node
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            continue
+        for child in ast.iter_child_nodes(node):
+            yield from module_level([child])
+
+
 def names_of(path):
     """The names a module defines at import, or None when it may define any."""
     names = set()
-    for node in ast.walk(ast.parse(path.read_text(), str(path))):
+    for node in module_level(ast.parse(path.read_text(), str(path)).body):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             names.add(node.name)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -60,6 +71,13 @@ class Toolkit:
     def has(self, module, name):
         exists, names = self.module(module)
         return exists and (names is None or name in names)
+
+    def own(self, name):
+        """Is this a name of the package itself, as VERSION is?"""
+        path = self.folder / "__init__.py"
+        if "" not in self.cache:
+            self.cache[""] = names_of(path) if path.is_file() else set()
+        return self.cache[""] is None or name in self.cache[""]
 
 
 def uses(tree):
@@ -130,7 +148,8 @@ def missing(app, lib):
         for line, module, name in sorted(set(uses(tree))):
             where = f"{path.relative_to(app)}:{line}"
             if not toolkit.module(module)[0]:
-                problems.append(f"{where}: no module {PACKAGE}.{module}")
+                if not toolkit.own(module):
+                    problems.append(f"{where}: no module {PACKAGE}.{module}")
             elif name and not name.startswith("__") and not toolkit.has(module, name):
                 problems.append(f"{where}: {PACKAGE}.{module} has no {name}")
     return problems

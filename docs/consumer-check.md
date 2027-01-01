@@ -1,7 +1,7 @@
 ---
 type: Playbook
 title: Consumer check
-description: scripts/check-consumers.sh runs the checks of the apps that use the toolkit against a toolkit checkout, before the change is tagged; how it decides, what it skips, the CI job and how to make it required.
+description: scripts/check-consumers.sh runs the checks of the apps that use the toolkit against a toolkit checkout, before the change is tagged; how it decides between the checkout, the app's pin and the base, what it skips, the CI job and how to make it required.
 tags: [ci, testing, agents, toolkit, apps]
 resource: ../scripts/check-consumers.sh
 generated: { by: claude-code/2.1.358, at: 2027-01-01T00:00:00Z }
@@ -26,24 +26,29 @@ Before the pull request of any change to `lib/phosh_toolkit/`,
 `scripts/` or `examples/check.sh`:
 
 ```sh
-scripts/check-consumers.sh
+scripts/check-consumers.sh --base origin/main
 ```
 
-With names it checks only those apps, which is enough while working on a
-module few apps use (the [Used by](shared-connection.md#used-by) table
-says which):
+All eleven apps take about 28 minutes, more than the 10 minutes a
+session's command may run in the foreground: start it in the background
+and read the lines when it ends, or run it per app. With names it checks
+only those apps, which is enough while working on a module few apps use
+(the [Used by](shared-connection.md#used-by) table says which):
 
 ```sh
-scripts/check-consumers.sh cirro mirage
+scripts/check-consumers.sh --base origin/main cirro mirage
 ```
+
+`--base` names the toolkit before the change. Without it an app that an
+earlier, merged change broke is reported as failed too.
 
 One line per app:
 
 | Line | Meaning |
 |---|---|
 | `consumer owner/repo: passed` | the app's check and the name check pass with this checkout |
-| `consumer owner/repo: failed (LOG)` | they pass with the toolkit the app pins and fail with this checkout: the change breaks the app |
-| `consumer owner/repo: skipped: REASON` | not tested: the clone failed, the app has no `scripts/check.sh`, it pins no toolkit, or it fails with its pinned toolkit too |
+| `consumer owner/repo: failed (LOG)` | the app's check or a name passes with the toolkit the app pins (and with the toolkit at `--base`) and fails with this checkout: the change breaks the app |
+| `consumer owner/repo: skipped: REASON` | no verdict: the clone failed, the app has no `scripts/check.sh`, it pins no toolkit, it fails with its pinned toolkit too, or it is broken at the base already |
 
 The exit status is 1 only when an app failed. A failed app means: fix
 the toolkit change, or, when the break is wanted, say so in the pull
@@ -51,9 +56,13 @@ request and open the app's issue for the adoption
 ([shared code](shared-connection.md)). A skipped app is not proof of
 anything; say in the pull request which apps were skipped and why.
 
-`--work DIR` chooses where clones and logs go (default: a new temporary
-folder, logs are kept), `--keep` keeps the clones, `--list` prints the
-apps.
+Clones and logs go into a new folder `check-consumers.XXXXXX` that the
+script makes in the temporary folder, or in `--work DIR`; it never
+writes or removes anything else in `DIR`. The clones are removed after
+each app and when the script ends or is stopped, the logs stay;
+`--keep` keeps the clones, `--list` prints the apps. Ctrl-C or SIGTERM
+stops the running check with everything it started, cleans up and ends
+with status 130 or 143, without a line for the app it was at.
 
 # What it does
 
@@ -65,7 +74,9 @@ apps.
    tested too and ignored files are not.
 3. Each app's default branch is cloned (`--depth 1`) and its pins are
    pointed at that commit: the submodule whose address names
-   `phosh-toolkit` (Cirro, FP6 Settings) and the `url` and `commit` of
+   `phosh-toolkit` (Cirro, FP6 Settings, Mirage, Taberna and Vestigia
+   have one; the checks of the first two read it) and the `url` and
+   `commit` of
    the `phosh-toolkit` module in a manifest at the top of the
    repository, which `scripts/check.sh` reads
    ([check command](check-command.md)). Every other tracked file that
@@ -82,8 +93,13 @@ apps.
    every attribute of a module imported whole is defined there. It finds
    a removed or renamed name in code no test reaches.
 6. An app that fails runs once more untouched, with the toolkit it
-   pins. Only "passes there, fails here" is a failure; an app that is red
-   on its own is skipped with its log.
+   pins, and with `--base` a third time with the toolkit at that commit.
+   The app's check and the name check are judged separately: what
+   passes with the pin, passes at the base and fails here is a failure.
+   So a name this change removes fails an app even when its check
+   cannot run on this host (Taberna without Docker), and an app that is
+   red on its own, or broken since an earlier change, is skipped with
+   its log.
 
 # Limits
 
@@ -93,10 +109,12 @@ apps.
   runs and end as skipped.
 - A test that fails now and then can turn a pass into "failed": run the
   app again before believing it.
-- "Failed" compares with the app's pin, not with the toolkit's `main`:
-  a break that an earlier, merged change brought stays red until the app
-  adopts a tag with it (Semita below). To see whether it is this
-  change, run the app from a checkout of `main` too.
+- Without `--base`, "failed" compares only with the app's pin: a break
+  that an earlier, merged change brought is reported for every later
+  change until the app adopts a tag with it (Semita below).
+- The names of the pinned toolkit are read from the folder the app's
+  check fetched; when the check ends before it fetches one, a missing
+  name cannot be compared and the app is skipped.
 - One run of an app's check is stopped after 40 minutes
   (`CHECK_CONSUMERS_TIMEOUT`, seconds).
 - Not covered: the reusable workflows. A change to `flatpak.yml` or its
@@ -104,11 +122,16 @@ apps.
 
 # CI
 
-The self-test runs the check for every pull request of the toolkit: job
-`consumers-list` reads the table, `consumers (owner/repo)` runs one app
-each and uploads its log. The jobs are for information: they have
-`continue-on-error`, so a red one does not fail the run, and no ruleset
-names them.
+The self-test runs the check for a pull request of the toolkit that
+changes `lib/`, `scripts/`, the "Used by" table or the workflow itself,
+and for a manual run; not for pushes to `main`. Job `consumers-list`
+reads the table, `consumers (owner/repo)` runs one app each with
+`--base HEAD^1`, the base the pull request's merge commit was made
+with, and uploads its log. So a job is red only for what the pull
+request itself breaks; a skipped app is a warning on the run. The jobs
+are for information: they have `continue-on-error`, so a red one does
+not fail the run, and no ruleset names them. A red job is still a
+finding to fix or to explain in the pull request.
 
 To make it required later: remove `continue-on-error`, add a job
 `Consumers OK` that `needs: consumers` and fails unless its result is
@@ -124,25 +147,45 @@ test can turn red blocks every toolkit change.
 2027-01-01, a cloud session (Ubuntu 24.04, GTK 4.14, libadwaita 1.5),
 the toolkit at `ecd949d` plus this change [^run]:
 
-| App | Result |
-|---|---|
-| Ephyra, Nauta, Pulsus, Cirro, Mirage, Vestigia, Reperio, Pensum, FP6 Settings | passed |
-| Semita | failed: `tests/test_settings.py::test_other_servers_are_told_apart` expects "This is not an address", the text of `route` at the `v0.27.0` it pins; the toolkit now says "Use an address like https://media.example.org". Not from this change: Semita meets it when it adopts a newer tag |
-| Taberna | skipped: its check needs a running Docker daemon, with either toolkit |
+| App | Result | Time |
+|---|---|---|
+| Ephyra | passed | 422 s |
+| Nauta | passed | 464 s |
+| Pensum | passed | 336 s |
+| Cirro | passed | 86 s |
+| Reperio | passed | 75 s |
+| Vestigia | passed | 36 s |
+| Pulsus, Mirage, FP6 Settings | passed | |
+| Semita | failed without `--base`, skipped with `--base origin/main` (170 s for its two runs) | |
+| Taberna | skipped: its check needs a running Docker daemon, with either toolkit | |
 
-All eleven repositories clone without a token. Mirage alone took under
-two minutes; Ephyra and Nauta took much longer with two runs side by
-side on the same host (not timed). The CI job runs one app per runner.
+All eleven repositories clone without a token.
+
+Semita: `tests/test_settings.py::test_other_servers_are_told_apart`
+expects "This is not an address". That is Semita's own text
+(`semita/api/address.py`) for the plain `ValueError` that
+`route.normalize()` let through at the `v0.27.0` it pins. Since
+nexumia-de/phosh-toolkit#269 (`v0.28.0`) `normalize()` raises
+`AddressError` with the toolkit's text "Use an address like
+https://media.example.org", which Semita passes on. Semita meets this
+when it adopts `v0.28.0` or later; it is not from the change measured
+here, which is why `--base` exists.
 
 The first run also failed Mirage and Semita at their own tests that
 manifest and workflows pin one toolkit commit
 (`tests/test_metadata.py`); since then the script writes the snapshot's
 commit wherever the app's files name the pinned one.
 
+A planted break (`release_notes.add_to` renamed, not committed) with
+`--base origin/main pulsus`: `failed`, exit status 1; the log names
+`pulsus/main.py:154: phosh_toolkit.release_notes has no add_to`
+and four of Pulsus's own tests fail.
+
 # Tests
 
 `tests/test_check_consumers.py` runs the script against stand-in apps of
-both kinds and stand-in toolkits in local repositories (no network);
+both kinds and stand-in toolkits in local repositories (no network),
+among them a check that sleeps, for the signals and the time limit;
 `tests/test_consumer_names.py` the name check.
 
 [^run]: scripts/check-consumers.sh for all eleven apps, 2027-01-01
