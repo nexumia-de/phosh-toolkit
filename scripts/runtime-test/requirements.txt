@@ -1,0 +1,7 @@
+# pytest for scripts/test-in-runtime.sh: the GNOME runtime has none.
+# Pure Python, so one download serves every runtime's Python.
+pytest==8.4.2
+pluggy==1.7.0
+iniconfig==2.3.1
+packaging==26.4
+pygments==2.21.1
