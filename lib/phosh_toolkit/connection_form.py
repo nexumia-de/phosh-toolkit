@@ -127,6 +127,9 @@ class ConnectionForm:
             self.proxy_user.connect("changed", weakly(self._on_edited))
             self.proxy_password.connect("changed", weakly(self._on_edited))
         self._filled = False
+        # The keyring could not be asked: whether it has (other) cookies or
+        # a login is unknown.
+        self._cookies_unread = self._login_unread = False
         self.reading = tasks.Answer(
             _read, weakly(self._fill), self.cookies, self.credentials,
             account.remote_url, after=self.certificate_rows.reading)
@@ -140,7 +143,10 @@ class ConnectionForm:
         if self._filled:
             return
         self._filled = True
-        cookies, (user, password) = result or ({}, ("", ""))
+        (cookies, complete), login = result or (({}, False), None)
+        self._cookies_unread = not complete
+        self._login_unread = login is None
+        user, password = login or ("", "")
         self.proxy_cookies = {**cookies, **self.proxy_cookies}
         if user and self.proxy is not None \
                 and self.proxy_credentials() == ("", ""):
@@ -316,26 +322,34 @@ class ConnectionForm:
 
     def _keep(self, account, done):
         """The keyring's part of apply(), once the form knows what is in
-        it: what it has not read would be forgotten."""
+        it: what it has not read would be forgotten. What the keyring did
+        not tell it (_cookies_unread, _login_unread) stays as it is, unless
+        the person signed in on the proxy's page or typed a login."""
         # The proxy's sessions and credentials go with their address.
         used = {origin(url) for url in (account.remote_url, account.local_url)
                 if url}
         self.proxy_cookies = {key: value for key, value
                               in self.proxy_cookies.items() if key in used}
         logins = []
-        if self.proxy is not None:
+        user, password = self.proxy_credentials()
+        if self.proxy is not None and (user or not self._login_unread):
+            self._login_unread = False
             old = self._remote_at_start
             if old and origin(old) not in used:
                 logins.append((old, "", ""))
             if account.remote_url:
-                logins.append((account.remote_url, *self.proxy_credentials()))
+                logins.append((account.remote_url, user, password))
             self._remote_at_start = account.remote_url
         write_certificate, has = self.certificate_rows.writing()
         cookies, jar, credentials = \
             dict(self.proxy_cookies), self.cookies, self.credentials
+        unread = self._cookies_unread
 
         def work():
-            jar.save(cookies)
+            if not unread:
+                jar.save(cookies)
+            elif cookies:
+                jar.update(cookies)
             for login in logins:
                 credentials.set(*login)
             write_certificate()
@@ -386,6 +400,6 @@ class ConnectionForm:
 
 
 def _read(cookies, credentials, remote_url):
-    """In a worker: the proxy's cookies, and its (user, password) at
-    `remote_url`."""
-    return cookies.load(), credentials.get(remote_url)
+    """In a worker: the proxy's (cookies, complete), and its (user,
+    password) at `remote_url` or None when the keyring does not tell."""
+    return cookies.read(), credentials.read(remote_url)
