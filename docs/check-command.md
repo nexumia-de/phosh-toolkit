@@ -77,6 +77,9 @@ directly still only reports skips.
   can still make a difference.
 - Ubuntu's GTK, libadwaita and Python, not those the app ships with:
   [tests in the shipped runtime](runtime-tests.md).
+- Here also the apps: a change to the toolkit is tested against them
+  with `scripts/check-consumers.sh`, before the pull request
+  ([consumer check](consumer-check.md)).
 
 # An app adopts it
 

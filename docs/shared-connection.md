@@ -67,6 +67,12 @@ above ([closed pages](closed-pages.md#measured)).
 A change to a module is adopted in every app listed for it, in the same
 task (`AGENTS.md`, "Shared code"). Keep this table current.
 
+The first column is also the list of apps `scripts/check-consumers.sh`
+tests a toolkit change against ([consumer check](consumer-check.md)): a
+row needs the app's GitHub link there, and the table ends at the heading
+"Modules". Run that script before the pull request of a change to a
+module.
+
 # Modules
 
 | Module | GTK | What |

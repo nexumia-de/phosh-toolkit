@@ -118,3 +118,66 @@ jobs:
       app-repository: nexumia-de/pulsus
       manifest: de.nexumia.Pulsus.yml
       runtime-tests: require
+
+  # The apps that use the toolkit, tested with this commit instead of the
+  # toolkit they pin (docs/consumer-check.md). For information: no
+  # required check. Only for a pull request (or a manual run) that
+  # changes what the apps take from here; red only for what the pull
+  # request itself breaks (--base).
+  consumers-list:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.list.outputs.apps }}
+      run: ${{ steps.list.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and the base it was made with.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: The apps of the "Used by" table, if the change can reach them
+        id: list
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [[ $EVENT == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
+            lib scripts docs/shared-connection.md .github/workflows/selftest.yml; then
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "apps=$(scripts/check-consumers.sh --list | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  consumers:
+    name: consumers (${{ matrix.app }})
+    needs: consumers-list
+    if: needs.consumers-list.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      # With the other jobs of a run under the 20 that run at once.
+      max-parallel: 6
+      matrix:
+        app: ${{ fromJSON(needs.consumers-list.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: The app's check with this toolkit
+        env:
+          APP: ${{ matrix.app }}
+        # With pipefail: the script's status, not tee's.
+        shell: bash
+        run: |
+          scripts/check-consumers.sh --base HEAD^1 --work "$RUNNER_TEMP/consumers" "$APP" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: consumer-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/consumers/*/*.log
