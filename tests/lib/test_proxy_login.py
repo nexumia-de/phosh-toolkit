@@ -233,6 +233,44 @@ def test_web_view_gives_the_certificate_to_extra_hosts(
     assert [p for _, p, _ in mtls_server.requests] == ["/page"]
 
 
+@needs_webkit
+@pytest.mark.parametrize("sliding", [True, False])
+def test_an_answer_after_going_back_is_dropped(
+        proxied, keyring, no_wifi, held_probe, sliding):
+    """Back while the server is asked with the new cookies: the late answer
+    pops no other page, stores nothing and reports nothing, also while the
+    login page still slides out (#278)."""
+    import gi
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw
+    Adw.init()
+    http = Client(UA)
+    conn = Route(http, proxied.url)
+    resolve(conn)
+    nav = Adw.NavigationView()
+    nav.push(Adw.NavigationPage(title="Library"))
+    album = Adw.NavigationPage(title="Album")
+    nav.push(album)
+    window = Adw.Window(content=nav, default_width=360, default_height=720)
+    window.present()
+    _KEEP.append(nav)
+    jar, done = proxy_login.CookieJar(keyring), []
+    try:
+        page = proxy_login.sign_in(nav, conn, http, jar, held_probe.wrap(info),
+                                   done=lambda: done.append(1))
+        run_until(held_probe.started.is_set, 30)
+        nav.pop()
+        if sliding:
+            assert page.get_parent() is nav
+        else:
+            run_until(lambda: page.get_parent() is None)
+        held_probe.answer()
+        assert nav.get_visible_page() is album
+        assert jar.load() == {} and http.cookies == {} and done == []
+    finally:
+        window.destroy()
+
+
 # --- HTTP Basic auth at the proxy (Pangolin's header authentication) ---
 
 

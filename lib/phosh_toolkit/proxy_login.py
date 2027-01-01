@@ -136,6 +136,16 @@ def start_url(server_url, login_url):
     return page_url(server_url)
 
 
+def _left(page):
+    """Whether the user has left `page`: it is off its navigation view's
+    stack, also while it still slides out, when it has a parent."""
+    from gi.repository import Adw
+    parent = page.get_parent()
+    if isinstance(parent, Adw.NavigationView):
+        return page not in list(parent.get_navigation_stack())
+    return parent is None
+
+
 def make_page(server_url, login_url, http, probe, done, trusted=(),
               certificate_hosts_extra=()):
     """An Adw.NavigationPage with the proxy's login page.
@@ -147,7 +157,8 @@ def make_page(server_url, login_url, http, probe, done, trusted=(),
       http.Client (see router.Router.probe).
     - done(cookies): on the main loop once the server answers through the
       proxy; `cookies` is the Cookie header for server_url's origin. The
-      caller stores it (CookieJar) and pops the page.
+      caller stores it (CookieJar) and pops the page. Never called once
+      the page was popped or replaced, so pop() takes this page (#278).
     - trusted: (Gio.TlsCertificate, host) pairs the web view accepts
       besides the system's CAs (tests with their own CA).
     - certificate_hosts_extra: hosts besides the server's that get the
@@ -164,6 +175,12 @@ def make_page(server_url, login_url, http, probe, done, trusted=(),
     allowed = certificate_hosts(server_url, certificate_hosts_extra)
     state = {"checking": False, "finished": False}
     page.view = view
+    # Weak: the view's handlers below would keep the page for good.
+    page_ref = page.weak_ref()
+
+    def left():
+        alive = page_ref()
+        return alive is None or _left(alive)
 
     def on_authenticate(view, request):
         if request.get_scheme() != WebKit.AuthenticationScheme.CLIENT_CERTIFICATE_REQUESTED:
@@ -189,7 +206,7 @@ def make_page(server_url, login_url, http, probe, done, trusted=(),
         except Exception as e:   # GLib.Error
             log.info("cookies: %s", e)
             return
-        if not cookies or state["checking"] or state["finished"]:
+        if not cookies or state["checking"] or state["finished"] or left():
             return
         state["checking"] = True
         # A separate client, so the app's requests don't see untested
@@ -207,6 +224,8 @@ def make_page(server_url, login_url, http, probe, done, trusted=(),
 
         def checked(result, error):
             state["checking"] = False
+            if left():
+                return      # the caller is done with the page
             if error is None:
                 state["finished"] = True
                 done(cookies)
