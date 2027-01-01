@@ -13,8 +13,10 @@ bot or by hand (docs/toolkit-usage.md, "Pinning the toolkit"):
 
 They should be the same commit: otherwise CI runs the scripts of one
 toolkit version while the app ships the package of another. A place the
-app does not have is left out. Differences are printed as warnings and
-the exit status stays 0; with --strict it is 1.
+app does not have is left out. A place that names a branch or a tag
+instead of a commit (`@main`) counts as different from every commit.
+Differences are printed as warnings and the exit status stays 0; with
+--strict it is 1.
 
 Standard library only, so the Precheck job runs it without installing
 anything.
@@ -27,35 +29,43 @@ import sys
 from pathlib import Path
 
 TOOLKIT = r"[\w.-]+/phosh-toolkit"
-SHA = r"[0-9a-f]{40}"
 
 
 def workflows(root):
-    """{place: commit} of every `uses:` of a toolkit workflow or action."""
+    """{place: ref} of every `uses:` of a toolkit workflow or action: one
+    entry per line, so two of them in one file are both compared."""
     found = {}
     for path in sorted((root / ".github" / "workflows").glob("*.y*ml")):
-        for match in re.finditer(
-                rf"^\s*-?\s*uses:\s*{TOOLKIT}/[^@\s]+@({SHA})\b",
-                path.read_text(encoding="utf-8"), re.M):
-            found[f".github/workflows/{path.name}"] = match[1]
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, 1):
+            match = re.match(
+                rf"\s*-?\s*uses:\s*['\"]?{TOOLKIT}/[^@\s]+@([^\s'\"#]+)",
+                line)
+            if match:
+                found[f".github/workflows/{path.name}:{number}"] = match[1]
     return found
 
 
 def manifest(path):
-    """The commit of the module `phosh-toolkit` in a YAML manifest, or
-    None. Read by its lines, like examples/check.sh: no YAML parser in
-    the standard library."""
+    """The `commit:` of the module `phosh-toolkit` in a YAML manifest;
+    without one its `tag:` or `branch:`; None without the module. Read by
+    its lines, like examples/check.sh: no YAML parser in the standard
+    library."""
     inside = False
+    other = None
     for line in path.read_text(encoding="utf-8").splitlines():
         if re.match(r"\s*-\s*name:\s*['\"]?phosh-toolkit['\"]?\s*$", line):
             inside = True
         elif inside and re.match(r"\s*-\s*name:", line):
             break
         elif inside:
-            match = re.match(rf"\s*commit:\s*['\"]?({SHA})\b", line)
+            match = re.match(
+                r"\s*(commit|tag|branch):\s*['\"]?([^\s'\"#]+)", line)
+            if match and match[1] == "commit":
+                return match[2]
             if match:
-                return match[1]
-    return None
+                other = other or match[2]
+    return other
 
 
 def submodules(root):
@@ -86,7 +96,7 @@ def pre_commit(root):
         return None
     match = re.search(
         rf"^\s*-\s*repo:\s*\S*/phosh-toolkit(?:\.git)?/?\s*\n"
-        rf"(?:\s*#.*\n)*\s*rev:\s*['\"]?({SHA})\b",
+        r"(?:\s*#.*\n)*\s*rev:\s*['\"]?([^\s'\"#]+)",
         path.read_text(encoding="utf-8"), re.M)
     return match[1] if match else None
 
@@ -118,9 +128,9 @@ def main(argv=None):
     found = pins(root, manifests)
     if len(set(found.values())) <= 1:
         print(f"check-pins: {len(found)} pin(s) of phosh-toolkit, "
-              "all at the same commit.")
+              "all at the same ref.")
         return 0
-    lines = [f"{commit[:12]}  {place}" for place, commit in found.items()]
+    lines = [f"{ref[:12]:12}  {place}" for place, ref in found.items()]
     message = ("phosh-toolkit is pinned at different commits; move them "
                "together (phosh-toolkit docs/toolkit-usage.md, "
                "\"Pinning the toolkit\"):\n  " + "\n  ".join(lines))

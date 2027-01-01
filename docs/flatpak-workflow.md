@@ -136,7 +136,7 @@ after many minutes costs seconds:
   when the app names the toolkit at different commits
   ([pinning the toolkit](toolkit-usage.md#pinning-the-toolkit)). Added
   on 2027-01-01 and tested with `tests/test_check_pins.py`; the step
-  itself first runs in the self-test of its pull request.
+  itself was not run in GitHub Actions before its pull request.
 
 `release.py check` is not part of it: the release workflow's *Changelog*
 job already runs it in seconds.
@@ -160,8 +160,8 @@ toolkit's self-test, on the toolkit's own workflows
 property yet); `.github/actionlint.yaml` of this repository ignores
 that one message. Apps do not use the property and need no such file.
 The same goes for `job.workflow_repository` (2027-01-01, the second
-message in that file); it has not run in GitHub Actions yet, the
-toolkit's self-test of the pull request is its first run.
+message in that file); it was not run in GitHub Actions before its
+pull request, whose self-test was its first run.
 
 # Flathub linter
 

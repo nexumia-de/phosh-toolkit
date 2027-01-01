@@ -64,7 +64,7 @@ def test_finds_each_place_and_no_other_pin(tmp_path):
     app(tmp_path, pre_commit=ONE)
     found = check_pins.pins(tmp_path, [tmp_path / "de.nexumia.Test.yml"])
     assert found == {
-        ".github/workflows/flatpak.yml": ONE,
+        ".github/workflows/flatpak.yml:3": ONE,
         "de.nexumia.Test.yml (module phosh-toolkit)": ONE,
         ".pre-commit-config.yaml": ONE,
     }
@@ -73,7 +73,7 @@ def test_finds_each_place_and_no_other_pin(tmp_path):
 def test_same_commit_everywhere_says_so(tmp_path, capsys):
     app(tmp_path)
     assert check_pins.main(["--root", str(tmp_path)]) == 0
-    assert "all at the same commit" in capsys.readouterr().out
+    assert "all at the same ref" in capsys.readouterr().out
 
 
 def test_a_difference_only_warns(tmp_path, capsys, monkeypatch):
@@ -120,3 +120,46 @@ def test_the_submodule_is_read_from_the_commit(tmp_path):
     git("add", ".gitmodules")
     git("commit", "-q", "-m", "submodules")
     assert check_pins.submodules(tmp_path) == {"submodule toolkit": TWO}
+
+
+def test_two_refs_in_one_workflow_file_are_both_compared(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    app(tmp_path)
+    path = tmp_path / ".github" / "workflows" / "flatpak.yml"
+    path.write_text(path.read_text() + (
+        "  release:\n"
+        f"    uses: nexumia-de/phosh-toolkit/.github/workflows/release.yml@{TWO} # v0.27.0\n"))
+    found = check_pins.workflows(tmp_path)
+    assert found == {".github/workflows/flatpak.yml:3": ONE,
+                     ".github/workflows/flatpak.yml:8": TWO}
+    assert check_pins.main(["--root", str(tmp_path), "--strict"]) == 1
+    assert check_pins.main(["--root", str(tmp_path)]) == 0
+    assert "different commits" in capsys.readouterr().err
+
+
+def test_a_branch_instead_of_a_commit_is_a_difference(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    app(tmp_path)
+    path = tmp_path / ".github" / "workflows" / "flatpak.yml"
+    path.write_text(path.read_text().replace(f"@{ONE} # v0.26.2", "@main"))
+    assert check_pins.workflows(tmp_path) == {
+        ".github/workflows/flatpak.yml:3": "main"}
+    assert check_pins.main(["--root", str(tmp_path), "--strict"]) == 1
+    error = capsys.readouterr().err
+    assert "main" in error and ONE[:12] in error
+
+
+def test_a_branch_everywhere_is_no_difference_in_the_workflows(tmp_path):
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "a.yml").write_text(
+        "jobs:\n  a:\n    uses: nexumia-de/phosh-toolkit/.github/workflows/flatpak.yml@main\n"
+        "  b:\n    steps:\n"
+        "      - uses: 'nexumia-de/phosh-toolkit/.github/actions/apt-install@main'\n")
+    assert list(check_pins.workflows(tmp_path).values()) == ["main", "main"]
+
+
+def test_a_manifest_module_without_commit_gives_its_tag(tmp_path):
+    path = tmp_path / "app.yml"
+    path.write_text(MANIFEST.format(commit=ONE, other=OTHER).replace(
+        f"        commit: {ONE}\n", ""))
+    assert check_pins.manifest(path) == "v0.26.2"

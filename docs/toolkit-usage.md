@@ -115,8 +115,8 @@ the tag as comment, like every other action
 
 - The commit of a tag: `git ls-remote https://github.com/nexumia-de/phosh-toolkit refs/tags/v0.7.0`.
 - All three workflows of an app (`flatpak.yml`, `release.yml`,
-  `update-check.yml`) use the same commit. Nothing else names the
-  version: the jobs check out the toolkit's scripts at
+  `update-check.yml`) use the same commit. Nothing else in the
+  workflows names the version: the jobs check out the toolkit's scripts at
   `job.workflow_sha`, the commit of the workflow file that defines
   them.
 - Dependabot's `github-actions` updates (already in every repository's
@@ -180,7 +180,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/nexumia-de/phosh-toolkit.git
-        tag: v0.1.0
+        tag: <toolkit tag>
         commit: <commit of the tag>
         x-checker-data:
           type: git
@@ -189,8 +189,9 @@ modules:
     ...
 ```
 
-`scripts/install-lib.sh [PREFIX]` (in the toolkit from the tag after
-v0.26.2 on) installs every module of the package, so the toolkit says
+`scripts/install-lib.sh [PREFIX]` (in the toolkit from the first tag
+after v0.28.0 on; an older tag has no such file, and its manifest keeps
+the line below) installs every module of the package, so the toolkit says
 which files belong to it. Manifests written before it install the files
 themselves:
 
