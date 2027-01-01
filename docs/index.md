@@ -30,6 +30,7 @@ links between concepts. Change history: one file per entry in
 * [Releases, changelog and screenshots](releases.md) - Changelog fragments, release pull request, automatic tag, release notes from the metainfo and screenshots taken by CI from the built Flatpak.
 * [Flathub readiness](flathub.md) - What is prepared for a later Flathub submission, what still blocks it, and the submission steps.
 * [Flatpak build and install](flatpak-workflow.md) - Build Flatpak bundles locally and in CI, publish the stable (tags) and nightly (main) channels, and install them on the phone.
+* [Roll back an app](rollback.md) - How the owner goes back to an app's previous version: the bundle of the previous GitHub release, and taking a bad release out of the repository.
 * [Shared app repository](app-repository.md) - Publish all apps as one Flatpak repository that GNOME Software on the phone installs and updates from.
 * [Dependency updates](dependency-updates.md) - Pinned versions kept current by the update-check workflow (Flatpak modules, GNOME runtime) and Dependabot (GitHub Actions).
 * [One check command](check-command.md) - `scripts/check.sh` in every repository runs the test and lint steps CI runs, for apps with the pinned toolkit commit; how an app adopts it.
