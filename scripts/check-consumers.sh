@@ -42,7 +42,8 @@ set -Eeuo pipefail
 shopt -s inherit_errexit
 # To the script's own stderr, also from a step whose output goes to a log.
 exec 3>&2
-trap 'echo "check-consumers: could not go on (${BASH_SOURCE[0]##*/}:$LINENO); no verdict" >&3; exit 3' ERR
+current_log=''
+trap 'echo "check-consumers: could not go on (${BASH_SOURCE[0]##*/}:$LINENO)${current_log:+, see $current_log}; no verdict" >&3; exit 3' ERR
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC1091  # the hook checks that file on its own
@@ -77,7 +78,7 @@ while [[ ${1:-} == --* ]]; do
   shift
 done
 
-for tool in setsid timeout; do
+for tool in setsid timeout python3; do
   if ! command -v "$tool" >/dev/null; then
     echo "check-consumers: $tool is missing; no verdict" >&2
     exit 3
@@ -170,7 +171,9 @@ check_of() {
 # command started, and there is no terminal to ask for a password on.
 guarded() {
   local seconds=$1 folder=$2 status=0
-  (cd "$folder" && exec setsid timeout "$seconds" "${@:3}") </dev/null &
+  # Without descriptor 3: a process the command leaves behind would keep
+  # the caller's stderr open.
+  (cd "$folder" && exec setsid timeout "$seconds" "${@:3}" 3>&-) </dev/null &
   child=$!
   wait "$child" || status=$?
   child=''
@@ -191,11 +194,12 @@ check() {
 # names APP-DIR LOG TITLE LIB LIST: the toolkit names the app uses that
 # LIB lacks, one per line in LIST.
 names() {
-  {
-    echo "== $3: names in $4"
-    python3 "$root/scripts/consumer_names.py" "$1" "$4" || true
-  } 2>&1 | tee -a "$2" | { grep -v -e '^== ' -e '^names: [0-9]* missing in ' || true; } |
-    sort -u >"$5"
+  local output
+  output=$(python3 "$root/scripts/consumer_names.py" "$1" "$4" 2>&1) || true
+  printf '== %s: names in %s\n%s\n' "$3" "$4" "$output" >>"$2"
+  # Its last line, or it did not get to the end: no list then, no verdict.
+  grep -q '^names: [0-9]* missing in ' <<<"$output"
+  { grep -v '^names: [0-9]* missing in ' <<<"$output" || true; } | sort -u >"$5"
 }
 
 failed=0
@@ -210,8 +214,9 @@ report() {
 # judge SLUG NAME: one app, one line.
 judge() {
   local slug=$1 log=$work/$2.log here=$work/$2 lists=$work/$2.names
-  local now=0 pin=0 old=0 pinned lost='' uncompared=''
+  local now=0 pin=0 old=0 pins pinned lost='' uncompared=''
   : >"$log"
+  current_log=$log
   if ! guarded "$clone_limit" "$work" git clone -q --depth 1 "$base/$slug" "$here" >>"$log" 2>&1; then
     report "$slug" "skipped: clone of $base/$slug failed ($log)"
     return
@@ -220,7 +225,8 @@ judge() {
     report "$slug" "skipped: no scripts/check.sh"
     return
   fi
-  if ! pins_toolkit "$here"; then
+  pins=$(toolkit_pins "$here")
+  if [[ -z $pins ]]; then
     report "$slug" "skipped: pins no phosh-toolkit (no submodule, no module in a manifest)"
     return
   fi
@@ -283,11 +289,13 @@ judge() {
 for slug in "${apps[@]}"; do
   name=${slug##*/}
   judge "$slug" "$name"
+  current_log=''
   if [[ $keep -eq 0 ]]; then
     # The clones of this app; the logs stay.
     find "$work" -mindepth 1 -maxdepth 1 \
       \( -name "$name" -o -name "$name.pinned" -o -name "$name.base" -o -name "$name.names" \) \
-      -exec rm -rf {} +
+      -exec rm -rf {} + ||
+      echo "check-consumers: could not remove all clones of $name; going on" >&2
   fi
 done
 exit "$failed"

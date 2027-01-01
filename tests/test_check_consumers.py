@@ -553,11 +553,11 @@ def test_names_are_not_compared_when_the_pinned_toolkit_was_not_fetched(world):
     )
 
 
-def failing(world, tool, *parts):
+def failing(world, tool, *parts, status=1):
     """A PATH on which TOOL fails when its arguments have all of PARTS."""
     tools = world.work.parent / "tools"
     tests = " && ".join(f'case "$*" in *"{part}"*) true ;; *) false ;; esac' for part in parts)
-    write(tools / tool, f'#!/bin/sh\nif {tests}; then exit 1; fi\nexec /usr/bin/{tool} "$@"\n', 0o755)
+    write(tools / tool, f'#!/bin/sh\nif {tests}; then exit {status}; fi\nexec /usr/bin/{tool} "$@"\n', 0o755)
     return f"{tools}:/usr/bin:/bin"
 
 
@@ -585,11 +585,54 @@ def test_a_preparation_that_fails_ends_the_run_without_a_verdict(world, app, too
     assert "no verdict" in result.stderr and source in result.stderr
 
 
-def test_without_setsid_there_is_no_verdict(world):
+@pytest.mark.parametrize("missing", ["setsid", "timeout", "python3"])
+def test_without_a_tool_it_needs_there_is_no_verdict(world, missing):
     tools = world.work.parent / "tools"
     tools.mkdir()
-    for name in ("bash", "dirname", "git", "sed", "timeout"):
+    for name in {"bash", "dirname", "git", "sed", "setsid", "timeout", "python3"} - {missing}:
         (tools / name).symlink_to(f"/usr/bin/{name}")
     result = world.run("pinned", PATH=str(tools))
     assert result.returncode == 3
-    assert "setsid is missing" in result.stderr
+    assert f"{missing} is missing" in result.stderr
+
+
+def test_a_process_the_check_leaves_behind_does_not_hold_the_caller(world):
+    """It must not inherit the descriptor the script keeps for its errors."""
+    world.pinned(check=MANIFEST_CHECK + "setsid sleep 30 &\n")
+    write(world.checkout / "marker", "good")
+    started = time.monotonic()
+    result = world.run("pinned")  # reads stdout and stderr to their end
+    assert time.monotonic() - started < 15
+    assert result.stdout == "consumer example/pinned: passed\n"
+    subprocess.run(["pkill", "-f", "sleep 30"], check=False)
+
+
+def test_a_name_check_that_crashes_is_no_empty_list(world):
+    world.pinned()
+    write(world.checkout / "marker", "good")
+    write(world.checkout / "scripts/consumer_names.py", "raise SystemExit('broken')\n")
+    result = world.run("pinned")
+    assert result.returncode == 3 and result.stdout == ""
+    assert f"see {world.folder / 'pinned.log'}; no verdict" in result.stderr
+    assert "broken" in world.log("pinned")
+
+
+def test_an_error_of_git_is_not_no_match(world):
+    world.pinned()
+    write(world.checkout / "marker", "good")
+    result = world.run("pinned", PATH=failing(world, "git", "grep -lF", status=2))
+    assert result.returncode == 3 and result.stdout == ""
+    assert "consumer-pins.sh:" in result.stderr
+
+
+def test_clones_that_cannot_be_removed_do_not_end_the_run(world):
+    world.pinned()
+    world.sub()
+    write(world.checkout / "marker", "good")
+    result = world.run("pinned", "sub", PATH=failing(world, "find", "-name pinned.pinned"))
+    assert result.stdout.splitlines() == [
+        "consumer example/pinned: passed",
+        "consumer example/sub: passed",
+    ]
+    assert result.returncode == 0
+    assert "could not remove all clones of pinned" in result.stderr

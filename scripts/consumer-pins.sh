@@ -30,18 +30,26 @@ snapshot_of() {
 # repin APP OLD NEW: writes NEW wherever the app's files name the commit
 # OLD it pinned (workflows, docs): apps test that all their pins are one.
 repin() {
-  local app=$1 old=$2 new=$3 file
+  local app=$1 old=$2 new=$3 files file status=0
   [[ $old =~ ^[0-9a-f]{40}$ ]] || return 0
-  while IFS= read -r -d '' file; do
-    sed -i "s/$old/$new/g" "$app/$file"
-  done < <(git -C "$app" grep -lzF "$old" || true)
+  # Status 1 is "no file names it"; anything above is Git's own error.
+  files=$(git -C "$app" grep -lF "$old") || status=$?
+  [[ $status -le 1 ]] || return "$status"
+  while IFS= read -r file; do
+    [[ -z $file ]] || sed -i "s/$old/$new/g" "$app/$file"
+  done <<<"$files"
 }
 
 # toolkit_submodules APP: the "submodule.<name>.url" keys of the
 # submodules whose address names phosh-toolkit.
 toolkit_submodules() {
-  git -C "$1" config -f .gitmodules --get-regexp '^submodule\..*\.url$' 'phosh-toolkit' \
-    2>/dev/null | cut -d' ' -f1 || true
+  local keys status=0
+  [[ -f $1/.gitmodules ]] || return 0
+  # Status 1 is "none"; anything above is Git's own error.
+  keys=$(git -C "$1" config -f .gitmodules --get-regexp '^submodule\..*\.url$' \
+    'phosh-toolkit') || status=$?
+  [[ $status -le 1 ]] || return "$status"
+  [[ -z $keys ]] || cut -d' ' -f1 <<<"$keys"
 }
 
 # toolkit_manifests APP: the manifests at the top of the app that have a
@@ -55,16 +63,20 @@ toolkit_manifests() {
   done
 }
 
-# pins_toolkit APP: does the app pin the toolkit in a way known here?
-pins_toolkit() {
-  [[ -n $(toolkit_submodules "$1") || -n $(toolkit_manifests "$1") ]]
+# toolkit_pins APP: the ways the app pins the toolkit that are known
+# here, one per line; nothing when there is none.
+toolkit_pins() {
+  toolkit_submodules "$1"
+  toolkit_manifests "$1"
 }
 
 # use_toolkit APP SNAPSHOT COMMIT: points the app's pins at the commit of
 # the snapshot. Call it outside any condition: each step has to work.
 use_toolkit() {
-  local app=$1 snapshot=$2 commit=$3 key name path manifest old address
+  local app=$1 snapshot=$2 commit=$3 keys key name path manifest old address
+  keys=$(toolkit_submodules "$app")
   while read -r key; do
+    [[ -n $key ]] || continue
     name=${key#submodule.}
     name=${name%.url}
     path=$(git -C "$app" config -f .gitmodules "submodule.$name.path")
@@ -74,7 +86,7 @@ use_toolkit() {
     git -C "$app" update-index --cacheinfo "160000,$commit,$path"
     git -C "$app" -c protocol.file.allow=always submodule --quiet update "$path"
     repin "$app" "$old" "$commit"
-  done < <(toolkit_submodules "$app")
+  done <<<"$keys"
   # The folder's name as sed's replacement text.
   address=$(printf '%s' "$snapshot" | sed 's/[&|\\]/\\&/g')
   while read -r manifest; do

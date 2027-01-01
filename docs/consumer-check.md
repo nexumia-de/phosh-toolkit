@@ -30,7 +30,7 @@ it, so the check does not exercise the template):
 scripts/check-consumers.sh --base origin/main
 ```
 
-All eleven apps take about 28 minutes, more than the 10 minutes a
+Merge `origin/main` into the branch before ([limits](#limits)). All eleven apps take about 28 minutes, more than the 10 minutes a
 session's command may run in the foreground: start it in the background
 and read the lines when it ends, or run it per app. With names it checks
 only those apps, which is enough while working on a module few apps use
@@ -53,9 +53,10 @@ One line per app:
 
 The exit status is 1 when an app failed and 0 when none did; 2 is a
 wrong call and 3 means the script itself could not do its work
-(`setsid` or `timeout` missing; a snapshot, a copy of a clone or
-pointing an app's pins at a snapshot failed; the message names file and
-line), with no verdict for the apps left. A failed app means: fix
+(`setsid`, `timeout` or `python3` missing; a snapshot, a copy of a
+clone, pointing an app's pins at a snapshot or the name check itself
+failed; the message names file, line and the app's log), with no
+verdict for the apps left. A failed app means: fix
 the toolkit change, or, when the break is wanted, say so in the pull
 request and open the app's issue for the adoption
 ([shared code](shared-connection.md)). A skipped app is not proof of
@@ -66,8 +67,9 @@ script makes in the temporary folder, or in `--work DIR`; it never
 writes or removes anything else in `DIR`. The clones are removed after
 each app and when the script ends or is stopped, the logs stay;
 `--keep` keeps the clones, `--list` prints the apps. Ctrl-C or SIGTERM
-stops the running check with everything it started, cleans up and ends
-with status 130 or 143, without a line for the app it was at.
+stops the running check with what it started (except a process that
+made a session of its own), cleans up and ends with status 130 or 143,
+without a line for the app it was at.
 
 # What it does
 
@@ -127,6 +129,12 @@ with status 130 or 143, without a line for the app it was at.
   runs and end as skipped.
 - A test that fails now and then can turn a pass into "failed": run the
   app again before believing it.
+- A branch behind the base can get a false "failed": the base has a fix
+  the branch lacks, so the app passes there and fails here. Merge
+  `origin/main` into the branch first, then run with
+  `--base origin/main`. In CI that is always so: the job tests the pull
+  request's merge commit against `HEAD^1`, the `main` it was merged
+  with.
 - Without `--base`, "failed" compares only with the app's pin: a break
   that an earlier, merged change brought is reported for every later
   change until the app adopts a tag with it (Semita below).
