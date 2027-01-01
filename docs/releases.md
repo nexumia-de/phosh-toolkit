@@ -44,6 +44,11 @@ main ─┴─ "Tag release": newest <release> changed ─► tag v0.2.0
 
 - `scripts/release.py` (standard library only) does all file changes;
   the reusable workflows only call it. Tests: `tests/test_release.py`.
+  It holds the commands; each part is a file next to it:
+  `release_config.py` (`release.toml`), `release_fragments.py`
+  (changelog fragments), `release_metainfo.py` (versions, `<releases>`,
+  `<screenshots>`, notes), `release_screenshots.py` (taking them) and
+  `flathub_manifest.py`. Callers use `release.py <command>` only.
 - `release.toml` in the app repository root configures it (example:
   [`examples/release.toml`](../examples/release.toml), Cirro's
   `release.toml`):
