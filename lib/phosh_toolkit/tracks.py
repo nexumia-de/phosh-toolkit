@@ -38,6 +38,23 @@ def _first(pipeline, factory):
     return element if found == Gst.IteratorResult.OK else None
 
 
+def _sink_pads(element):
+    """Its sink pads now. Not `element.sinkpads`: that walks GStreamer's
+    own list without its lock, while decodebin3 may free a pad of it on a
+    streaming thread."""
+    pads = []
+    iterator = element.iterate_sink_pads()
+    while True:
+        result, pad = iterator.next()
+        if result == Gst.IteratorResult.OK:
+            pads.append(pad)
+        elif result == Gst.IteratorResult.RESYNC:
+            pads.clear()
+            iterator.resync()
+        else:
+            return pads
+
+
 def _made_by(element, factory):
     made_by = element.get_factory() if isinstance(element, Gst.Element) else None
     return made_by is not None and made_by.get_name() == factory
@@ -127,7 +144,7 @@ class Tracks:
         if queue is None:
             return False
         there = set()
-        for pad in queue.sinkpads:
+        for pad in _sink_pads(queue):
             out = queue.get_static_pad(pad.get_name().replace("sink", "src", 1))
             if out is not None and pad.is_linked():
                 there.add(out.get_stream_id())
