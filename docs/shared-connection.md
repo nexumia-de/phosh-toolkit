@@ -495,7 +495,12 @@ the proxy login switched off everything worked (nexumia-de/phosh-toolkit#28).
   identity provider is on another host behind the same mutual TLS
   fails: nexumia-de/ephyra#33, nexumia-de/nauta#45. After each page load the
   cookies for the server's origin are tried with the app's probe in a
-  separate client; once the server answers, the page reports them.
+  separate client; once the server answers, the page reports them. An
+  answer that comes after the user went back is dropped, also while the
+  page still slides out: it would pop the page below and sign in after
+  the caller reported that nobody did (#278, tests
+  `test_an_answer_after_going_back_is_dropped`,
+  `test_back_during_the_proxy_login_check_reports_once`).
 - **Session**: `CookieJar` keeps `{origin: "name=value; …"}` in the app's
   keyring (kind `proxy-cookies`); `http.Client.cookies` sends them only to
   that origin, also for the media proxy's upstream requests.

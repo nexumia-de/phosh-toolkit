@@ -14,7 +14,7 @@ os.environ["PHOSH_TOOLKIT_TEST_KEYRING"] = "memory"
 
 from gi.repository import Gio  # noqa: E402
 
-from phosh_toolkit import i18n, testing  # noqa: E402
+from phosh_toolkit import i18n, tasks, testing  # noqa: E402
 
 MEDIA = bytes(range(256)) * 4096   # 1 MiB for range tests
 
@@ -241,3 +241,46 @@ def language():
     """i18n.use(); back to English after the test."""
     yield i18n.use
     i18n.use("")
+
+
+class HeldProbe:
+    """Stands in front of an app's probe and holds the check of the proxy
+    login page (the client that has cookies) until answer() is called."""
+
+    def __init__(self, monkeypatch):
+        self.started, self._go = threading.Event(), threading.Event()
+        self._delivered = []
+        run = tasks.run
+
+        def watched(fn, done=None, *args):
+            def deliver(result, error):
+                if done is not None:
+                    done(result, error)
+                if self._go.is_set():
+                    self._delivered.append(error)
+            return run(fn, deliver, *args)
+        monkeypatch.setattr(tasks, "run", watched)
+
+    def wrap(self, probe):
+        def held(http, url, timeout):
+            if http.cookies:
+                self.started.set()
+                self._go.wait(20)
+            return probe(http, url, timeout)
+        return held
+
+    def answer(self):
+        """Let the server answer; returns once the answer was handled."""
+        self._go.set()
+        testing.run_until(lambda: self._delivered)
+        assert self._delivered[0] is None       # it was a success
+
+    def release(self):
+        self._go.set()
+
+
+@pytest.fixture
+def held_probe(monkeypatch):
+    held = HeldProbe(monkeypatch)
+    yield held
+    held.release()
