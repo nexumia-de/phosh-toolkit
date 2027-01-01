@@ -20,6 +20,9 @@ sources:
   - id: issue283
     resource: https://github.com/nexumia-de/phosh-toolkit/issues/283
     title: "Tests: Wi-Fi name lookup and folder picker are never executed; silent skips are not guarded"
+  - id: issue295
+    resource: https://github.com/nexumia-de/phosh-toolkit/issues/295
+    title: "CI skips the web view and mount tests: runners forbid user namespaces"
 ---
 
 # Why
@@ -51,10 +54,18 @@ package is missing, and one dropped from the `apt` list would turn whole
 files off unnoticed [^issue283]. The pytest plugin
 [`tests/skip_guard.py`](../tests/skip_guard.py), which only the check
 command loads, lists the reasons that may skip. There is one: the host
-forbids unprivileged user namespaces. Ubuntu 24.04 does through AppArmor,
-also on GitHub's runners, so the web view tests (`needs_webkit`) and the
-mount test of `test-session.sh` do not run in CI, only in a cloud
-session. `pytest` called directly still only reports skips.
+forbids unprivileged user namespaces, as Ubuntu 24.04 does through
+AppArmor. The web view tests (`needs_webkit`) and the mount test of
+`test-session.sh` need them.
+
+In GitHub Actions no reason is accepted (`GITHUB_ACTIONS=true`): the jobs
+`validate` and `lib` first run
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, so these
+tests run there too, and the check fails if that step is lost or stops
+working [^issue295]. On an own Ubuntu computer the same command turns
+them on until the next restart; it lifts a protection of the whole
+system, so the check command does not do it by itself. `pytest` called
+directly still only reports skips.
 
 # What it does not cover
 
@@ -153,7 +164,7 @@ seconds and otherwise leaves the folder and says so.
 `tests/test_app_check.py` runs the template against a stand-in for the
 toolkit's repository, `tests/test_apt_install.py` the installer with a
 stand-in for apt, `tests/test_test_session.py` the session with stand-ins for bus, display and mount; the mount test skips itself where
-user namespaces are forbidden, `tests/test_skip_guard.py` the guard against
+user namespaces are forbidden (not in CI), `tests/test_skip_guard.py` the guard against
 skips. Pulsus is the first app
 (nexumia-de/pulsus); the others have an issue each, listed on issue 161.
 
@@ -162,3 +173,4 @@ skips. Pulsus is the first app
 [^issue178]: examples/check.sh: dbus-run-session with the real XDG_RUNTIME_DIR can unmount the document portal
 [^issue177]: Apps' tests/conftest.py puts the sibling toolkit before the pinned commit
 [^issue283]: Tests: Wi-Fi name lookup and folder picker are never executed; silent skips are not guarded
+[^issue295]: CI skips the web view and mount tests: runners forbid user namespaces

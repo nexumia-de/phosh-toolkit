@@ -22,6 +22,11 @@ jobs:
         run: ./setup.sh
         env:
           SETUP_PROFILE: ci
+      # Ubuntu 24.04 restricts unprivileged user namespaces, which
+      # bubblewrap (the web views' sandbox) and the mount test need. Without
+      # them the check fails here (tests/skip_guard.py).
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # The same command as before a push (docs/check-command.md):
       # pre-commit hooks, tests of the scripts, release.py check.
       - name: Check
@@ -50,6 +55,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Ubuntu 24.04 restricts unprivileged user namespaces, which
+      # bubblewrap (the web views' sandbox) and the mount test need. Without
+      # them the check fails here (tests/skip_guard.py).
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Check
         run: scripts/check.sh lib
 
