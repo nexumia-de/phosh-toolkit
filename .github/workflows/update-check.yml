@@ -51,6 +51,11 @@ on:
 permissions:
   contents: read
 
+# bash with pipefail: the default shell hides a failed command in a pipe.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   check:
     name: Module versions
@@ -194,7 +199,8 @@ jobs:
             exit 0
           fi
           title="GNOME runtime $latest is available"
-          if gh issue list --state open --search "in:title \"$title\"" --json number -q '.[].number' | grep -q .; then
+          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[].number')
+          if [[ -n $existing ]]; then
             echo "Issue already open."
             exit 0
           fi
