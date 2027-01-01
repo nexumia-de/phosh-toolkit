@@ -481,3 +481,42 @@ def test_a_broken_entry_in_the_saved_queue_is_skipped(tmp_path):
         {"id": "2", "source": "/x", "target": "b", "state": "running"}]}))
     queue = Queue(path, job_type=UploadJob)
     assert [(j.id, j.state) for j in queue.jobs()] == [("2", QUEUED)]
+
+
+def test_a_part_that_cannot_be_removed_does_not_end_the_worker(
+        dav, song, tmp_path, monkeypatch):
+    """Recording how a job ended fails: that job fails, the next runs."""
+    up, events = uploader(tmp_path, folder(dav))
+
+    def fail(job):
+        raise RuntimeError("no part")
+
+    monkeypatch.setattr(up, "_remove_part", fail)
+    upload = up._upload
+
+    def paused(job, cancellable):
+        if job.id == "1":
+            up.pause("1")
+        return upload(job, cancellable)
+
+    monkeypatch.setattr(up, "_upload", paused)
+    try:
+        up.add_many([UploadJob("1", str(song), "A/1.flac"),
+                     UploadJob("2", str(song), "A/2.flac")])
+        wait_for(lambda: events.of("2", DONE))
+        assert up.get("1").state == FAILED and up.get("1").error == "error"
+    finally:
+        up.stop()
+
+
+def test_a_damaged_queue_file_does_not_end_the_worker(dav, song, tmp_path):
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / "uploads.json").write_text(json.dumps({
+        "version": 1, "jobs": [
+            {"id": "1", "source": str(song), "target": "A/1.flac",
+             "retry_at": "soon", "attempts": None}]}))
+    up, events = uploader(tmp_path, folder(dav))
+    try:
+        wait_for(lambda: events.of("1", DONE))
+    finally:
+        up.stop()

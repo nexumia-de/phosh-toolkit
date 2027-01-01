@@ -1,6 +1,7 @@
 """downloads.Downloader end to end: real http.Client, real files, a file
 server that misbehaves. What this does not prove: a real phone's
 network changes and a real Navidrome or Jellyfin."""
+import json
 import threading
 import time
 
@@ -190,6 +191,26 @@ def test_a_restart_continues_the_queue(files, tmp_path, events):
     assert "range" in files.headers(1)
     assert (second.root / "a").read_bytes() == DATA
     assert (second.root / "b").read_bytes() == OTHER
+
+
+def test_a_damaged_queue_file_does_not_end_the_worker(files, tmp_path,
+                                                      events):
+    """A time that is none, and one longer than a lock can wait."""
+    (tmp_path / "offline").mkdir()
+    (tmp_path / "offline" / "queue.json").write_text(json.dumps({
+        "version": 1, "jobs": [
+            {"id": "a", "target": "a", "retry_at": "soon"},
+            {"id": "b", "target": "b", "retry_at": 1e300}]}))
+    d = make(files, tmp_path, events)
+    run(d)
+    try:
+        wait_for(lambda: events.done("a"))
+        assert d.get("b").state == QUEUED
+        time.sleep(0.1)     # the worker now waits for b
+        d.resume("b")
+        wait_for(lambda: events.done("b"))
+    finally:
+        d.stop()
 
 
 def test_cancel_removes_the_job_and_its_part(downloader, events, files):
