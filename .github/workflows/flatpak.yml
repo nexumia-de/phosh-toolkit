@@ -672,7 +672,7 @@ jobs:
     permissions:
       contents: write
     # Uploads never overlap; an older push that finishes later is skipped
-    # by the check below. No cancel-in-progress: a stale run arriving
+    # by the script. No cancel-in-progress: a stale run arriving
     # later would cancel the upload of the current one.
     concurrency:
       group: nightly-publish-${{ inputs.tag-prefix }}
@@ -680,6 +680,11 @@ jobs:
     outputs:
       published: ${{ steps.publish.outputs.published }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository || 'nexumia-de/phosh-toolkit' }}
+          ref: ${{ inputs.toolkit-ref || job.workflow_sha }}
+          path: .phosh-toolkit
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: bundles
@@ -693,38 +698,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
           PREFIX: ${{ inputs.tag-prefix }}
-        run: |
-          # "nightly", or "<prefix>nightly" for one app of several in a
-          # repository (tag prefix "emptio-v": "emptio-nightly"), which is
-          # where phosh-apps looks for it.
-          nightly=${PREFIX%v}nightly
-          head=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)
-          if [[ $head != "$GITHUB_SHA" ]]; then
-            echo "::notice::$BRANCH moved on to ${head::7}; its own run publishes it."
-            echo "published=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          notes="Nightly build of $BRANCH · ${GITHUB_SHA::7} ($GITHUB_SERVER_URL/$GH_REPO/commit/$GITHUB_SHA). Replaced by every push to $BRANCH."
-          files=(bundles/*.flatpak)
-          title=Nightly
-          if [[ $nightly != nightly ]]; then title="Nightly (${PREFIX%-v})"; fi
-          if gh release view "$nightly" >/dev/null 2>&1; then
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$nightly" \
-              -f sha="$GITHUB_SHA" -F force=true >/dev/null
-            gh release upload "$nightly" "${files[@]}" --clobber
-            # Drop bundles this build no longer produces (e.g. after an
-            # app id rename), so phosh-apps does not publish them.
-            keep=$(printf '%s\n' "${files[@]##*/}")
-            gh release view "$nightly" --json assets -q '.assets[].name' |
-              { grep -vxF "$keep" || (($? == 1)); } | while read -r old; do
-                gh release delete-asset "$nightly" "$old" --yes
-              done
-            gh release edit "$nightly" --notes "$notes"
-          else
-            gh release create "$nightly" "${files[@]}" --target "$GITHUB_SHA" \
-              --prerelease --title "$title" --notes "$notes"
-          fi
-          echo "published=true" >> "$GITHUB_OUTPUT"
+        run: .phosh-toolkit/scripts/publish-nightly.sh bundles
 
   notify:
     name: Notify the publish repository

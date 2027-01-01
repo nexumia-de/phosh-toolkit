@@ -273,10 +273,16 @@ values go to the module's build environment as `PROFILE=development` and
 `FLATPAK_BUILD_LABEL=<branch> · <commit>` (`build-options: env`). A meson
 app defines both options and uses them for its app id, desktop file,
 metainfo, icon and About dialog (GNOME convention; see
-Cirro's `meson_options.txt`). The job *Publish nightly* attaches
-`<app id>.Devel-<arch>.flatpak` and its source bundle to the
-pre-release `nightly`, moves its tag to the commit and deletes assets
-the build no longer produces. Publishing is serialized (concurrency
+Cirro's `meson_options.txt`). The job *Publish nightly*
+(`scripts/publish-nightly.sh`) attaches `<app id>.Devel-<arch>.flatpak`
+and its source bundle to the pre-release `nightly`. It uploads them as
+`<name>.flatpak.next`, which phosh-apps ignores, and only when all are
+there does it delete each old bundle and rename the new one; then it
+deletes assets the build no longer produces, and last it moves the tag to
+the commit and changes the notes. So a failed upload leaves the previous
+nightly as it was. A call that fails during the swap can still leave a
+bundle missing or the tag behind: re-run the job, or the next push
+repairs it. Publishing is serialized (concurrency
 group `nightly-publish`, no `cancel-in-progress`, so a stale run cannot
 cancel the current upload), and a run whose commit is no longer the
 branch head publishes nothing, so two quick pushes cannot end with the
@@ -315,7 +321,9 @@ Limits of the example's `sed` rewrite (POSIX `sh`, no bash needed):
 - An app that needs more (several components, other elements) rewrites
   the files with a small script instead.
 
-The nightly build itself cannot run on a pull request, so the example's
+No pull request runs *Publish nightly*: `tests/test_publish_nightly.py`
+runs its script against a stand-in for `gh`. The nightly build itself
+cannot run on a pull request either, so the example's
 build commands were checked by running them locally with and without
 `PROFILE`; the first real nightly run is a push to the default branch of
 an app using the pattern ([decision](decisions/release-channels.md)).
