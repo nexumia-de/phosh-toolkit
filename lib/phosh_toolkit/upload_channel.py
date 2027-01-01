@@ -21,8 +21,17 @@ class Credentials:
 
     def get(self):
         """(user, password); ("", "") when none are saved."""
+        return self._parse(self.keyring.lookup(KIND))
+
+    def read(self):
+        """get(), but raises keyring.KeyringUnavailable when the keyring
+        could not be asked: whether it has a login is unknown."""
+        return self._parse(self.keyring.read(KIND))
+
+    @staticmethod
+    def _parse(text):
         try:
-            data = json.loads(self.keyring.lookup(KIND) or "{}")
+            data = json.loads(text or "{}")
             return str(data.get("user", "")), str(data.get("password", ""))
         except (ValueError, AttributeError):
             return "", ""

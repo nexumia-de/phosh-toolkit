@@ -7,6 +7,7 @@ from phosh_toolkit import route, tasks, upload_channel
 from phosh_toolkit.connection_check import describe_error
 from phosh_toolkit.form_message import FormMessage
 from phosh_toolkit.http import AUTH
+from phosh_toolkit.keyring import KeyringUnavailable
 from phosh_toolkit.webdav import UploadError
 from phosh_toolkit.weak import weakly
 from phosh_toolkit.widgets import button_row
@@ -26,20 +27,24 @@ class UploadForm:
       server that new songs are copied to".
 
     Errors and the test's result are shown under the group until a field
-    is edited. Whoever makes the form keeps it: its rows do not."""
+    is edited. Whoever makes the form keeps it: its rows do not.
+
+    The login is read in a worker, since the keyring's unlock prompt
+    blocks: the form shows at once and fills itself when `reading` (a
+    tasks.Answer) has arrived. check() and apply(account, done) wait for
+    that. `unsaved` says whether the person changed something; filling
+    the form does not."""
 
     def __init__(self, account, keyring, client, *, description):
         self.client = client
         self.credentials = upload_channel.Credentials(keyring)
-        user, password = self.credentials.get()
         self.group = Adw.PreferencesGroup(title="Uploads",
                                           description=description)
-        self.address = Adw.EntryRow(title="Upload Address",
-                                    text=getattr(account, "upload_url", ""),
+        url = getattr(account, "upload_url", "")
+        self.address = Adw.EntryRow(title="Upload Address", text=url,
                                     input_purpose=Gtk.InputPurpose.URL)
-        self.user = Adw.EntryRow(title="Upload User Name", text=user)
-        self.password = Adw.PasswordEntryRow(title="Upload Password",
-                                             text=password)
+        self.user = Adw.EntryRow(title="Upload User Name")
+        self.password = Adw.PasswordEntryRow(title="Upload Password")
         for row in (self.address, self.user, self.password):
             self.group.add(row)
             row.connect("changed", weakly(self._on_edited))
@@ -49,15 +54,57 @@ class UploadForm:
         self.test.connect("activated", weakly(self._on_test))
         self.actions.add(self.test)
         self._cancellable = None
+        # (address, user, password) as they are kept.
+        self._saved = (url, "", "")
+        self._filled = self._filling = False
+        # The keyring could not be asked: whether it has a login is unknown.
+        self._unread = False
+        self._writing = None
+        self.reading = tasks.Answer(_read, weakly(self._fill),
+                                    self.credentials)
 
     @property
     def groups(self):
         return [self.group, self.actions]
 
+    @property
+    def unsaved(self):
+        """Whether apply() would change what is kept. Without an address
+        that is no login, whatever its fields say."""
+        url = self.address.get_text().strip()
+        return ((url, *self._login()) if url else ("", "", "")) != self._saved
+
+    def _login(self):
+        return self.user.get_text().strip(), self.password.get_text()
+
+    def _fill(self, login, _error):
+        """What _read() found, beside what the person typed meanwhile: the
+        user name completes a new password, but the password goes only
+        with its own user name."""
+        if self._filled:
+            return
+        self._filled = True
+        self._unread = login is None
+        user, password = login or ("", "")
+        if self._saved[0]:
+            self._saved = (self._saved[0], user, password)
+        typed_user, typed_password = self._login()
+        if typed_user not in ("", user):
+            return
+        self._filling = True
+        try:
+            self.user.set_text(user)
+            if not typed_password:
+                self.password.set_text(password)
+        finally:
+            self._filling = False
+
     def _on_test(self, _row):
         self.check()
 
     def _on_edited(self, *_):
+        if self._filling:
+            return
         if self._cancellable is not None:
             # A running test asked about the old values: its answer would
             # be wrong for the new ones.
@@ -78,21 +125,57 @@ class UploadForm:
             raise
         if url and url != self.address.get_text():
             self.address.set_text(url)
-        return url, self.user.get_text().strip(), self.password.get_text()
+        return (url, *self._login())
 
-    def apply(self, account):
-        """Write the address into `account` and keep the login."""
-        url, user, password = self.values()
+    def apply(self, account, done=None):
+        """Write the address into `account` and keep the login. Raises
+        route.AddressError.
+
+        With `done` the keyring is written in a worker, then done(error) is
+        called on the main loop, error None when the login is kept: read it
+        there, not before. Without `done` it is kept on return, after
+        blocking on the keyring, for callers that read it right away."""
+        url = self.values()[0]
         account.upload_url = url
-        if not url:     # uploads off: no login left behind
-            user = password = ""
-        self.credentials.set(user, password)
+        if done is not None:
+            self.reading.then(lambda: self._keep(url, done))
+            return
+        if not self._filled:
+            self._fill(_read(self.credentials), None)
+        write, saved = self._change(url)
+        write()
+        self._saved = saved
+
+    def _keep(self, url, done):
+        """The keyring's part of apply(), once the form knows what is in
+        it: a login it has not read would be forgotten."""
+        write, saved = self._change(url)
+
+        def written(_result, error):
+            if error is None:
+                self._saved = saved
+            done(error)
+        # After an earlier one: the last save wins.
+        self._writing = tasks.Answer(write, written, after=self._writing)
+
+    def _change(self, url):
+        """(write, saved): what puts the login into the keyring, and what
+        is kept afterwards."""
+        # Uploads off: no login left behind.
+        user, password = self._login() if url else ("", "")
+        if url and self._unread and not (user or password):
+            # Empty because the keyring did not answer, not to forget it.
+            return lambda: None, (url, "", "")
+        self._unread = False
+        return (lambda: self.credentials.set(user, password),
+                (url, user, password))
 
     def check(self, done=None):
         """Ask the folder; the result is shown under the group, then
-        done(ok) on the main loop. False when nothing was sent."""
+        done(ok) on the main loop. False when nothing was sent. Before the
+        keyring has answered it waits for it, and returns True."""
         try:
-            url, user, password = self.values()
+            url = self.values()[0]
         except route.AddressError as e:
             self.message.show(str(e), self.address)
             return False
@@ -102,9 +185,16 @@ class UploadForm:
         if self._cancellable is not None:
             self._cancellable.cancel()
         cancellable = self._cancellable = Gio.Cancellable()
-        folder = upload_channel.Folder(self.client(), url, user, password)
         self.test.set_sensitive(False)
         self.message.note("Testing…")
+        self.reading.then(lambda: self._ask(cancellable, url, done))
+        return True
+
+    def _ask(self, cancellable, url, done):
+        """check() once the login is here."""
+        if cancellable is not self._cancellable:
+            return      # edited meanwhile, or a newer test
+        folder = upload_channel.Folder(self.client(), url, *self._login())
 
         def tested(_result, error):
             if cancellable is not self._cancellable:
@@ -124,4 +214,12 @@ class UploadForm:
                 done(error is None)
 
         tasks.run(folder.check, tested, cancellable)
-        return True
+
+
+def _read(credentials):
+    """In a worker: the saved (user, password), or None when the keyring
+    could not be asked."""
+    try:
+        return credentials.read()
+    except KeyringUnavailable:
+        return None

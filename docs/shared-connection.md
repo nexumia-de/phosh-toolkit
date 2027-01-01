@@ -540,7 +540,10 @@ the proxy login switched off everything worked (nexumia-de/phosh-toolkit#28).
   `test_back_during_the_proxy_login_check_reports_once`).
 - **Session**: `CookieJar` keeps `{origin: "name=value; …"}` in the app's
   keyring (kind `proxy-cookies`); `http.Client.cookies` sends them only to
-  that origin, also for the media proxy's upstream requests.
+  that origin, also for the media proxy's upstream requests. `sign_in()`
+  uses new cookies at once and stores them in a worker (`jar.add()`), so
+  they may not be in the jar yet when it calls `done()`
+  ([why](#the-keyring-and-the-main-thread)).
 - The connection form shows the login page when its check meets a proxy
   login and checks again afterwards; `apply()` stores the cookies. The
   page opens where the form is: as a subpage of the
@@ -697,10 +700,14 @@ reads and writes the keyring in a worker:
 - A form that is gone when the answer comes is not filled and not kept;
   a waiting `check()` or `apply()` keeps it.
 
-Tests `tests/lib/test_keyring_worker.py`, with a keyring that refuses the
-main thread and can be held back like a prompt; no real prompt was
-tested. `UploadForm` and `proxy_login.sign_in()` still ask on the main
-thread (#286).
+`UploadForm` does the same with its login
+([form part](uploads.md#form-part-upload_form)), and
+`proxy_login.sign_in()` stores the cookies in a worker (#286).
+
+Tests `tests/lib/test_keyring_worker.py` and
+`tests/lib/test_upload_keyring.py`, with a keyring that refuses the main
+thread and can be held back like a prompt
+(`tests/lib/prompting_keyring.py`); no real prompt was tested.
 
 ## Form messages
 

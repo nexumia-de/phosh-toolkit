@@ -284,3 +284,18 @@ def held_probe(monkeypatch):
     held = HeldProbe(monkeypatch)
     yield held
     held.release()
+
+
+@pytest.fixture
+def prompting_keyring():
+    """See prompting_keyring.py. Needs a display."""
+    import gi
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw
+
+    from prompting_keyring import PromptingKeyring
+    Adw.init()
+    keyring = PromptingKeyring()
+    yield keyring
+    keyring.answered.set()
+    keyring.forget_memory()

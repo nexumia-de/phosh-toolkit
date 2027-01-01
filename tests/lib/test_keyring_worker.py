@@ -12,73 +12,23 @@ import pytest
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib  # noqa: E402
-
 from phosh_toolkit import connection_form, feedback_dialog  # noqa: E402
 from phosh_toolkit import feedback_github as github  # noqa: E402
 from phosh_toolkit.certificate import CertificateFile  # noqa: E402
 from phosh_toolkit.certificate_rows import NONE_SUBTITLE  # noqa: E402
 from phosh_toolkit.http import Client, origin  # noqa: E402
-from phosh_toolkit.keyring import CERTIFICATE_PASSWORD, Keyring  # noqa: E402
+from phosh_toolkit.keyring import CERTIFICATE_PASSWORD  # noqa: E402
 from phosh_toolkit.proxy_login import CookieJar, ProxyCredentials  # noqa: E402
 from phosh_toolkit.testing import P12_PASSWORD, run_until  # noqa: E402
+from prompting_keyring import saved, settle  # noqa: E402
 
 TOKEN = feedback_dialog.GITHUB_TOKEN
 REMOTE, OLD = "https://media.example.org", "https://old.example.org"
 
 
-class PromptingKeyring(Keyring):
-    """Refuses the main thread; elsewhere every call waits for `answered`,
-    like one behind the unlock prompt."""
-
-    def __init__(self):
-        super().__init__("de.nexumia.Test", {},
-                         memory_env="PHOSH_TOOLKIT_TEST_KEYRING")
-        self.answered = threading.Event()
-        self.answered.set()
-        self.strict = False
-        self.calls = []
-
-    def _wait(self, name, kind):
-        if not self.strict:
-            return
-        assert threading.current_thread() is not threading.main_thread(), \
-            f"{name}({kind}) on the main thread"
-        self.calls.append((name, kind))
-        assert self.answered.wait(10)
-
-    def read(self, kind):
-        self._wait("read", kind)
-        return super().read(kind)
-
-    def store(self, kind, value):
-        self._wait("store", kind)
-        super().store(kind, value)
-
-    def clear(self, kind):
-        self._wait("clear", kind)
-        return super().clear(kind)
-
-
 @pytest.fixture
-def keyring():
-    Adw.init()
-    keyring = PromptingKeyring()
-    yield keyring
-    keyring.answered.set()
-    keyring.forget_memory()
-
-
-def settle():
-    """Let answers that are on their way arrive."""
-    for _ in range(20):
-        GLib.usleep(5000)
-        while GLib.MainContext.default().iteration(False):
-            pass
-
-
-def saved(keyring, kind):
-    return keyring._memory.get(kind)
+def keyring(prompting_keyring):
+    return prompting_keyring
 
 
 # Report a Problem
