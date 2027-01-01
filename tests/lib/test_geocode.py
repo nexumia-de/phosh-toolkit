@@ -4,6 +4,7 @@ import http.client
 import io
 import json
 import logging
+import threading
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -155,3 +156,44 @@ def test_the_log_never_names_the_query(asked, caplog):
     caplog.set_level(logging.DEBUG)
     geocoder().search("Geheimort")
     assert caplog.records and "Geheimort" not in caplog.text
+
+
+def test_a_server_that_hangs_holds_up_no_other_request(asked, monkeypatch):
+    answer = geocode.urllib.request.urlopen
+    hanging, go_on = threading.Event(), threading.Event()
+
+    def urlopen(request, timeout):
+        if "q=slow" in request.full_url:
+            hanging.set()
+            assert go_on.wait(10)
+        return answer(request, timeout)
+    monkeypatch.setattr(geocode.urllib.request, "urlopen", urlopen)
+    slow = threading.Thread(target=geocoder().search, args=("slow",))
+    other = threading.Thread(target=geocoder().search, args=("b",),
+                             daemon=True)
+    slow.start()
+    try:
+        assert hanging.wait(5)
+        other.start()
+        other.join(5)
+        assert not other.is_alive()
+    finally:
+        go_on.set()
+        slow.join(5)
+
+
+def test_threads_that_wait_together_get_a_second_each(asked, monkeypatch):
+    monkeypatch.setattr(geocode, "MIN_INTERVAL", 1.0)
+    monkeypatch.setattr(geocode, "_last", 100.0)
+    monkeypatch.setattr(geocode.time, "monotonic", lambda: 100.25)
+    slept = []      # no time passes: as if all three asked at once
+    monkeypatch.setattr(geocode.time, "sleep", slept.append)
+    for query in "abc":
+        geocoder().search(query)
+    assert slept == [0.75, 1.75, 2.75]
+
+
+def test_a_too_large_answer_is_a_bad_answer(asked, monkeypatch):
+    monkeypatch.setattr(geocode, "MAX_BYTES", 100)
+    with pytest.raises(ValueError, match="too large"):
+        geocoder().search("Freiburg")

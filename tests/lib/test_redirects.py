@@ -8,7 +8,7 @@ import pytest
 from conftest import FakeServer
 from phosh_toolkit import redirects
 from phosh_toolkit import tls
-from phosh_toolkit.http import (NETWORK, PROXY_LOGIN, Client, HttpError,
+from phosh_toolkit.http import (NETWORK, PROXY_LOGIN, TLS, Client, HttpError,
                                 origin)
 
 UA = "Test/1.0"
@@ -143,3 +143,19 @@ def test_client_certificate_stays_with_the_requested_host(
     # The host the app asked itself always gets it.
     http.certificate_hosts = frozenset()
     assert b"server-a" in http.request("GET", mtls_server.url + "/info").body
+
+
+def test_a_redirect_from_https_to_http_is_refused(
+        server, mtls_server, pki, trust):
+    http = Client(UA)
+    http.tls_database = trust
+    http.certificate = tls.load((pki / "client-combined.pem").read_bytes())
+    start = hop(mtls_server, server.url + "/info")
+    for ask in (http.request, http.open):
+        with pytest.raises(HttpError) as e:
+            ask("GET", start)
+        assert e.value.kind == TLS
+    assert server.requests == []
+    # From http to https is how a server moves its clients to https.
+    assert b"server-a" in http.request(
+        "GET", hop(server, mtls_server.url + "/info")).body

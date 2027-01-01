@@ -3,6 +3,7 @@ survives a restart (phosh-toolkit docs/downloads.md). Pure bookkeeping:
 no network, no threads, the clock is passed in. No GTK."""
 import logging
 import math
+import random
 import time
 from dataclasses import MISSING, asdict, dataclass, fields, replace
 
@@ -19,11 +20,20 @@ DONE = "done"        # only in the copy passed to the listener
 VERSION = 1
 # Attempts before a download waits for the user's Retry.
 MAX_ATTEMPTS = 5
+# Seconds a queued job waits at most, also when a server asks for more.
+LONGEST_PAUSE = 3600
 
 
 def backoff(attempts):
     """Seconds to wait after the `attempts`-th failure in a row."""
-    return min(30 * 2 ** (max(attempts, 1) - 1), 3600)
+    return min(30 * 2 ** (max(attempts, 1) - 1), LONGEST_PAUSE)
+
+
+def spread(seconds):
+    """`seconds` and up to a tenth more: devices that failed together (the
+    server restarted) do not all come back in the same second. Never
+    less, a server may have asked for the pause."""
+    return seconds * random.uniform(1, 1.1)
 
 
 @dataclass
@@ -104,11 +114,13 @@ class Queue:
     Its fields with a default are annotated with plain types (`int`,
     `int | None`): a saved value of another type is not taken over."""
 
-    def __init__(self, path, clock=time.time, backoff=backoff, job_type=None):
+    def __init__(self, path, clock=time.time, backoff=backoff, job_type=None,
+                 spread=spread):
         self._file = StateFile(path)
         self.path = self._file.path
         self.clock = clock
         self.backoff = backoff
+        self.spread = spread
         self.job_type = job_type or Job
         self._saved = getattr(self.job_type, "SAVED", _SAVED)
         self._jobs = {}      # id -> Job, in the order they were added
@@ -226,9 +238,11 @@ class Queue:
             self.save()
 
     def fail(self, job_id, kind, message, retry=True, missing=0,
-             progressed=False):
-        """Record a failure. With `retry` the job waits backoff() and
-        runs again, up to MAX_ATTEMPTS; otherwise, and after that, it
+             progressed=False, after=0):
+        """Record a failure. With `retry` the job waits backoff(), or
+        `after` seconds if the server asked for more (up to
+        LONGEST_PAUSE), and a little longer (spread()); then it runs
+        again, up to MAX_ATTEMPTS. Otherwise, and after that, it
         is FAILED until retry(). An attempt that `progressed` (it added
         bytes to the part) starts the count again: it is the first
         failure in a row."""
@@ -241,7 +255,9 @@ class Queue:
         job.error, job.message, job.missing = kind, message, missing
         if retry and job.attempts < MAX_ATTEMPTS:
             job.state = QUEUED
-            job.retry_at = self.clock() + self.backoff(job.attempts)
+            pause = max(self.backoff(job.attempts),
+                        min(after, LONGEST_PAUSE))
+            job.retry_at = self.clock() + self.spread(pause)
         else:
             job.state = FAILED
         self.save()

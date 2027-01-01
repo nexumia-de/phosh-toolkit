@@ -30,7 +30,7 @@ def clock():
 
 @pytest.fixture
 def queue(tmp_path, clock):
-    return Queue(tmp_path / "queue.json", clock)
+    return Queue(tmp_path / "queue.json", clock, spread=lambda s: s)
 
 
 def test_backoff_grows_and_is_capped():
@@ -202,6 +202,25 @@ def test_a_failure_waits_longer_each_time_then_gives_up(queue, clock):
     job = queue.get("a")
     assert (job.state, job.attempts, job.error) == (QUEUED, 0, "")
     assert queue.next() is job
+
+
+@pytest.mark.parametrize("after, pause", [
+    (0, 30), (10, 30), (120, 120), (10 ** 9, 3600), (float("inf"), 3600)])
+def test_the_server_can_ask_for_a_longer_pause(queue, clock, after, pause):
+    queue.add(Job("a", "songs/a"))
+    queue.start("a")
+    queue.fail("a", "server", "Server error 503", after=after)
+    assert queue.wait() == pause
+
+
+def test_pauses_are_spread_but_never_shorter(tmp_path, clock):
+    queue = Queue(tmp_path / "queue.json", clock)
+    jobs = [Job(str(n), f"songs/{n}") for n in range(50)]
+    queue.add_many(jobs)
+    pauses = {queue.fail(job.id, "server", "x", after=100).retry_at
+              - clock.now for job in jobs}
+    assert len(pauses) > 1
+    assert 100 <= min(pauses) and max(pauses) <= 110
 
 
 def test_a_failure_without_retry_is_final_at_once(queue):

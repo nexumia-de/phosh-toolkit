@@ -147,17 +147,20 @@ the tag as comment, like every other action
   an unknown form, the check warns and passes. The update check has no
   such job, and an action or step of the app's own that takes a toolkit
   ref is not checked.
-- An app with the shared Python package, a shared Flatpak module or
-  the pre-commit hooks names the toolkit in more places: `commit` of
-  the `phosh-toolkit` module in the manifest ([3c](#3c-shared-python-package)),
-  the submodule `toolkit/` ([3d](#3d-shared-flatpak-modules)) and `rev`
-  in `.pre-commit-config.yaml` ([3e](#3e-pre-commit-hooks)). They move
-  to a new tag in the same pull request as the workflows; a bot that
-  moves one of them leaves the others for that pull request.
-  `scripts/check_pins.py [MANIFEST...]` lists the places and says when
-  they differ. The Precheck job runs it and shows a difference as a
-  warning on the run, never as a failure; `--strict` (exit status 1) is
-  for an app that wants it as a check of its own. Locally:
+- An app with the shared Python package, a shared Flatpak module or the
+  pre-commit hooks names the toolkit in more places: `commit` of the
+  `phosh-toolkit` module in the manifest
+  ([3c](#3c-shared-python-package)), the submodule `toolkit/`
+  ([3d](#3d-shared-flatpak-modules)) and `rev` in
+  `.pre-commit-config.yaml` ([3e](#3e-pre-commit-hooks)); a workflow
+  that checks the toolkit out itself (Ludus) has the `ref:` of that
+  step. They move to a new tag in the same pull request as the
+  workflows; a bot that moves one of them leaves the others for that
+  pull request. `scripts/check_pins.py [MANIFEST...]` lists the places
+  and says when they differ (the submodule as staged). The Precheck job
+  runs it and shows a difference as a warning on the run, never as a
+  failure; `--strict` (exit status 1) is for an app that wants it as a
+  check of its own. Locally:
   `python3 ../phosh-toolkit/scripts/check_pins.py de.nexumia.MyApp.yml`.
 
 For a fork of a third-party app, trigger the workflow on the `phosh`

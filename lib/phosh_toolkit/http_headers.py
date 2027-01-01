@@ -1,4 +1,6 @@
 """The headers of an HTTP answer. No GTK, no libsoup."""
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 
 
 class Headers(dict):
@@ -22,3 +24,20 @@ class Headers(dict):
         """The last value of `name`, or `default`."""
         values = self.get_all(name)
         return values[-1] if values else default
+
+
+def retry_after(headers, now):
+    """Seconds the answer's Retry-After asks to wait, counted from `now`
+    (seconds since the epoch); 0 without one, for a date that has passed
+    and for one that cannot be read."""
+    value = headers.get_one("Retry-After").strip()
+    if value.isascii() and value.isdigit():
+        # No number of digits is too long for float(), unlike for int().
+        return float(value)
+    try:
+        date = parsedate_to_datetime(value)
+        if date.tzinfo is None:     # "-0000", or no zone at all
+            date = date.replace(tzinfo=timezone.utc)
+        return max(date.timestamp() - now, 0.0)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return 0.0
