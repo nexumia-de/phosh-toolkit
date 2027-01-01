@@ -76,6 +76,11 @@ on:
 permissions:
   contents: read
 
+# bash with pipefail: the default shell hides a failed command in a pipe.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   changelog:
     name: Changelog
@@ -194,7 +199,7 @@ jobs:
 
           ## Before merging
 
-          - [ ] The text above reads well for users (edit the metainfo in this branch if not).
+          - [ ] The text above reads well for users (edit the metainfo in this branch if not; later runs then leave the branch alone).
           - [ ] The screenshots in the artifact \`*-screenshots\` of this pull request's Flatpak run look right.
 
           Merging tags \`$tag\`; the tag build publishes the stable app and attaches the screenshots.
@@ -205,7 +210,11 @@ jobs:
           git switch -c "$branch"
           git add -A
           git commit -q -m "Release $tag"
-          git push -q --force origin "$branch"
+          status=0
+          "$RUNNER_TEMP/phosh-toolkit/scripts/push-release-branch.sh" "$BASE" "$branch" || status=$?
+          # 3: the branch has manual edits and was left alone.
+          if ((status == 3)) && [[ $EVENT == schedule ]]; then exit 0; fi
+          ((status == 0)) || exit "$status"
           pr=$(gh pr list --head "$branch" --state open --json number -q '.[0].number')
           if [[ -n $pr ]]; then
             gh pr edit "$pr" --body "$body"

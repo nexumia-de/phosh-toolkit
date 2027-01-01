@@ -217,8 +217,8 @@ Flatpak on `org.gnome.Platform//51` and the toolkit's script:
 and Node with the `playwright` package and a Chromium it can launch.
 Playwright is resolved from the current directory (a local
 `node_modules`), then `NODE_PATH`, then the global npm root. CI installs
-the version pinned in `scripts/package.json` with
-`npm install --prefix scripts` and sets
+the version pinned in `scripts/package.json`, checked against
+`scripts/package-lock.json`, with `npm ci --prefix scripts` and sets
 `NODE_PATH=scripts/node_modules`; Dependabot proposes updates. The resolved path
 is passed to the helper script, which runs from a temp directory. In
 environments with a preinstalled Playwright Chromium, do not run

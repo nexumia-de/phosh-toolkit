@@ -5,7 +5,6 @@ repo/
 *.flatpak
 # Node / screenshots
 node_modules/
-package-lock.json
 screenshot.png
 # Python
 __pycache__/
