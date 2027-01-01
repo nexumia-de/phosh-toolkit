@@ -68,34 +68,12 @@ Full guideline and review checklist: [design](../docs/design.md).
 
 ## Metadata
 
-- App id `de.nexumia.<AppName>`, files named after it
-  ([decision](../docs/decisions/domain-names.md)).
-- Code name for repository and app id; the visible name says what the
-  app does. For a new app or renaming, pick the best name and list the
-  alternatives on the issue ([decision](../docs/decisions/app-names.md)).
-- `.desktop`: `X-Purism-FormFactor=Workstation;Mobile;` including the
-  trailing `;` (Phosh hides the app otherwise;
-  `desktop-file-validate` does not catch it, [Phosh](../docs/phosh.md)):
-
-  ```sh
-  grep -Eiq '^X-Purism-FormFactor=.*mobile;' path/to/*.desktop
-  ```
-
-- metainfo: `<recommends><display_length compare="ge">360</display_length></recommends>`
-  and `<supports>` with `pointing`, `keyboard` and `touch` controls.
-- Support link `https://liberapay.com/suitably`: metainfo
-  `<url type="donation">`, About dialog `add_link("Support Development", …)`,
-  README, `.github/FUNDING.yml`; no prompts in the main UI
-  ([support](../docs/support.md)).
-- Main menu **Report a Problem…** (`app.report-problem` from
-  `phosh_toolkit.feedback.install`), About dialog
-  `issue_url=feedback.issue_url(…)` ([feedback](../docs/feedback.md)).
-- Before committing metadata, fix every error and warning of:
-
-  ```sh
-  appstreamcli validate path/to/*.metainfo.xml
-  desktop-file-validate path/to/*.desktop
-  ```
+- Before adding or changing an app id, a name, a `.desktop` file,
+  metainfo, the support link or the Report a Problem menu, read
+  [app metadata](../docs/app-metadata.md) and follow every rule there.
+- `.desktop` needs `X-Purism-FormFactor=Workstation;Mobile;` with the
+  trailing `;`: Phosh hides the app otherwise and
+  `desktop-file-validate` does not catch it.
 
 ## Releases and changelog
 
@@ -109,15 +87,15 @@ Full guideline and review checklist: [design](../docs/design.md).
 ## Distribution and licences
 
 - Apps ship as Flatpak (GNOME runtime), built for x86_64 and aarch64
-  with the reusable workflow `nexumia-de/phosh-toolkit/.github/workflows/flatpak.yml`
+  with the reusable workflow
   ([Flatpak workflow](../docs/flatpak-workflow.md)). Host setup:
   `bash ../phosh-toolkit/setup.sh`.
-- Every manifest source gets `x-checker-data`.
-- Install each module's licence texts into
-  `/app/share/licenses/<app id>/<module>/`; CI fails otherwise.
-- REUSE compliant (`REUSE.toml`, `LICENSES/`); third-party files get
-  their real holder and licence. Data sources: follow and record their
-  attribution rules ([licensing](../docs/licensing.md)).
+- Every manifest source gets `x-checker-data`
+  ([dependency updates](../docs/dependency-updates.md)).
+- REUSE compliant, and every module's licence texts in the bundle: CI
+  fails otherwise. CI does not see a wrong holder or licence of a
+  third-party file or a data source without its attribution:
+  [licensing](../docs/licensing.md).
 
 ## Shared code
 
