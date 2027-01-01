@@ -30,7 +30,16 @@ or require duplicated, drifting copies.
   agent or cloud environment, with one exception since 2027-01-01:
   `setup.sh` also writes Claude Code's user memory file, because the
   project-level import alone left sessions without the rules
-  ([loading the agent rules](../agent-rules-loading.md)).
+  ([loading the agent rules](../agent-rules-loading.md)). The user memory
+  holds for **every** Claude Code project of this user, also one that is
+  not of nexumia-de; the block therefore says whom the rules are for and
+  that a repository's own `AGENTS.md` wins. `SKIP_CLAUDE_MEMORY=1` keeps
+  `setup.sh` from writing it (a block already there stays; delete it by
+  hand). Considered instead: a line in every repository (the same external
+  import, or a copy of the rules that drifts); a SessionStart hook per
+  repository (not run in sessions with several repositories); an approval
+  of external imports per project (a dialog no cloud session shows);
+  importing `gtk-app.md` too (GTK rules in every repository).
 
 # Consequences
 

@@ -44,9 +44,10 @@ fi
 @../phosh-toolkit/agents/core.md
 @../phosh-toolkit/agents/gtk-app.md
 
-If the line above loaded nothing (no 'Core agent rules' text in context),
-clone phosh-toolkit to ../phosh-toolkit and read agents/core.md before
-anything else.
+If the lines above loaded nothing (no 'Core agent rules' heading in
+context, or in a GTK app no 'Agent rules for Phosh GTK apps' heading),
+clone phosh-toolkit to ../phosh-toolkit and read agents/core.md, in a GTK
+app also agents/gtk-app.md, before anything else.
 
 # My App
 

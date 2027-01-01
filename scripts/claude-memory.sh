@@ -6,6 +6,8 @@
 # an import from outside the project, which Claude Code loads only after
 # an approval dialog, and not at all without the toolkit beside them; user
 # memory imports need no approval (docs/agent-rules-loading.md).
+# gtk-app.md is not imported, it holds for GTK apps only; the block says
+# when to read it.
 #
 # Usage: claude-memory.sh
 #
@@ -16,13 +18,19 @@ begin='<!-- phosh-toolkit:begin (written by scripts/claude-memory.sh) -->'
 end='<!-- phosh-toolkit:end -->'
 core=$(cd "$(dirname "${BASH_SOURCE[0]}")/../agents" && pwd)/core.md
 [[ -f $core ]] || { echo "claude-memory: $core is missing" >&2; exit 1; }
+if [[ -z ${CLAUDE_CONFIG_DIR:-} && -z ${HOME:-} ]]; then
+  echo "claude-memory: HOME is empty; not writing /.claude" >&2
+  exit 1
+fi
 memory=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md
 mkdir -p "$(dirname "$memory")"
 [[ -e $memory ]] || : >"$memory"
 
 # A marker without its partner would make the rewrite drop the owner's
 # text, so leave such a file alone.
+# A file with CRLF line ends has a "\r" after its markers.
 if ! awk -v b="$begin" -v e="$end" '
+    { sub(/\r$/, "") }
     $0 == b { if (open) bad = 1; open = 1 }
     $0 == e { if (!open) bad = 1; open = 0 }
     END { exit bad || open }' "$memory"; then
@@ -33,11 +41,21 @@ fi
 new=$(mktemp)
 trap 'rm -f "$new"' EXIT
 awk -v b="$begin" -v e="$end" '
-  $0 == b { skip = 1 }
+  { line = $0; sub(/\r$/, "", line) }
+  line == b { skip = 1 }
   !skip { print }
-  $0 == e { skip = 0 }' "$memory" >"$new"
+  line == e { skip = 0 }' "$memory" >"$new"
 # An "@" path ends at the first space unless it is escaped.
-printf '%s\n@%s\n%s\n' "$begin" "${core// /\\ }" "$end" >>"$new"
+gtk=${core%/core.md}/gtk-app.md
+{
+  echo "$begin"
+  echo "The rules imported below are for nexumia-de repositories; a repository's own"
+  echo "AGENTS.md wins where it says otherwise. Where a repository's AGENTS.md imports"
+  echo "agents/gtk-app.md and no heading \"Agent rules for Phosh GTK apps\" is in"
+  echo "context, read \`$gtk\` first."
+  echo "@${core// /\\ }"
+  echo "$end"
+} >>"$new"
 if cmp -s "$new" "$memory"; then
   echo "claude-memory: $memory already imports $core"
 else

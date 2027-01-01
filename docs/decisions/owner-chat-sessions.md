@@ -158,7 +158,11 @@ Worked out by the agent that wrote this record, not asked of the owner:
   last one.
 - Repositories that do not import `agents/core.md` (LocalGameGalaxy,
   art_standalone, bionic_translation;
-  [log entries](log-entries-as-files.md)) do not get the rule.
+  [log entries](log-entries-as-files.md)) do not get the rule from their
+  own files. Since 2027-01-01 a user memory that
+  [loads the rules](../agent-rules-loading.md) brings it to them too; their
+  own `AGENTS.md` wins where it says otherwise (art_standalone: never
+  squash).
 - "Only the firm … tags releases" in the `AGENTS.md` of quest-arc and
   tabularium (section "Releases", read 2026-12-28) contradicts this
   record. Each file needs the change in its own pull request; the session

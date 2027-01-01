@@ -4,7 +4,7 @@ title: Loading the agent rules
 description: Why a repository's @../phosh-toolkit import can load nothing, the setup script of a cloud environment that loads the core rules anyway, and the self-check.
 resource: ../scripts/claude-memory.sh
 tags: [agents, cloud, setup]
-generated: { by: claude-code, at: 2027-01-01T00:00:00Z }
+generated: { by: claude-code/2.1.358, at: 2027-01-01T00:00:00Z }
 sources:
   - id: memory
     resource: https://code.claude.com/docs/en/memory
@@ -36,9 +36,21 @@ setup script that writes this file is the documented way to bring user
 instructions into a cloud session.[^cloud] No repository has to change.
 
 The block is the script's; everything else in the file is kept. Where
-`CLAUDE_CONFIG_DIR` is set, the file is in that directory. Only
-`core.md` is imported: `gtk-app.md` is for GTK apps only and still comes
-through their own `AGENTS.md`.
+`CLAUDE_CONFIG_DIR` is set, the file is in that directory. The block
+also says that the rules are for nexumia-de repositories and that a
+repository's own `AGENTS.md` wins.
+
+# GTK apps
+
+A GTK app's own `@…/gtk-app.md` line is such a project import: it loads
+nothing in a cloud session (seen with `/context`, Claude Code 2.1.358).
+The block does not import `gtk-app.md`, because user memory holds for
+every repository and the GTK rules would then apply to, and cost tokens
+in, repositories that are no GTK app. Instead the block, which always
+loads, tells the agent to read the file, named by its absolute path,
+where the repository's `AGENTS.md` imports it. That is an instruction the
+agent has to follow, not a loaded file; `rules-check.sh` reports it, and
+the sentence in the `AGENTS.md` template repeats it.
 
 # Setting up a cloud environment
 
@@ -68,10 +80,13 @@ At session start, from a repository:
 bash ../phosh-toolkit/scripts/rules-check.sh
 ```
 
-It exits 0 when the user memory imports an existing `core.md`, otherwise
-1 and names the file to read. It cannot see the agent's context: without
-the heading "Core agent rules" there, the agent reads the file anyway. If
-the script itself is missing, phosh-toolkit is not there: clone it to
+It exits 0 when the user memory imports every file the repository needs,
+otherwise 1 and names what to read: `core.md`, and `gtk-app.md` where an
+`AGENTS.md` of the repository imports it (in a GTK app with the block as
+written here, always). It cannot see the agent's context: without the
+headings "Core agent rules" and, in a GTK app, "Agent rules for Phosh GTK
+apps" there, the agent reads the files anyway. `/context` in Claude Code
+lists the memory files that were loaded. If the script itself is missing, phosh-toolkit is not there: clone it to
 `../phosh-toolkit` and read `agents/core.md`.
 
 # Not verified

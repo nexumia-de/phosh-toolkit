@@ -25,7 +25,8 @@ App repositories refer to the toolkit with the relative path
 # 1. Host setup
 
 `setup.sh` installs the build stack on Ubuntu 24.04 and adds the Flathub
-remote. It is idempotent and does not depend on any agent product.
+remote. It is idempotent and needs no agent product; the one thing it does
+for one is the Claude Code user memory block below.
 
 In a cloud agent environment, put this in the environment's setup script
 field; it runs in the directory above the repositories:
@@ -38,8 +39,8 @@ if [ -f phosh-toolkit/setup.sh ]; then
 fi
 ```
 
-`setup.sh` first writes the block that makes Claude Code load the core
-rules (`SKIP_CLAUDE_MEMORY=1` leaves the user memory alone); the `|| true`
+In the full profile it first writes the block that makes Claude Code load
+the core rules (`SKIP_CLAUDE_MEMORY=1` leaves the user memory alone); the `|| true`
 keeps a failed install from stopping the session
 ([loading the agent rules](agent-rules-loading.md)).
 
@@ -59,9 +60,10 @@ Each app repository has:
   @../phosh-toolkit/agents/core.md
   @../phosh-toolkit/agents/gtk-app.md
 
-  If the line above loaded nothing (no 'Core agent rules' text in context),
-  clone phosh-toolkit to ../phosh-toolkit and read agents/core.md before
-  anything else.
+  If the lines above loaded nothing (no 'Core agent rules' heading in
+  context, or in a GTK app no 'Agent rules for Phosh GTK apps' heading),
+  clone phosh-toolkit to ../phosh-toolkit and read agents/core.md, in a GTK
+  app also agents/gtk-app.md, before anything else.
 
   # My App
 
