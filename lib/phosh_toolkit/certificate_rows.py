@@ -2,9 +2,11 @@
 a PKCS #12 file (phosh-toolkit docs/shared-connection.md). Shared by
 connection_form.ConnectionForm and by apps that need only the
 certificate, not the rest of the connection form."""
+import copy
+
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from phosh_toolkit import tls
+from phosh_toolkit import tasks, tls
 from phosh_toolkit.weak import weakly
 
 NONE_SUBTITLE = "None, only needed if the server asks for one"
@@ -22,8 +24,10 @@ class CertificateRows:
       the rows; `on_error(text, row)` when the file could not be read.
     - `data` is the newly chosen file (bytes) or None; `has` is true while
       a certificate is saved or chosen.
-    - `apply(account)` saves the chosen file or deletes the saved one and
-      sets `account.certificate`."""
+    - `apply(account, done)` saves the chosen file or deletes the saved
+      one and sets `account.certificate`.
+    - `reading` is the tasks.Answer that reads the saved certificate, whose
+      password is in the keyring, in a worker; None without one."""
 
     def __init__(self, window, certificates, has_certificate, *,
                  on_edit=None, on_refresh=None, on_error=None):
@@ -49,7 +53,12 @@ class CertificateRows:
         self.row.add_suffix(self.remove_button)
         self.row.add_suffix(choose)
         self.password = Adw.PasswordEntryRow(title="Certificate Password")
-        self.refresh(has_certificate and certificates.describe())
+        # The saved certificate or why it can't be used; None: not read yet.
+        self._saved = None
+        self.reading = None
+        self.refresh(has_certificate and "Saved")
+        if has_certificate:
+            self.read()
 
     def add_to(self, group):
         group.add(self.row)
@@ -58,6 +67,24 @@ class CertificateRows:
     @property
     def has(self):
         return self.has_certificate or self.data is not None
+
+    def read(self):
+        """Read the saved certificate in a worker. Returns `reading`."""
+        self.reading = tasks.Answer(self.certificates.examine,
+                                    weakly(self._on_read))
+        return self.reading
+
+    def _on_read(self, result, error):
+        self._saved, line = result or (error, f"Can't be used: {error}")
+        if self.has_certificate and self.data is None:  # still the one to use
+            self.refresh(line)
+
+    @property
+    def unread(self):
+        """The saved certificate is to be used, but it was not read yet or
+        that failed, e.g. because the unlock prompt was dismissed."""
+        return (self.data is None and self.has_certificate
+                and not isinstance(self._saved, Gio.TlsCertificate))
 
     def refresh(self, subtitle=None):
         has = self.has
@@ -108,19 +135,49 @@ class CertificateRows:
 
     def certificate(self):
         """The chosen Gio.TlsCertificate, the saved one, or None. Raises
-        tls.CertificateError or OSError."""
+        tls.CertificateError or OSError. Before `reading` has arrived this
+        asks the keyring itself and blocks on its prompt."""
         if self.data is not None:
             return tls.load(self.data, self.password.get_text())
-        if self.has_certificate:
+        if not self.has_certificate:
+            return None
+        if self._saved is None:
             return self.certificates.load()
-        return None
+        if isinstance(self._saved, Exception):
+            # A copy: a raised exception keeps the frames it went through.
+            raise copy.copy(self._saved)
+        return self._saved
 
-    def apply(self, account):
-        """Keep the choice: save a newly chosen file, delete a removed
-        one, and set `account.certificate`."""
+    def writing(self):
+        """(work, has): work() keeps the choice as it is now, in any
+        thread, and blocks on the keyring's prompt; `has` is then the value
+        for `account.certificate`."""
         if self.data is not None:
-            self.certificates.save(self.data, self.password.get_text())
-            account.certificate = True
-        elif not self.has_certificate:
-            self.certificates.delete()
-            account.certificate = False
+            data, password = self.data, self.password.get_text()
+            return lambda: self.certificates.save(data, password), True
+        if not self.has_certificate:
+            return self.certificates.delete, False
+        return lambda: None, True
+
+    def apply(self, account, done=None):
+        """Keep the choice: save a newly chosen file, delete a removed
+        one, and set `account.certificate`. With `done` in a worker, then
+        done(error) on the main loop, error None when it is kept; without
+        it, it is kept on return, after blocking on the keyring."""
+        work, has = self.writing()
+        keep(work, account, has, done)
+
+
+def keep(work, account, has, done):
+    """Run `work()`, then set `account.certificate` to `has`: in a worker
+    with done(error) at the end, or right here when `done` is None."""
+    if done is None:
+        work()
+        account.certificate = has
+        return
+
+    def written(_result, error):
+        if error is None:
+            account.certificate = has
+        done(error)
+    tasks.run(work, written)

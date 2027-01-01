@@ -54,7 +54,9 @@ class ReportDialog(Adw.Dialog):
         self.opener = opener
         self.device = rp.device(environ)
         self.issue_url = None
-        self._read_saved_token()
+        # None: none, or the keyring has not answered yet.
+        self.saved_token = None
+        self._token_known = self._sending = False
 
         self.toolbar = Adw.ToolbarView()
         self.toolbar.add_top_bar(Adw.HeaderBar())
@@ -65,6 +67,11 @@ class ReportDialog(Adw.Dialog):
         self.toolbar.add_bottom_bar(self._buttons())
         self.set_child(self.toolbar)
         self._update()
+        # Only on opening and after a change: with a locked keyring every
+        # lookup opens its password prompt, so none may run per keystroke.
+        # In a worker, because the prompt blocks (#279); weakly, because a
+        # dialog closed meanwhile has no use for the answer.
+        tasks.run(keyring.lookup, weakly(self._on_token_read), GITHUB_TOKEN)
 
     # Building
 
@@ -116,10 +123,11 @@ class ReportDialog(Adw.Dialog):
                               TOKEN_PAGE)
         self.saved_row = Adw.ActionRow(title=_("Token Saved"),
                                        subtitle=_("Kept in the keyring"))
-        forget = Gtk.Button(label=_("Forget"), valign=Gtk.Align.CENTER)
-        forget.add_css_class("flat")
-        forget.connect("clicked", weakly(self.forget_token))
-        self.saved_row.add_suffix(forget)
+        self.forget_button = Gtk.Button(label=_("Forget"),
+                                        valign=Gtk.Align.CENTER)
+        self.forget_button.add_css_class("flat")
+        self.forget_button.connect("clicked", weakly(self.forget_token))
+        self.saved_row.add_suffix(self.forget_button)
         for row in (self.token_row, self.help_row, self.saved_row):
             direct.add(row)
         page.add(direct)
@@ -152,10 +160,16 @@ class ReportDialog(Adw.Dialog):
         return rp.Report(self.kind(), self.title_row.get_text().strip(),
                          text.strip(), self.version, self.device)
 
-    def _read_saved_token(self):
-        """Only on opening and after a change: with a locked keyring every
-        lookup opens its password prompt, so none may run per keystroke."""
-        self.saved_token = self.keyring.lookup(GITHUB_TOKEN)
+    def _on_token_read(self, token, _error):
+        """The first answer of the keyring, unless the token was saved
+        while it prompted."""
+        if not self._token_known:
+            self._set_saved_token(token)
+
+    def _set_saved_token(self, token):
+        self._token_known = True
+        self.saved_token = token
+        self._update()
 
     def token(self):
         return self.saved_token or self.token_row.get_text().strip()
@@ -172,7 +186,7 @@ class ReportDialog(Adw.Dialog):
         direct = bool(self.token())
         complete = bool(report.title and report.text)
         self.send_button.set_visible(direct)
-        self.send_button.set_sensitive(complete)
+        self.send_button.set_sensitive(complete and not self._sending)
         for button, main in ((self.send_button, direct),
                              (self.form_button, not direct)):
             if main:
@@ -181,10 +195,14 @@ class ReportDialog(Adw.Dialog):
                 button.remove_css_class("suggested-action")
 
     def forget_token(self, *_args):
-        self.keyring.clear(GITHUB_TOKEN)
-        self._read_saved_token()
+        self.forget_button.set_sensitive(False)
+        tasks.run(_forget, weakly(self._on_forgotten), self.keyring)
+
+    def _on_forgotten(self, left, _error):
+        """`left` is the token when the keyring did not let go of it."""
+        self.forget_button.set_sensitive(True)
         self.token_row.set_text("")
-        self._update()
+        self._set_saved_token(left)
 
     # Actions
 
@@ -197,20 +215,20 @@ class ReportDialog(Adw.Dialog):
         self.banner.set_revealed(False)
         self.save_button.set_sensitive(False)
 
-        def done(_user, error):
+        def done(kept, error):
             if error is not None:
                 reason = getattr(error, "reason", github.FAILED)
                 log.warning("token not saved for %s: %s", self.repo, reason)
                 self.banner.set_title(_(_NOT_SAVED[reason]))
                 self.banner.set_revealed(True)
-            else:
-                log.info("token saved for %s", self.repo)
-                self.keyring.store(GITHUB_TOKEN, token)
-                self._read_saved_token()
-                self.token_row.set_text("")
-            self._update()
+                self._update()
+                return
+            log.info("token saved for %s", self.repo)
+            self.token_row.set_text("")
+            self._set_saved_token(kept)
 
-        tasks.run(github.check_token, done, self.client, token, self.api)
+        tasks.run(_check_and_store, done, self.keyring, self.client, token,
+                  self.api)
 
     def send(self, *_args):
         report, token = self.report(), self.token()
@@ -218,10 +236,12 @@ class ReportDialog(Adw.Dialog):
             return
         typed = not self.saved_token
         self.banner.set_revealed(False)
+        self._sending = True
         self.send_button.set_sensitive(False)
         self.send_button.set_label(_("Sending…"))
 
         def done(url, error):
+            self._sending = False
             self.send_button.set_label(_("Send"))
             if error is not None:
                 reason = getattr(error, "reason", github.FAILED)
@@ -232,7 +252,8 @@ class ReportDialog(Adw.Dialog):
                 return
             log.info("issue created in %s", self.repo)
             if typed:
-                self.keyring.store(GITHUB_TOKEN, token)
+                # On its own: "Thank You" does not wait for the prompt.
+                tasks.run(self.keyring.store, None, GITHUB_TOKEN, token)
             self._show_sent(url)
 
         tasks.run(github.create_issue, done, self.client, token, self.repo,
@@ -262,3 +283,18 @@ class ReportDialog(Adw.Dialog):
                               child=button)
         self.toolbar.set_content(page)
         self.toolbar.set_reveal_bottom_bars(False)
+
+
+# In a worker
+
+def _forget(keyring):
+    """The token that is still there afterwards, or None."""
+    keyring.clear(GITHUB_TOKEN)
+    return keyring.lookup(GITHUB_TOKEN)
+
+
+def _check_and_store(keyring, client, token, api):
+    """Keep a token GitHub accepts; what the keyring then gives."""
+    github.check_token(client, token, api)
+    keyring.store(GITHUB_TOKEN, token)
+    return keyring.lookup(GITHUB_TOKEN)
