@@ -122,6 +122,9 @@ class Media(GObject.Object):
         else:
             self._streams = path + "?" + parts.query if parts.query else path
         self.audio_position = audio_position
+        self._video = video
+        # (start, target) in µs of a jump that has not landed yet.
+        self._jump = None
         self._collection = None
         self._prepared_start = False
         self._name = self.pipeline.get_name()
@@ -187,13 +190,35 @@ class Media(GObject.Object):
             self.playing = playing
 
     def seek(self, timestamp):
-        """Seek to `timestamp` µs."""
+        """Jump to `timestamp` µs, or with video to the key frame before
+        it. A jump forward never ends before the place it started from:
+        _check_jump() repeats it exactly when that key frame lies there."""
         if self.pipeline is None:
             return
+        target = max(0, timestamp)
+        if self._video:
+            # While a jump is on its way the next one starts at its target.
+            start = self._jump[1] if self._jump else self.position_now()
+            self._jump = (start, target)
+        self._seek(target, Gst.SeekFlags.KEY_UNIT)
+        self.timestamp = target
+
+    def _seek(self, target, how):
         self.pipeline.seek_simple(
-            Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
-            max(0, timestamp) * Gst.USECOND)
-        self.timestamp = max(0, timestamp)
+            Gst.Format.TIME, Gst.SeekFlags.FLUSH | how, target * Gst.USECOND)
+
+    def _check_jump(self):
+        """Once the last jump landed: when it was to go forward and ended
+        before its start, jump to the exact target. That decodes
+        everything from the key frame on, so only then."""
+        if self._jump is None or \
+                self.pipeline.get_state(0)[0] == Gst.StateChangeReturn.ASYNC:
+            return
+        start, target = self._jump
+        self._jump = None
+        if target > start > self.position_now():
+            # Where this one lands is not checked again: _jump stays None.
+            self._seek(target, Gst.SeekFlags.ACCURATE)
 
     def select_audio(self, position):
         """Play the `position`-th audio track of the file, without
@@ -292,6 +317,7 @@ class Media(GObject.Object):
         directly instead of from STATE_CHANGED messages: with playbin3 and
         hlsdemux2 the bus delivered only NULL -> READY although the
         pipeline played (2026-11-04)."""
+        self._check_jump()
         state = self.pipeline.get_state(0)[1]
         if state in (Gst.State.PAUSED, Gst.State.PLAYING) and not self.prepared:
             self._query_duration()
