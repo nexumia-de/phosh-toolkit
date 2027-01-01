@@ -218,6 +218,7 @@ def test_dialog_sends_and_keeps_the_token(keyring, fake_github):
     _, data = fake_github.issues[0]
     assert data == {"title": "Map stays empty", "body": rp.body(PROBLEM),
                     "labels": ["bug"]}
+    run_until(lambda: keyring.lookup(feedback.GITHUB_TOKEN))
     assert keyring.lookup(feedback.GITHUB_TOKEN) == "good"
 
 
@@ -239,8 +240,8 @@ def test_dialog_saves_the_token_without_a_report(keyring, fake_github):
     dialog.token_row.set_text("good")
     assert dialog.save_button.get_sensitive()
     dialog.save_token()
-    run_until(lambda: keyring.lookup(feedback.GITHUB_TOKEN) == "good")
-    assert dialog.saved_row.get_visible()
+    run_until(dialog.saved_row.get_visible)
+    assert keyring.lookup(feedback.GITHUB_TOKEN) == "good"
     assert not dialog.token_row.get_visible()
     assert dialog.token_row.get_text() == ""
     assert fake_github.issues == []
@@ -260,10 +261,11 @@ def test_dialog_does_not_save_a_rejected_token(keyring, fake_github):
 def test_dialog_with_saved_token_can_forget_it(keyring):
     keyring.store(feedback.GITHUB_TOKEN, "good")
     dialog = _dialog(keyring, "http://127.0.0.1:9", [])
-    assert dialog.saved_row.get_visible()
+    run_until(dialog.saved_row.get_visible)
     assert not dialog.token_row.get_visible()
     assert dialog.send_button.get_visible()
     dialog.forget_token()
+    run_until(dialog.token_row.get_visible)
     assert keyring.lookup(feedback.GITHUB_TOKEN) is None
     assert dialog.token_row.get_visible()
     assert not dialog.send_button.get_visible()
@@ -277,6 +279,7 @@ def test_dialog_asks_a_locked_keyring_once(keyring, monkeypatch):
     _fill(dialog)
     dialog.token_row.set_text("typed")
     assert dialog.token() == "typed"
+    run_until(lambda: asked)
     assert asked == [feedback.GITHUB_TOKEN]
 
 

@@ -40,6 +40,45 @@ def run(fn, done=None, *args):
     return _pool.submit(_work, _Call(fn, done, args))
 
 
+class Answer:
+    """run(fn, done, *args) whose end others can wait for: then(callback)
+    calls back after done, at once when that was already. `arrived` says
+    whether it was.
+
+    With `after`, another Answer or None, fn starts once that one has
+    arrived: calls that may each open the keyring's prompt follow one
+    another instead of asking side by side.
+
+    The running call holds this object and its callbacks. Whoever keeps
+    an Answer and wants to go before it arrives passes a weak `done`
+    (weak.weakly)."""
+
+    def __init__(self, fn, done, *args, after=None):
+        self.arrived = False
+        self._waiting = []
+
+        def deliver(result, error):
+            self.arrived = True
+            done(result, error)
+            waiting, self._waiting = self._waiting, []
+            for callback in waiting:
+                callback()
+
+        def start():
+            run(fn, deliver, *args)
+
+        if after is None:
+            start()
+        else:
+            after.then(start)
+
+    def then(self, callback):
+        if self.arrived:
+            callback()
+        else:
+            self._waiting.append(callback)
+
+
 def _work(call):
     # No local variable for anything `call` holds: it would live on here
     # after the main loop has emptied `call`.
