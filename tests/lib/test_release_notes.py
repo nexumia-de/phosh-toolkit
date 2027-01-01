@@ -96,8 +96,8 @@ def test_releases_reads_every_release_with_notes(tmp_path):
 
 
 def test_a_nightly_without_fragments_has_no_notes(tmp_path):
-    # The text comes from scripts/release.py: both have to agree.
-    script = Path(__file__).resolve().parents[2] / "scripts" / "release.py"
+    # The text comes from scripts/release_metainfo.py: both have to agree.
+    script = Path(__file__).resolve().parents[2] / "scripts" / "release_metainfo.py"
     assert f"<p>{release_notes.NO_CHANGES}</p>" in script.read_text()
 
 
