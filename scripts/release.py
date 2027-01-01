@@ -61,7 +61,7 @@ from flathub_manifest import flathub_manifest
 from release_config import Config, NotApplicable, ReleaseError
 from release_fragments import (MAX_ENTRY, TYPES, fragments, needs_fragment,
                                too_long)
-from release_metainfo import (bump_version_file, current_version,
+from release_metainfo import (bumped_version_file, current_version,
                               insert_release, latest_release, next_version,
                               notes, parse_version, replace_screenshots)
 from release_screenshots import check_listed, take_screenshots
@@ -114,8 +114,10 @@ def cmd_prepare(config, args):
     version = args.version or next_version(current, found)
     if parse_version(version) <= parse_version(current):
         raise ReleaseError(f"version {version} is not newer than {current}")
-    for path in config.version_files:
-        bump_version_file(path, current, version)
+    # Everything that can fail comes before the first write: a half-bumped
+    # app would make the next run fail on its version files.
+    bumped = [(path, bumped_version_file(path, current, version))
+              for path in config.version_files]
     entries = [e for _, _, es in found for e in es]
     text = insert_release(text, version, args.date, entries)
     if config.shots:
@@ -123,7 +125,12 @@ def cmd_prepare(config, args):
             raise ReleaseError("--repo is needed for the screenshot URLs")
         base = f"https://github.com/{args.repo}/releases/download/{config.tag_prefix}{version}/"
         text = replace_screenshots(text, config.shots, base)
-    ET.fromstring(text)
+    try:
+        ET.fromstring(text)
+    except ET.ParseError as error:
+        raise ReleaseError(f"the metainfo would not be valid XML: {error}") from error
+    for path, content in bumped:
+        path.write_text(content, encoding="utf-8")
     config.metainfo.write_text(text, encoding="utf-8")
     for path, _, _ in found:
         path.unlink()

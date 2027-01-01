@@ -117,6 +117,11 @@ with a version). Without fragments the scheduled run does nothing.
    (`https://github.com/<repo>/releases/download/v<version>/<file>`),
 5. deletes the fragments.
 
+It checks everything before it writes the first file: after an error
+(a version file without the old version, screenshots without `--repo`,
+text XML cannot hold) no file is changed, and the command runs again once
+the cause is fixed.
+
 The job commits that to `release/v<version>`, replacing what an earlier
 run pushed there, and opens or updates the pull request "Release
 <version>", whose body shows the notes. Edits somebody made in that
