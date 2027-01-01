@@ -6,6 +6,7 @@ requests; this module never sees an address or credentials. No GTK."""
 import logging
 import threading
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from gi.repository import Gio
@@ -215,7 +216,8 @@ class Downloader(Control):
             if grew:
                 with self._wake:
                     self._furthest[job.id] = after
-            for changed in self._finished(job, result, grew):
+            for changed in self._ended(
+                    job, partial(self._finished, job, result, grew)):
                 self._tell(changed)
 
     def _finished(self, job, result, grew=False):

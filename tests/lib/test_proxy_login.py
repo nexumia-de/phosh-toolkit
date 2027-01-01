@@ -68,6 +68,32 @@ def test_cookie_jar(keyring):
     assert keyring.lookup(proxy_login.COOKIES) is None
 
 
+@pytest.mark.parametrize("text", ["[]", "null", "1", '"x"', "{broken",
+                                  '{"https://a:443": 5}'])
+def test_a_keyring_entry_of_the_wrong_shape_is_none(keyring, text):
+    """Valid JSON that is not what these classes stored must not stop the
+    app from starting; signing in to the proxy again replaces it."""
+    keyring.store(proxy_login.COOKIES, text)
+    keyring.store(proxy_login.CREDENTIALS, text)
+    jar = proxy_login.CookieJar(keyring)
+    logins = proxy_login.ProxyCredentials(keyring)
+    assert jar.load() == {} and logins.load() == {}
+    assert logins.headers() == {} and logins.get("https://a") == ("", "")
+    jar.save({"https://a:443": "s=1"})
+    logins.set("https://a", "robin", "pw")
+    assert jar.load() == {"https://a:443": "s=1"}
+    assert logins.get("https://a") == ("robin", "pw")
+
+
+def test_proxy_credentials_that_are_no_text_are_dropped(keyring):
+    keyring.store(proxy_login.CREDENTIALS, json.dumps({
+        "https://a:443": {"user": 5, "password": "x"},
+        "https://b:443": {"user": "robin", "password": None},
+        "https://c:443": {"user": "robin"}}))
+    logins = proxy_login.ProxyCredentials(keyring)
+    assert list(logins.headers()) == ["https://c:443"]
+
+
 class Route(router.Router):
     def __init__(self, http, url):
         super().__init__(watch=False)

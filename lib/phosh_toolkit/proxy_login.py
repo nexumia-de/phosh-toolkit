@@ -29,6 +29,15 @@ COOKIES = "proxy-cookies"
 CREDENTIALS = "proxy-credentials"
 
 
+def _saved(keyring, kind):
+    """The JSON object stored as `kind`; {} for none or anything else."""
+    try:
+        data = json.loads(keyring.lookup(kind) or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 class CookieJar:
     """The proxy cookies of every origin, in the app's keyring."""
 
@@ -36,10 +45,8 @@ class CookieJar:
         self.keyring = keyring
 
     def load(self):
-        try:
-            return json.loads(self.keyring.lookup(COOKIES) or "{}")
-        except ValueError:
-            return {}
+        return {k: v for k, v in _saved(self.keyring, COOKIES).items()
+                if isinstance(v, str)}
 
     def save(self, cookies):
         if cookies:
@@ -56,12 +63,10 @@ class ProxyCredentials:
         self.keyring = keyring
 
     def load(self):
-        try:
-            data = json.loads(self.keyring.lookup(CREDENTIALS) or "{}")
-        except ValueError:
-            return {}
-        return {k: v for k, v in data.items()
-                if isinstance(v, dict) and v.get("user")}
+        return {k: v for k, v in _saved(self.keyring, CREDENTIALS).items()
+                if isinstance(v, dict) and v.get("user")
+                and isinstance(v["user"], str)
+                and isinstance(v.get("password", ""), str)}
 
     def get(self, url):
         """(user, password) for the origin of `url`, or ("", "")."""

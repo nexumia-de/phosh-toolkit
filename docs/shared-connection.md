@@ -78,7 +78,8 @@ task (`AGENTS.md`, "Shared code"). Keep this table current.
 | `route` | no | `normalize(text)` (no scheme → `https://`; user info is refused), `candidates(remote, local, home_networks, ssids)`, probe `TIMEOUT` |
 | `network` | no | `current_ssids()` and `nm_metered()` from NetworkManager, `Watcher` ("changed", debounced 1.5 s, from GLib's network monitor and NetworkManager's signals) |
 | `router` | no | `Router`: base class of an app's connection (state, `base_url`, `resolve()`, `call()`); `probe_addresses()` for setup |
-| `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned |
+| `settings` | no | `app_dir(kind, app)` for the XDG directories, `JsonStore(path, cls, version)` for the account file (mode 600); a file that is not JSON, or whose top level or `account` is not an object, is moved to `<name>.bad` and a fresh object returned; one that could not be read stays ([state files](#state-files-state_file)) |
+| `state_file` | no | `StateFile(path)`: the JSON file below `JsonStore` and the transfer queues ([below](#state-files-state_file)) |
 | `keyring` | no | `Keyring(schema, labels, memory_env)`: libsecret, memory fallback (a copy kept after a failed store goes with the next store the keyring takes); `session_only(kind)` is true while a secret is only in memory, so the app can say it is gone after a restart, when `lookup` gives what the keyring had before, an older value or `None` (false in the `memory_env` test mode); `read(kind)` is `lookup` that raises `KeyringUnavailable` when the keyring could not be asked (no libsecret or Secret portal, unlock prompt dismissed) instead of answering `None` as for "no entry"; outside a Flatpak that includes a keyring never unlocked since login, which `read` and `lookup` ask to unlock when it has the app's entry; each failed `read` or `lookup` of a locked keyring prompts again, so never repeat it on a timer; `clear(kind)` is `True` when the entry is gone or never was there and `False` when it may still be there (keyring locked or not reachable, no libsecret): after a sign-out the app then says so or tries again later. Outside a Flatpak `clear` never prompts, in a Flatpak the Secret portal may, so call it in a worker thread there |
 | `certificate` | no | `CertificateFile(path, keyring)`: private copy (mode 600), password in the keyring |
 | `proxy`, `proxy_tee` | no | `MediaProxy(forward, tee=None)`: local HTTP proxy for GStreamer; the optional `tee(path, status, headers)` hook hands a completely streamed answer to the app, for a play cache (below) |
@@ -156,6 +157,26 @@ watched the Python object, so with the GNOME 51 runtime's PyGObject
 `tests/lib/test_closed_widgets.py` shows each of them in a window, takes
 it out and checks that it is gone (GTK 4.14.5, libadwaita 1.5.0); a new
 widget with handlers on its own children gets a test there.
+
+# State files (`state_file`)
+
+`settings.JsonStore` and the transfer queues (`download_queue.Queue`)
+keep their JSON in a `StateFile`. Until #280 a read error was taken for a
+broken file: the good account file was renamed and the user signed out.
+
+- **Broken** (not JSON, or JSON of another shape): renamed to
+  `<name>.bad`, for a bug report; the caller starts over. When the rename
+  fails too, the app starts all the same.
+- **Not readable** (any `OSError` but a missing file: a bad block, no
+  permission): the file stays. `JsonStore.load()` returns a fresh object,
+  not an error, because the apps load the account while they start and
+  have no place to show one. The next start reads the file again. Apps
+  save that object sooner or later, so the first `save()` after such a
+  `load()` renames the unread file to `<name>.unread`, where it can be
+  recovered by hand; there is one, the latest.
+- **Saved** to `<name>.tmp`, synced, then renamed: after a power cut there
+  is the old file or the new one. The directory is not synced, so it may
+  be the old one. Not tested: a real power cut.
 
 # Route (`route`, `router`)
 
